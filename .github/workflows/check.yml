@@ -1,0 +1,37 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    timeout-minutes: 10
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure jq and python3 are present
+        run: |
+          if ! command -v jq >/dev/null 2>&1; then
+            if [ "$RUNNER_OS" = "Linux" ]; then
+              sudo apt-get update && sudo apt-get install -y jq
+            else
+              echo "jq is missing on this runner" >&2
+              exit 1
+            fi
+          fi
+          command -v python3 >/dev/null 2>&1 || { echo "python3 is missing on this runner" >&2; exit 1; }
+      - name: Install pinned Python dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --require-hashes -r requirements.txt
+      - name: Run lint and tests
+        run: make check

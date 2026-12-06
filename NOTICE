@@ -1,4 +1,7 @@
-Avatar Harness
+academic-researcher-avatar
+
+This project's harness template (kernel/, scripts/, the avatar contract and its tests) comes from
+avatar-harness-skills, released under the Apache License 2.0.
 
 Parts of this project are adapted from "Learn Harness Engineering" by walkinglabs
 (https://github.com/walkinglabs/learn-harness-engineering):
@@ -33,3 +36,6 @@ SOFTWARE.
 Parts of the academic avatar are adapted from the `systematic-literature-review` and `academic-paper-review`
 skills of DeerFlow (https://github.com/bytedance/deer-flow), released under the MIT licence:
 - avatars/academic/docs/method.md
+
+The method ideas in the academic avatar also draw on DeerFlow (MIT, see above). Ideas from ARS (Academic Research
+Skills), released under CC BY-NC 4.0, informed the design only; no ARS text or code is used in this repository.
