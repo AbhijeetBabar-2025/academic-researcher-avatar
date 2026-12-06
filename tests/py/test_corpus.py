@@ -1,0 +1,238 @@
+import contextlib
+import io
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+from ara import cli, corpus, paths, run, screening
+from ara.adapters import pdf
+from ara.util import Problem
+from tests.fixtures import make_pdfs
+
+FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fixtures", "pdf")
+
+
+def _have_pypdf():
+    try:
+        r = subprocess.run([pdf.python_exe(), "-c", "import pypdf"], capture_output=True, timeout=30)
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+HAVE_PYPDF = _have_pypdf()
+needs_pypdf = unittest.skipUnless(HAVE_PYPDF, "pypdf is not installed: python3 -m venv .venv && "
+                                  ".venv/bin/pip install --require-hashes -r requirements.txt")
+
+
+class PdfAdapterTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def reason(self, path, **kw):
+        with self.assertRaises(Problem) as cm:
+            pdf.extract(path, **kw)
+        return cm.exception.reason
+
+    @needs_pypdf
+    def test_text_pdf_returns_one_string_per_page(self):
+        pages = pdf.extract(os.path.join(FIX, "text.pdf"))
+        self.assertEqual(len(pages), 2)
+        self.assertIn("doi: 10.5555/corpus-1", pages[0])
+        self.assertIn("Family firms keep control across generations.", pages[0])
+        self.assertIn("Succession planning reduces conflict", pages[1])
+
+    @needs_pypdf
+    def test_scan_without_text_is_scan_no_text(self):
+        self.assertEqual(self.reason(os.path.join(FIX, "scan.pdf")), "SCAN_NO_TEXT")
+
+    @needs_pypdf
+    def test_encrypted_pdf_is_encrypted(self):
+        self.assertEqual(self.reason(os.path.join(FIX, "encrypted.pdf")), "ENCRYPTED")
+
+    @needs_pypdf
+    def test_301_pages_is_too_many_pages(self):
+        p = os.path.join(self.tmp.name, "long.pdf")
+        with open(p, "wb") as f:
+            f.write(make_pdfs.build_pdf(["page %d" % i for i in range(301)]))
+        self.assertEqual(self.reason(p), "TOO_MANY_PAGES")
+        self.assertEqual(len(pdf.extract(p, max_pages=301)), 301)
+
+    @needs_pypdf
+    def test_garbage_file_is_unreadable_not_a_crash(self):
+        p = os.path.join(self.tmp.name, "bad.pdf")
+        with open(p, "wb") as f:
+            f.write(b"this is not a pdf")
+        self.assertEqual(self.reason(p), "UNREADABLE")
+
+    def test_over_50_mb_is_too_large_without_starting_a_worker(self):
+        p = os.path.join(self.tmp.name, "big.pdf")
+        with open(p, "wb") as f:
+            f.truncate(50 * 1024 * 1024 + 1)
+        with mock.patch("subprocess.run", side_effect=AssertionError("worker started")):
+            self.assertEqual(self.reason(p), "TOO_LARGE")
+
+    def test_timeout_is_timeout(self):
+        with mock.patch("subprocess.run", side_effect=subprocess.TimeoutExpired("w", 1)) as m:
+            self.assertEqual(self.reason(os.path.join(FIX, "text.pdf"), timeout=7), "TIMEOUT")
+        self.assertEqual(m.call_args[1]["timeout"], 7)
+
+    def test_missing_pypdf_names_the_install_command(self):
+        out = '{"status": "error", "reason": "PYPDF_MISSING"}'
+        done = subprocess.CompletedProcess([], 0, stdout=out, stderr="")
+        with mock.patch("subprocess.run", return_value=done):
+            with self.assertRaises(Problem) as cm:
+                pdf.extract(os.path.join(FIX, "text.pdf"))
+        self.assertEqual(cm.exception.reason, "PYPDF_MISSING")
+        self.assertIn("python3 -m venv .venv && .venv/bin/pip install --require-hashes -r requirements.txt",
+                      cm.exception.fix)
+
+    def test_worker_python_prefers_the_repo_venv(self):
+        venv = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(pdf.__file__))), "..", ".venv",
+                            "bin", "python")
+        with mock.patch("os.path.exists", return_value=True):
+            self.assertTrue(pdf.python_exe().endswith(os.path.join(".venv", "bin", "python")), venv)
+        with mock.patch("os.path.exists", return_value=False):
+            import sys
+            self.assertEqual(pdf.python_exe(), sys.executable)
+
+
+class CorpusScanTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = mock.patch.dict(os.environ, {"ARA_WORKSPACE": self.tmp.name})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        run.new("my-paper", {"topic": "family firms"})
+        self.src = os.path.join(paths.run_dir("my-paper"), "sources")
+        os.makedirs(self.src, exist_ok=True)
+
+    def drop(self, name, fixture=None):
+        shutil.copy(os.path.join(FIX, fixture or name), os.path.join(self.src, name))
+
+    def scan(self):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["corpus", "scan", "my-paper"])
+        return code, out.getvalue()
+
+    def rows(self):
+        return screening.load("my-paper")
+
+    @needs_pypdf
+    def test_text_pdf_saves_text_and_records_a_corpus_row(self):
+        self.drop("text.pdf")
+        code, _ = self.scan()
+        self.assertEqual(code, 0)
+        with open(os.path.join(self.src, "10-5555-corpus-1.txt"), encoding="utf-8") as f:
+            text = f.read()
+        pages = text.split("\f")
+        self.assertEqual(len(pages), 2)
+        self.assertIn("Family firms keep control", pages[0])
+        self.assertIn("Succession planning", pages[1])
+        (row,) = self.rows()
+        self.assertEqual((row["doi"], row["origin"], row["decision"]), ("10.5555/corpus-1", "corpus", ""))
+        self.assertEqual(row["title"], "text.pdf")
+
+    @needs_pypdf
+    def test_pdf_itself_is_never_modified(self):
+        self.drop("text.pdf")
+        p = os.path.join(self.src, "text.pdf")
+        with open(p, "rb") as f:
+            before = f.read()
+        self.scan()
+        with open(p, "rb") as f:
+            self.assertEqual(f.read(), before)
+
+    @needs_pypdf
+    def test_unusable_pdfs_each_get_an_exclude_other_row(self):
+        self.drop("scan.pdf")
+        self.drop("encrypted.pdf")
+        with open(os.path.join(self.src, "broken.pdf"), "wb") as f:
+            f.write(b"not a pdf")
+        code, _ = self.scan()
+        self.assertEqual(code, 0)
+        notes = {r["note"].split(";")[0]: r for r in self.rows()}
+        self.assertEqual(set(notes), {"SCAN_NO_TEXT", "ENCRYPTED", "UNREADABLE"})
+        for r in notes.values():
+            self.assertEqual((r["origin"], r["decision"], r["reason_code"]), ("corpus", "exclude", "OTHER"))
+        self.assertEqual(os.listdir(self.src).count("scan.txt"), 0)
+        screening.prisma("my-paper")
+
+    @needs_pypdf
+    def test_text_without_doi_is_excluded_no_doi_and_text_is_kept(self):
+        self.drop("nodoi.pdf")
+        self.scan()
+        (row,) = self.rows()
+        self.assertEqual((row["origin"], row["decision"], row["reason_code"], row["title"]),
+                         ("corpus", "exclude", "NO_DOI", "nodoi.pdf"))
+        with open(os.path.join(self.src, "nodoi.txt"), encoding="utf-8") as f:
+            self.assertIn("No identifier appears", f.read())
+
+    @needs_pypdf
+    def test_doi_already_screened_becomes_a_duplicate_row(self):
+        screening.record("my-paper", "Q1", [{"doi": "10.5555/corpus-1", "title": "Other", "year": 2020}])
+        self.drop("text.pdf")
+        self.scan()
+        row = self.rows()[-1]
+        self.assertEqual((row["origin"], row["decision"], row["reason_code"]), ("corpus", "duplicate", "DUPLICATE"))
+
+    @needs_pypdf
+    def test_rescan_adds_no_rows_for_recorded_pdfs(self):
+        self.drop("text.pdf")
+        self.drop("scan.pdf")
+        self.drop("nodoi.pdf")
+        self.scan()
+        n = len(self.rows())
+        self.assertEqual(n, 3)
+        _, out = self.scan()
+        self.assertEqual(len(self.rows()), n)
+        self.assertIn("0 new", out)
+        shutil.copy(os.path.join(FIX, "nodoi.pdf"), os.path.join(self.src, "later.pdf"))
+        self.scan()
+        self.assertEqual(len(self.rows()), n + 1)
+
+    @needs_pypdf
+    def test_prisma_counts_corpus_identified(self):
+        self.drop("text.pdf")
+        self.drop("scan.pdf")
+        self.scan()
+        rows = self.rows()
+        for r in rows:
+            if not r["decision"]:
+                r.update(decision="exclude", reason_code="OFF_TOPIC")
+        screening.save("my-paper", rows)
+        self.assertEqual(screening.prisma("my-paper")["identified"]["corpus"], 2)
+
+    def test_unsafe_pdf_name_is_refused_with_a_row_and_no_files_written(self):
+        with open(os.path.join(self.src, "a..b.pdf"), "wb") as f:
+            f.write(b"x")
+        with mock.patch("subprocess.run", side_effect=AssertionError("worker started")):
+            self.scan()
+        (row,) = self.rows()
+        self.assertEqual((row["decision"], row["reason_code"]), ("exclude", "OTHER"))
+        self.assertIn("UNSAFE_NAME", row["note"])
+        self.assertEqual(sorted(os.listdir(self.src)), ["a..b.pdf"])
+
+    def test_pypdf_missing_is_recorded_not_crashed(self):
+        self.drop("text.pdf")
+        out = '{"status": "error", "reason": "PYPDF_MISSING"}'
+        with mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout=out, stderr="")):
+            code, _ = self.scan()
+        self.assertEqual(code, 0)
+        (row,) = self.rows()
+        self.assertTrue(row["note"].startswith("PYPDF_MISSING"))
+
+    def test_missing_sources_folder_is_a_problem(self):
+        shutil.rmtree(self.src)
+        code, _ = self.scan()
+        self.assertEqual(code, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

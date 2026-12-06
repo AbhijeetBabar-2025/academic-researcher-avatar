@@ -66,6 +66,22 @@
       "fix": "Reading is fine (cat, ls, jq). To approve, the user runs: bash scripts/stage.sh approve <slug> <name> [note]"
     },
     {
+      "id": "academic-corpus-readonly",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "workspace/runs/[^/]+/sources/[^\\n]*\\.[pP][dD][fF]$",
+      "what": "Changing a PDF in sources/ blocked",
+      "why": "sources/ holds the user's own PDFs; they are the corpus the paper is screened against and are read-only. The extracted text (sources/<doi>.txt) is written by python3 -m ara corpus scan.",
+      "fix": "Leave the PDF as it is. Run: python3 -m ara corpus scan <slug>  to extract its text; the user adds or removes PDFs themselves."
+    },
+    {
+      "id": "academic-corpus-shell",
+      "tool": "^Bash$",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|sed\\s+-i))(?=[\\s\\S]*workspace/runs/[^/\\s]+/sources\\b)[\\s\\S]*\\.[pP][dD][fF]\\b",
+      "what": "Shell write, rm or mv of a PDF in sources/ blocked",
+      "why": "sources/ holds the user's own PDFs; they are read-only for the assistant.",
+      "fix": "Reading is fine (ls, cat, python3 -m ara corpus scan <slug>). The user adds, moves or removes PDFs themselves."
+    },
+    {
       "id": "academic-run-manifest-write",
       "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
       "match": "workspace/runs/[^/]+/run\\.json",

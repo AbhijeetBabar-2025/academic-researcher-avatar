@@ -7,6 +7,7 @@
   title <doi> "<title>" | --clear
   verify <file.md>... [--matrix FILE] [--refs-only]
   run new <slug> --topic T [...]     run status <slug>
+  corpus scan <slug>
   gate <name> <slug>
   cost <slug> <transcript>...
 """
@@ -17,7 +18,7 @@ import os
 import re
 import sys
 
-from ara import apa, citecheck, cost, gates, library, paths, run, screening
+from ara import apa, citecheck, corpus, cost, gates, library, paths, run, screening
 from ara.adapters import openalex
 from ara.util import Problem, report
 
@@ -145,6 +146,13 @@ def cmd_run(args):
     return 0
 
 
+def cmd_corpus(args):
+    new, skipped, texts = corpus.scan(args.slug)
+    print("corpus scan %s: %d new rows, %d PDFs already recorded, %d text files written to sources/" % (
+        args.slug, new, skipped, texts))
+    return 0
+
+
 def cmd_gate(args):
     if args.name not in gates.gate_names():
         print("unknown gate %r; valid gates: %s" % (args.name, ", ".join(gates.gate_names())), file=sys.stderr)
@@ -201,6 +209,9 @@ def main(argv=None):
     rn.add_argument("--token-cap", dest="token_cap", type=int)
     rn.add_argument("--no-drafting", action="store_true")
     rsub.add_parser("status").add_argument("slug")
+    co = sub.add_parser("corpus")
+    csub = co.add_subparsers(dest="corpus_cmd", required=True)
+    csub.add_parser("scan").add_argument("slug")
     g = sub.add_parser("gate")
     g.add_argument("name")
     g.add_argument("slug")
@@ -217,7 +228,7 @@ def main(argv=None):
             ap.error("--out cannot be combined with --run (raw files go to runs/<slug>/raw/)")
     try:
         return {"search": cmd_search, "prisma": cmd_prisma, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
-                "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "gate": cmd_gate, "cost": cmd_cost}[args.cmd](args)
+                "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "corpus": cmd_corpus, "gate": cmd_gate, "cost": cmd_cost}[args.cmd](args)
     except Problem as p:
         report(p)
         return 1
