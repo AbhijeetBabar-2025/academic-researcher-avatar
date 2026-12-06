@@ -4,7 +4,7 @@ import re
 
 from ara.util import Problem
 
-SLUG_RE = re.compile(r"^[a-z0-9-]{3,60}$")
+SLUG_RE = re.compile(r"[a-z0-9-]{3,60}")
 
 
 def workspace():
@@ -36,7 +36,7 @@ def raw_dir():
 
 
 def run_dir(slug):
-    if not SLUG_RE.match(slug or ""):
+    if not SLUG_RE.fullmatch(slug or ""):
         raise Problem("invalid run slug %r" % slug, "slugs are 3-60 characters of a-z, 0-9 and hyphen",
                       "use a slug like my-paper-2026")
     return os.path.join(workspace(), "runs", slug)

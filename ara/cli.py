@@ -22,7 +22,7 @@ import re
 import sys
 
 from ara import apa, citecheck, corpus, cost, evidence, gates, library, paths, run, screening
-from ara.adapters import openalex
+from ara.adapters import http, openalex
 from ara.util import Problem, report
 
 
@@ -52,7 +52,7 @@ def cmd_search(args):
     slug = re.sub(r"[^a-z0-9]+", "-", args.query.lower()).strip("-")[:50]
     out = args.out or os.path.join(paths.raw_dir(), "%s-search-%s.json" % (slug, today))
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    payload = {"source": "OpenAlex", "query": args.query, "filters": filters, "retrieved": today,
+    payload = {"source": "fixture" if http.fixture_mode() else "OpenAlex", "query": args.query, "filters": filters, "retrieved": today,
                "total_matches": (data.get("meta") or {}).get("count"), "results": results}
     with open(out, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2, ensure_ascii=False)

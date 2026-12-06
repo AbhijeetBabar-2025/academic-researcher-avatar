@@ -11,6 +11,11 @@ from ara.util import Problem
 USER_AGENT = "academic-researcher-avatar/0.1"
 
 
+def fixture_mode():
+    """True when answers come from the ARA_FIXTURES file; data stored then is tagged "fixture" (R28)."""
+    return bool(os.environ.get("ARA_FIXTURES"))
+
+
 def get_json(url, fixture_key):
     """GET url as JSON; None on 404."""
     fx = os.environ.get("ARA_FIXTURES")

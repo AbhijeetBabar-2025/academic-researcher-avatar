@@ -140,6 +140,12 @@ export ARA_WORKSPACE="$WS"
 cd "$REPO" || exit 1
 python3 -m ara run new my-paper --topic "family firms" >/dev/null 2>&1
 check "run new made run.json" test -f "$WS/runs/my-paper/run.json"
+bash scripts/stage.sh approve my-paper research-plan >"$WS/out" 2>&1; rc=$?
+check "approve refuses when the strict gate fails (no rq-brief.md)" test "$rc" -eq 1
+check "the refusal names the failing gate" grep -q "rq-brief.md" "$WS/out"
+check "a refused approval writes nothing" test ! -e "$WS/runs/my-paper/approvals/research-plan.json"
+Y="$(jq -r '"\(.year_from)-\(.year_to)"' "$WS/runs/my-paper/run.json")"
+printf '## Question\nq\n## Sub-questions\n- a\n## Inclusion criteria\n- a\n## Exclusion criteria\n- a\n## Search phrases\n- one\n- two\n- three\n## Years\n%s\n' "$Y" > "$WS/runs/my-paper/rq-brief.md"
 check "approve works when a human runs it" bash scripts/stage.sh approve my-paper research-plan "looks right"
 A="$WS/runs/my-paper/approvals/research-plan.json"
 check "approval file exists" test -f "$A"
@@ -148,9 +154,26 @@ SUM="$(shasum -a 256 "$WS/runs/my-paper/run.json" 2>/dev/null | cut -d' ' -f1)"
 [ -n "$SUM" ] || SUM="$(sha256sum "$WS/runs/my-paper/run.json" | cut -d' ' -f1)"
 check "run_sha256 is the hash of run.json" jq -e --arg s "$SUM" '.run_sha256 == $s' "$A"
 check "approval is readable by ara" python3 -c "from ara import run; import sys; sys.exit(0 if run.approved('my-paper', 'research-plan') else 1)"
+RQ="$(shasum -a 256 "$WS/runs/my-paper/rq-brief.md" 2>/dev/null | cut -d' ' -f1)"
+[ -n "$RQ" ] || RQ="$(sha256sum "$WS/runs/my-paper/rq-brief.md" | cut -d' ' -f1)"
+check "inputs record run.json and rq-brief.md (R28)" jq -e --arg s "$SUM" --arg r "$RQ" '.inputs == {"run.json": $s, "rq-brief.md": $r}' "$A"
+check "the gate accepts the approval" python3 -m ara gate research-plan my-paper
 bash scripts/stage.sh approve my-paper research-plan >/dev/null 2>"$WS/err"; rc=$?
 check "second approval is refused (exit 1)" test "$rc" -eq 1
 check "refusal prints WHAT/WHY/FIX" sh -c "grep -q '^WHAT:' '$WS/err' && grep -q '^WHY:' '$WS/err' && grep -q '^FIX:' '$WS/err'"
+check "the refusal points at reapprove" grep -q "stage.sh reapprove my-paper research-plan" "$WS/err"
+bash scripts/stage.sh reapprove my-paper research >/dev/null 2>&1; rc=$?
+check "reapprove without an approval is refused" test "$rc" -eq 1
+printf -- '- a fourth phrase\n' >> "$WS/runs/my-paper/rq-brief.md"
+check "status flags the approval as stale" sh -c "python3 -m ara run status my-paper | grep -q 'research-plan.*stale (rq-brief.md changed)'"
+check "reapprove works when a human runs it" bash scripts/stage.sh reapprove my-paper research-plan "phrase added"
+check "the old approval is in approvals/history/" sh -c "ls '$WS/runs/my-paper/approvals/history/' | grep -q '^research-plan-.*\.json$'"
+check "the new approval binds the edited rq-brief.md" sh -c "python3 -m ara run status my-paper | grep -q 'research-plan  *given$'"
+ARA_FIXTURES=/nonexistent/fx.json bash scripts/stage.sh reapprove my-paper research-plan >/dev/null 2>&1; rc=$?
+check "a human ARA_FIXTURES does not reach the strict gate" test "$rc" -eq 0
+check "each reapproval keeps its own history file" test "$(ls "$WS/runs/my-paper/approvals/history/" | wc -l | tr -d ' ')" -eq 2
+bash scripts/stage.sh approve "$(printf 'my-paper\n../x')" research >/dev/null 2>&1; rc=$?
+check "slug with a newline is refused" test "$rc" -eq 1
 bash scripts/stage.sh approve my-paper draft >/dev/null 2>&1; rc=$?
 check "unknown approval name is refused" test "$rc" -eq 1
 check "unknown name wrote nothing" test ! -e "$WS/runs/my-paper/approvals/draft.json"

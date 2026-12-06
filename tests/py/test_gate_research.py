@@ -71,8 +71,13 @@ class GateResearchTest(unittest.TestCase):
         with open(os.path.join(self.d, "run.json"), "rb") as f:
             return hashlib.sha256(f.read()).hexdigest()
 
+    def file_sha(self, name):
+        with open(os.path.join(self.d, name), "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+
     def approve(self, name, by="human", **over):
-        data = {"stage": name, "approved_by": by, "ts": "2026-01-01T00:00:00Z", "note": "", "run_sha256": self.sha()}
+        data = {"stage": name, "approved_by": by, "ts": "2026-01-01T00:00:00Z", "note": "", "run_sha256": self.sha(),
+                "inputs": {n: self.file_sha(n) for n in run.APPROVAL_INPUTS[name]}}
         data.update(over)
         with open(os.path.join(self.d, "approvals", name + ".json"), "w", encoding="utf-8") as f:
             json.dump(data, f)
@@ -195,7 +200,90 @@ class GateResearchTest(unittest.TestCase):
             f.write("\n")
         t = self.text()
         self.assertIn("run.json changed after", t)
-        self.assertIn("stage.sh approve my-paper research-plan", t)
+        self.assertIn("stage.sh reapprove my-paper research-plan", t)  # N3: not a dead end
+
+    # R28 / I1: the approval binds its inputs
+    def test_rq_brief_edited_after_approval_fails(self):
+        with open(os.path.join(self.d, "rq-brief.md"), "a", encoding="utf-8") as f:
+            f.write("- a fourth phrase\n")
+        t = self.text()
+        self.assertIn("rq-brief.md changed after", t)
+        self.assertIn("stage.sh reapprove my-paper research-plan", t)
+
+    def test_approval_without_input_hashes_fails(self):
+        data = {"stage": "research-plan", "approved_by": "human", "ts": "x", "note": "", "run_sha256": self.sha()}
+        with open(os.path.join(self.d, "approvals", "research-plan.json"), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        t = self.text()
+        self.assertIn("no input hashes", t)
+        self.assertIn("stage.sh reapprove my-paper research-plan", t)
+
+    # R28: strict mode (what stage.sh approve runs) rejects fixture data
+    def strict_env(self):
+        env = {k: v for k, v in os.environ.items() if k != "ARA_FIXTURES"}
+        env["ARA_STRICT"] = "1"
+        return mock.patch.dict(os.environ, env, clear=True)
+
+    def test_fixture_record_fails_in_strict_mode_and_without_fixtures(self):
+        lib = library.load()
+        lib[0]["source"] = "fixture"
+        library.save(lib)
+        with self.strict_env():
+            self.assertIn("fixture", self.text())
+        self.assertIn("fixture", self.text())  # no ARA_FIXTURES set: production
+        with mock.patch.dict(os.environ, {"ARA_FIXTURES": os.path.join(self.tmp.name, "fx.json")}):
+            self.assertEqual([p.what for p in self.gate()], [])  # tests may use fixture records
+
+    def test_fixture_abstract_fails_in_strict_mode(self):
+        open(os.path.join(paths.abstracts_dir(), "10-1234-aaa.fixture"), "w").close()
+        with self.strict_env():
+            self.assertIn("fixture", self.text())
+
+    # C1: the final review's end-to-end false pass, every step through a path the guard allowed
+    def test_c1_fabricated_reference_never_passes(self):
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        fx = os.path.join(self.tmp.name, "tmp", "fx.json")
+        os.makedirs(os.path.dirname(fx))
+        invented = "Invented teams reported far higher output after moving fully remote in every sector studied"
+        with open(fx, "w", encoding="utf-8") as f:  # 1. a fake Crossref record
+            json.dump({"crossref:10.9999/invented.2024": {"message": {
+                "DOI": "10.9999/invented.2024", "type": "journal-article", "title": ["An invented study"],
+                "container-title": ["Journal of Nothing"], "volume": "1", "issue": "1", "page": "1-2",
+                "published-print": {"date-parts": [[2024]]}, "author": [{"given": "Jane", "family": "Doe"}],
+                "abstract": invented}}}, f)
+        with mock.patch.dict(os.environ, {"ARA_FIXTURES": fx}):  # 2. ARA_FIXTURES=... ara add
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cli.main(["add", "10.9999/invented.2024"]), 0)
+        self.assertEqual(library.by_doi(library.load())["10.9999/invented.2024"]["source"], "fixture")
+        rows = screening.load("my-paper")  # 3. screening, matrix, quotes, brief, prisma, refs
+        rows.append({"doi": "10.9999/invented.2024", "title": "An invented study", "year": "2024", "origin": "search",
+                     "query_id": "Q1", "decision": "include", "reason_code": "", "note": ""})
+        screening.save("my-paper", rows)
+        screening.prisma("my-paper")
+        with open(os.path.join(self.d, "matrix.csv"), encoding="utf-8", newline="") as f:
+            m = list(csv.DictReader(f))
+        write_csv(os.path.join(self.d, "matrix.csv"), citecheck.MATRIX_COLUMNS, m + [dict(m[0], doi="10.9999/invented.2024")])
+        with open(os.path.join(self.d, "quotes.csv"), "a", encoding="utf-8", newline="") as f:
+            csv.writer(f, lineterminator="\n").writerow(["Q3", "10.9999/invented.2024", "", invented, "findings"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.main(["refs", "my-paper"])
+        self.brief(findings="Workers with flexible schedules were more satisfied (Smith, 2020) [Q1].\n\n"
+                            "Isolation lowered wellbeing (Jones, 2021) [Q2].\n\nRemote teams produced more (Doe, 2024) [Q3].",
+                   method="Searched OpenAlex; 4 records were screened and 3 included.", refs=out.getvalue().strip())
+        self.approve("research-plan")  # 4. a forged approval with every hash right (shasum is allowed)
+        with mock.patch.dict(os.environ, {"ARA_FIXTURES": fx}):
+            self.assertEqual([p.what for p in self.gate()], [], "the forged run is otherwise complete")
+        self.assertIn("10.9999/invented.2024", self.text())  # 5. the agent's own gate run (no fixtures)
+        with self.strict_env():
+            self.assertIn("10.9999/invented.2024", self.text())
+        if shutil.which("jq"):  # the human's approval refuses, even with ARA_FIXTURES in their shell
+            done = subprocess.run(["bash", os.path.join(root, "scripts", "stage.sh"), "approve", "my-paper", "research"],
+                                  capture_output=True, universal_newlines=True,
+                                  env=dict(os.environ, ARA_WORKSPACE=self.tmp.name, ARA_FIXTURES=fx))
+            self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+            self.assertIn("fixture", done.stdout + done.stderr)
+            self.assertFalse(os.path.exists(os.path.join(self.d, "approvals", "research.json")))
 
     @unittest.skipUnless(shutil.which("jq"), "stage.sh needs jq")
     def test_real_stage_sh_approval_passes(self):
@@ -204,6 +292,28 @@ class GateResearchTest(unittest.TestCase):
         subprocess.run(["bash", os.path.join(root, "scripts", "stage.sh"), "approve", "my-paper", "research-plan"],
                        check=True, capture_output=True, env=dict(os.environ, ARA_WORKSPACE=self.tmp.name))
         self.assertEqual([p.what for p in self.gate()], [])
+        with open(os.path.join(self.d, "approvals", "research-plan.json"), encoding="utf-8") as f:
+            a = json.load(f)
+        self.assertEqual(a["inputs"], {n: self.file_sha(n) for n in ("run.json", "rq-brief.md")})
+
+    @unittest.skipUnless(shutil.which("jq"), "stage.sh needs jq")
+    def test_real_stage_sh_research_approval_and_reapprove(self):
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        sh = os.path.join(root, "scripts", "stage.sh")
+        env = dict(os.environ, ARA_WORKSPACE=self.tmp.name)
+        done = subprocess.run(["bash", sh, "approve", "my-paper", "research"], capture_output=True,
+                              universal_newlines=True, env=env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        with open(os.path.join(self.d, "approvals", "research.json"), encoding="utf-8") as f:
+            a = json.load(f)
+        self.assertEqual(sorted(a["inputs"]), sorted(run.APPROVAL_INPUTS["research"]))
+        self.assertEqual(a["inputs"]["brief.md"], self.file_sha("brief.md"))
+        done = subprocess.run(["bash", sh, "reapprove", "my-paper", "research", "again"], capture_output=True,
+                              universal_newlines=True, env=env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        hist = os.listdir(os.path.join(self.d, "approvals", "history"))
+        self.assertEqual(len(hist), 1)
+        self.assertTrue(hist[0].startswith("research-"))
 
     # R25: same author and year get APA suffixes
     def twin(self):

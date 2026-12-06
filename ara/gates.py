@@ -6,7 +6,8 @@ import os
 import re
 
 from ara import apa, citecheck, evidence, library, paths, run, screening
-from ara.util import Problem
+from ara.adapters import http
+from ara.util import Problem, strict
 
 BRIEF_HEADINGS = ["Question", "Sub-questions", "Inclusion criteria", "Exclusion criteria",
                   "Search phrases", "Years"]
@@ -119,8 +120,14 @@ def _units(findings):
     return out
 
 
+def reject_fixtures():
+    """Fixture data is refused in strict mode (the human's approval) and whenever ARA_FIXTURES is not set (R28)."""
+    return strict() or not http.fixture_mode()
+
+
 def _approval_problem(slug, d):
-    """A Problem unless approvals/research-plan.json is a human approval of this exact run.json, else None."""
+    """A Problem unless approvals/research-plan.json is a human approval of this exact run.json and rq-brief.md
+    (the input hashes it records, R28), else None."""
     approval = os.path.join(d, "approvals", "research-plan.json")
     line = "bash scripts/stage.sh approve %s research-plan" % slug
     try:
@@ -141,11 +148,18 @@ def _approval_problem(slug, d):
             now = hashlib.sha256(f.read()).hexdigest()
     except OSError:
         return None  # the missing run is reported by the intake gate
+    again = "the user must approve again; stop and ask them to run: bash scripts/stage.sh reapprove %s research-plan" % slug
     if data.get("run_sha256") != now:
         return Problem("run.json changed after the research plan was approved for %s" % slug,
-                       "the approval records sha-256 %s but run.json is now %s" % (data.get("run_sha256"), now),
-                       "the user must approve again; stop and ask them to run: %s (a new slug may be needed, "
-                       "as an approval is never overwritten)" % line)
+                       "the approval records sha-256 %s but run.json is now %s" % (data.get("run_sha256"), now), again)
+    stale = run.stale_inputs(slug, "research-plan", data)
+    if stale is None:
+        return Problem("the research-plan approval of %s has no input hashes" % slug,
+                       "it was given before approvals recorded the sha-256 of %s"
+                       % " and ".join(run.APPROVAL_INPUTS["research-plan"]), again)
+    if stale:
+        return Problem("%s changed after the research plan was approved for %s" % (", ".join(stale), slug),
+                       "the approval records the sha-256 of each input; the current files differ", again)
     return None
 
 
@@ -179,6 +193,13 @@ def gate_research(slug):
     lib = library.load()
     idx = library.by_doi(lib)
     included = screening.included_dois(slug)
+    if reject_fixtures():
+        for doi in included:
+            if idx.get(doi, {}).get("source") == "fixture":
+                problems.append(Problem("%s in the library came from a test fixture, not from Crossref" % doi,
+                                        "ARA_FIXTURES answers from a local file, so this record was never verified",
+                                        "run: python3 -m ara add %s  (without ARA_FIXTURES); a DOI Crossref does not "
+                                        "know cannot be used" % doi))
     matrix = os.path.join(d, "matrix.csv")
     seen = {x.what for x in problems}
 

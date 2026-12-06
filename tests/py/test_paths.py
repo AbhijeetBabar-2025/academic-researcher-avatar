@@ -22,8 +22,8 @@ class PathsTest(unittest.TestCase):
             self.assertEqual(paths.run_dir("my-paper"), "/tmp/ara-ws/runs/my-paper")
 
     def test_run_dir_rejects_traversal(self):
-        for slug in ("../x", "a/b", "AB", "ab"):
-            with self.assertRaises(Problem, msg=slug):
+        for slug in ("../x", "a/b", "AB", "ab", "my-paper\n", "my-paper\n../x"):
+            with self.assertRaises(Problem, msg=repr(slug)):
                 paths.run_dir(slug)
 
     def test_norm_doi_variants(self):

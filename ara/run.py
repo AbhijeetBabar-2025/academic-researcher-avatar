@@ -1,5 +1,6 @@
 """A paper's run folder: run.json (intake), feature_list.json (stage state) and human approvals."""
 import datetime
+import hashlib
 import json
 import os
 
@@ -9,6 +10,11 @@ from ara.util import Problem
 STAGES = ["intake", "research", "plan", "draft", "integrity", "review", "revise", "finalize"]
 # approval name -> the stage it unlocks (finalize unlocks nothing; it releases the package)
 APPROVALS = {"research-plan": "research", "research": "plan", "plan": "draft", "finalize": None}
+# R28: files in the run folder whose sha-256 an approval records; the gates refuse when one changed afterwards.
+_RESEARCH_INPUTS = ["run.json", "rq-brief.md", "screening.csv", "prisma.json", "matrix.csv", "quotes.csv", "brief.md"]
+APPROVAL_INPUTS = {"research-plan": ["run.json", "rq-brief.md"], "research": _RESEARCH_INPUTS,
+                   # the plan and finalize gates are not built yet (they fail closed); they extend this list
+                   "plan": _RESEARCH_INPUTS, "finalize": _RESEARCH_INPUTS}
 
 DEFAULT_STATEMENT = ("Parts of the text were drafted with AI assistance (Claude) under the author's direction "
                      "and checked against the cited sources.")
@@ -69,6 +75,31 @@ def _write_json(path, data):
         f.write("\n")
 
 
+def verification(slug, stage):
+    """The stage's gate command with the workspace pinned (C3): verify-feature.sh runs it, so an ARA_WORKSPACE set
+    around that call cannot point the gate at another folder."""
+    return "ARA_WORKSPACE='%s' python3 -m ara gate %s %s" % (paths.workspace().replace("'", "'\\''"), stage, slug)
+
+
+def file_sha(path):
+    """sha-256 of a file, or None when it does not exist."""
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def stale_inputs(slug, name, data):
+    """Inputs of approval `name` whose sha-256 differs from what `data` (the approval) recorded; None when the
+    approval records no input hashes at all."""
+    inputs = data.get("inputs") if isinstance(data, dict) else None
+    if not isinstance(inputs, dict):
+        return None
+    d = paths.run_dir(slug)
+    return [n for n in APPROVAL_INPUTS[name] if inputs.get(n) is None or inputs.get(n) != file_sha(os.path.join(d, n))]
+
+
 def new(slug, intake):
     """Create the run folder for slug from intake (topic, angle, instructions, paper_type, words, ...)."""
     d = paths.run_dir(slug)
@@ -109,7 +140,7 @@ def new(slug, intake):
                   "states": ["not_started", "active", "blocked", "passing"]},
         "features": [{"id": "stage-" + s,
                       "behavior": "The %s stage of %s passes its gate." % (s, slug),
-                      "verification": "python3 -m ara gate %s %s" % (s, slug),
+                      "verification": verification(slug, s),
                       "state": "not_started"} for s in STAGES],
     })
     return d
@@ -149,7 +180,25 @@ def status(slug):
         slug, m["topic"], m["paper_type"], m["target_words"], m["year_from"], m["year_to"],
         "on" if m["drafting"] else "off")]
     for x in feats:
-        lines.append("  %-12s %s" % (x["id"][len("stage-"):], x["state"]))
+        stage = x["id"][len("stage-"):]
+        lines.append("  %-12s %s" % (stage, x["state"]))
+        if x.get("verification") != verification(slug, stage):
+            lines.append("  WARNING %s verification is %r, not the pinned gate command %r: a stage marked passing "
+                         "with it proves nothing; ask the user to restore it in %s"
+                         % (x["id"], x.get("verification"), verification(slug, stage),
+                            os.path.join(d, "feature_list.json")))
     for name in APPROVALS:
-        lines.append("  approval %-14s %s" % (name, "given" if approved(slug, name) else "waiting"))
+        if not approved(slug, name):
+            lines.append("  approval %-14s waiting" % name)
+            continue
+        try:
+            with open(os.path.join(d, "approvals", name + ".json"), encoding="utf-8") as f:
+                stale = stale_inputs(slug, name, json.load(f))
+        except (OSError, ValueError):
+            stale = None
+        if stale == []:
+            lines.append("  approval %-14s given" % name)
+        else:
+            lines.append("  approval %-14s given, stale (%s): ask the user to run: bash scripts/stage.sh reapprove %s %s"
+                         % (name, ", ".join(stale) + " changed" if stale else "no input hashes", slug, name))
     return lines

@@ -6,7 +6,8 @@ import re
 import unicodedata
 
 from ara import corpus, library, paths, screening
-from ara.util import Problem
+from ara.adapters import http
+from ara.util import Problem, strict
 
 COLUMNS = ["id", "doi", "page", "quote", "used_for"]
 MIN_WORDS = 6
@@ -221,6 +222,13 @@ def check_quotes(slug):
                 problems.append(Problem("quote %s: no stored abstract for %s" % (qid, doi),
                                         "abstract quotes are checked against workspace/library/abstracts/",
                                         "run python3 -m ara add %s to fetch it, or use a full-text source" % doi))
+                continue
+            if (strict() or not http.fixture_mode()) and os.path.exists(library.fixture_marker(doi)):
+                problems.append(Problem("quote %s: the stored abstract of %s came from a test fixture" % (qid, doi),
+                                        "ARA_FIXTURES answers from a local file, so this abstract was never fetched "
+                                        "from a scholarly API",
+                                        "run: python3 -m ara add %s  (without ARA_FIXTURES) to fetch the real abstract"
+                                        % doi))
                 continue
             if not rx.search(normalise_marked(_read(path))):
                 problems.append(_miss("the abstract of %s" % doi, qid, norm_q, normalise(_read(path))))

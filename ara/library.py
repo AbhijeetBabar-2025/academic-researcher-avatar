@@ -7,7 +7,7 @@ import re
 import sys
 
 from ara import paths
-from ara.adapters import crossref
+from ara.adapters import crossref, http
 from ara.apa import citations, fix_caps, sort_key
 from ara.util import Problem
 
@@ -67,19 +67,33 @@ def record_from_crossref(m):
     }
 
 
+def abstract_path(doi):
+    return os.path.join(paths.abstracts_dir(), re.sub(r"[^a-z0-9]+", "-", doi).strip("-") + ".txt")
+
+
+def fixture_marker(doi):
+    """<doi-slug>.fixture next to an abstract that came from ARA_FIXTURES, not from an API (R28)."""
+    return abstract_path(doi)[:-4] + ".fixture"
+
+
 def write_abstract(doi, text):
     """Store an abstract at workspace/library/abstracts/<doi-slug>.txt (tags removed).
-    Never writes an empty abstract and never replaces an existing file: the first source wins."""
+    Never writes an empty abstract and never replaces an existing file: the first source wins, except that a real
+    answer replaces an abstract that came from ARA_FIXTURES. Under ARA_FIXTURES a <doi-slug>.fixture marker is
+    written too, so strict mode can refuse quotes from it."""
     text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", text))).strip()
     if not text:
         return
-    d = paths.abstracts_dir()
-    path = os.path.join(d, re.sub(r"[^a-z0-9]+", "-", doi).strip("-") + ".txt")
-    if os.path.exists(path):
+    path, marker, fx = abstract_path(doi), fixture_marker(doi), http.fixture_mode()
+    if os.path.exists(path) and (fx or not os.path.exists(marker)):
         return
-    os.makedirs(d, exist_ok=True)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         f.write(text + "\n")
+    if fx:
+        open(marker, "w").close()
+    elif os.path.exists(marker):
+        os.remove(marker)
 
 
 def add(doi, allow_types=()):
@@ -90,6 +104,8 @@ def add(doi, allow_types=()):
         raise Problem("%s is not in Crossref" % doi, "a DOI that does not resolve may be invented or mistyped",
                       "check the DOI on the paper's page in ProQuest or the journal; never add it by hand")
     rec = record_from_crossref(data["message"])
+    if http.fixture_mode():
+        rec["source"] = "fixture"  # R28: never accepted by a strict (approval) gate
     if rec["type"] != "journal-article" and not allow_types:
         raise Problem("%s is a %s, not a journal article" % (doi, rec["type"] or "record of unknown type"),
                       "the library holds peer-reviewed journal articles by default",

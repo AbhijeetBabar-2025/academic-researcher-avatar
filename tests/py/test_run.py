@@ -33,7 +33,8 @@ class RunTest(unittest.TestCase):
         self.assertEqual([x["id"] for x in feats], ["stage-" + s for s in run.STAGES])
         self.assertEqual(len(feats), 8)
         self.assertTrue(all(x["state"] == "not_started" for x in feats))
-        self.assertEqual(feats[1]["verification"], "python3 -m ara gate research my-paper")
+        self.assertEqual(feats[1]["verification"],
+                         "ARA_WORKSPACE='%s' python3 -m ara gate research my-paper" % paths.workspace())
         m = run.load("my-paper")
         self.assertNotIn("stages", m)
         self.assertEqual(m["slug"], "my-paper")
@@ -92,6 +93,30 @@ class RunTest(unittest.TestCase):
             f.write('{"stage": "research", "approved_by": "human"}\n')
         self.assertTrue(run.approved("my-paper", "research"))
         self.assertFalse(run.approved("my-paper", "plan"))
+
+    # C3: run status flags a stage whose verification is not the pinned gate command
+    def test_status_flags_unpinned_verification(self):
+        d = run.new("my-paper", self.intake())
+        self.assertNotIn("WARNING", "\n".join(run.status("my-paper")))
+        p = os.path.join(d, "feature_list.json")
+        with open(p, encoding="utf-8") as f:
+            fl = json.load(f)
+        fl["features"][1]["verification"] = "true"
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(fl, f)
+        out = "\n".join(run.status("my-paper"))
+        self.assertIn("WARNING", out)
+        self.assertIn("research", out)
+
+    def test_status_flags_stale_approval(self):
+        d = run.new("my-paper", self.intake())
+        with open(os.path.join(d, "rq-brief.md"), "w", encoding="utf-8") as f:
+            f.write("x\n")
+        with open(os.path.join(d, "approvals", "research-plan.json"), "w", encoding="utf-8") as f:
+            json.dump({"stage": "research-plan", "approved_by": "human", "inputs": {"run.json": "0", "rq-brief.md": "0"}}, f)
+        out = "\n".join(run.status("my-paper"))
+        self.assertIn("stale", out)
+        self.assertIn("reapprove", out)
 
     def test_approved_unknown_name_refused(self):
         run.new("my-paper", self.intake())
