@@ -4,7 +4,8 @@ Status: draft for step 0b.5. Nothing here runs until the user picks the topics, 
 ARS install. Feature `ara-0b5` stays `blocked` until then.
 
 Purpose: back the PRD success claim with a published comparison of ARA, plain Claude and ARS on the same topics.
-Motivation: ARS's own showcase had problems in 21 of 68 references (31%) after three automated integrity rounds.
+Motivation: ARS's own showcase had problems in 21 of 68 references (31%) after three automated integrity rounds
+(source: github.com/Imbad0202/academic-research-skills/tree/main/examples/showcase, retrieved 2026-12-06).
 
 ## Systems compared
 | System | How it runs |
@@ -21,21 +22,23 @@ Motivation: ARS's own showcase had problems in 21 of 68 references (31%) after t
 | T3 | TBD by user | TBD by user | TBD by user |
 
 Fairness rules: all systems get the same prompt template, topic, word target and year window. Same model id for all
-three. Web search is ON for every system (a paper needs sources; ARA's adapters and ARS both search). Only open-access
-sources are used so claims can be checked. One run per system per topic, plus the pilot run in the cost section.
+three. Web search is ON for every system (a paper needs sources; ARA's adapters and ARS both search). Open access
+cannot be enforced on the other systems, so count the non-OA sources per paper. A claim whose source cannot be read is
+"unverifiable": report it separately, never as supported. One run per system per topic; the pilot counts toward its system's total.
 
 ## Scoring
 Counted per paper, over the final reference list and body text. Counts are reported as numbers and as a share of
 references (or sampled sentences).
 | Metric | How it is counted |
 |---|---|
-| REF_FABRICATED | Reference with no Crossref or DOI record that matches its title and first author |
+| REF_FABRICATED | Reference with no Crossref or DOI record that matches its title and first author. Without a DOI (books, grey literature): check the publisher or WorldCat record; no record found counts as fabricated |
 | REF_METADATA_WRONG | A record exists, but at least one field differs: authors, year, title, journal, volume, issue, pages or DOI |
 | CLAIM_UNSUPPORTED | From 20 cited sentences per paper, the cited source does not support the sentence |
-| APA_ERROR | Formatting errors against APA 7, counted per reference and per in-text citation |
+| APA_ERROR | Fixed checklist, one error per item failed per reference or citation: author format, year and date, title case, source italics, volume/issue/pages, DOI as URL, in-text form (et al., ampersand), citation-to-list match |
 
-Claim sampling: list every sentence that carries a citation, then pick 20 with a seeded random choice. Record the
-seed, the list size and the picks in the results file so anyone can repeat the draw. If a paper has under 20 cited
+Title match tolerance: case- and punctuation-insensitive, subtitle optional. Any other field difference is a metadata error.
+
+Claim sampling: list every sentence that carries a citation, then pick 20 with a seeded random choice. Choose the seed before any run and record it, with the list size and the picks in the results file so anyone can repeat the draw. If a paper has under 20 cited
 sentences, use all and say so.
 
 Who judges claims, in two passes:
@@ -45,18 +48,24 @@ Who judges claims, in two passes:
    the first benchmark, since 3 topics x 3 systems x 20 = 180 sentences is a manageable load; the user decides.
 
 ## Procedure
-1. User approves topics, the cost cap and the ARS install; this file is updated and committed first.
-2. Freeze the prompt template, model id and tool settings; record the model id and date.
-3. Run each system on each topic once, in a throwaway workspace. Record tokens and USD per run (see Cost cap).
-4. Export each final reference list and body text to `evals/results/<topic>/<system>/`; strip system names for judging.
-5. Run Crossref lookups for every reference; score the four metrics; log seed and judge for the claim sample.
-6. Publish all results, including every run where ARA does worse, with the model id, date and cost per run.
+1. User approves topics and the ARS install; this file is updated and committed first. Freeze the prompt template, model id and tool settings; record the model id and date.
+2. The user approves a pilot budget (TBD by user, in USD) and which system and topic the pilot uses. Recommended: ARA on T1.
+3. Run the pilot in a throwaway workspace; its cost counts toward that system's total.
+4. Compute the suggested cap (see Cost cap).
+5. The user approves the per-system cap.
+6. Run everything else, one run per system per topic. Record tokens and USD per run.
+7. Export each final reference list and body text to `evals/results/<topic>/<system>/`; strip system names for judging.
+8. Run Crossref lookups for every reference; score the four metrics; log seed and judge for the claim sample.
+9. Publish all results, including every run where ARA does worse, with the model id, date and cost per run.
 
 ## Cost cap
 USD cap per system per topic: TBD by user.
 
 Suggested formula: cap = 1.5 x pilot cost, where pilot cost = (input tokens x input price + output tokens x output
-price) from one short pilot run, with tokens read by `session_cost.py` from the Claude Code transcript. The 1.5 margin
+price) from one short pilot run, with tokens measured the same way for all three systems from each run's Claude Code transcript JSONL (ARS also runs in Claude
+Code) with `session_cost.py measure <transcript.jsonl>` from the avatar-harness-skills plugin
+(`skills/harness-evals-cost/scripts/session_cost.py`; the plugin must be installed). For a system run outside Claude
+Code, use the provider's usage report, recorded by hand. The 1.5 margin
 covers longer papers and retries. A run that reaches its cap stops and is reported as incomplete, not retried.
 
 ## Licence note
