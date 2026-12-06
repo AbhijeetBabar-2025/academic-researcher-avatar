@@ -61,8 +61,15 @@
       "behavior": "Step 0b.4: README, LICENSE (Apache-2.0), NOTICE (DeerFlow MIT, WalkingLab MIT), CONTRIBUTING, SECURITY, CI. Done when: CI green on ubuntu + macos.",
       "depends_on": "0b.3",
       "verification": "bash tests/steps/ara-0b4.sh && make check",
-      "state": "not_started",
-      "evidence": []
+      "state": "passing",
+      "evidence": [
+        {
+          "at": "2026-12-06T21:37:21Z",
+          "commit": "d4b8b0d",
+          "command": "bash tests/steps/ara-0b4.sh && make check",
+          "output": ".....\n----------------------------------------------------------------------\nRan 5 tests in 0.000s\n\nOK"
+        }
+      ]
     },
     {
       "id": "ara-0b5",
