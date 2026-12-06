@@ -1,0 +1,91 @@
+#!/bin/bash
+# Human approvals: guard rules (must block and must allow) and scripts/stage.sh behaviour.
+#   bash tests/sh/stage-guard.sh
+set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+PASS=0; FAIL=0
+ok()  { PASS=$((PASS + 1)); printf '  ok   %s\n' "$1"; }
+bad() { FAIL=$((FAIL + 1)); printf '  FAIL %s\n' "$1"; [ -n "${2:-}" ] && printf '       %s\n' "$2"; }
+check() { local n="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$n"; else bad "$n"; fi; }
+
+H="$(mktemp -d "${TMPDIR:-/tmp}/stage-guard-test.XXXXXX")"; WS="$(mktemp -d "${TMPDIR:-/tmp}/stage-guard-ws.XXXXXX")"
+trap 'rm -rf "$H" "$WS"' EXIT
+(cd "$REPO" && tar --exclude ./.git --exclude ./.harness --exclude ./workspace -cf - .) | (cd "$H" && tar -xf -)
+mkdir -p "$H/.harness"
+ln -sfn ../avatars/academic "$H/.harness/active"
+W="$H/workspace"
+
+decide() {
+  local out; out="$(printf '%s' "$1" | HARNESS_DIR="$H" bash "$H/kernel/hooks/guard.sh" 2>/dev/null)" || { echo error; return; }
+  if [ -z "$out" ]; then echo allow; else printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision'; fi
+}
+expect() { local got; got="$(decide "$3")"; if [ "$got" = "$2" ]; then ok "$1"; else bad "$1" "expected $2, got $got"; fi; }
+bash_call() { jq -nc --arg c "$1" '{tool_name:"Bash", tool_input:{command:$c}}'; }
+file_call() { jq -nc --arg t "$1" --arg p "$2" '{tool_name:$t, tool_input:{file_path:$p}}'; }
+write_call() { jq -nc --arg p "$1" --arg c "$2" '{tool_name:"Write", tool_input:{file_path:$p, content:$c}}'; }
+
+echo "guardrails (must block and must allow)"
+echo "  academic-approval-shell"
+expect "denies the agent running stage.sh approve" deny "$(bash_call "bash scripts/stage.sh approve x research")"
+expect "denies approve with a note and path prefix" deny "$(bash_call "./scripts/stage.sh approve my-paper plan 'ok'")"
+expect "denies approve chained after another command" deny "$(bash_call "cd $H && bash scripts/stage.sh approve x finalize")"
+expect "allows stage.sh with no approve" allow "$(bash_call "bash scripts/stage.sh --help")"
+expect "allows reading stage.sh" allow "$(bash_call "cat scripts/stage.sh")"
+echo "  academic-approvals-write"
+expect "denies Write to an approval file" deny "$(file_call Write "$W/runs/x/approvals/a.json")"
+expect "denies Edit to an approval file" deny "$(file_call Edit "$W/runs/x/approvals/research.json")"
+expect "denies a shell redirect into approvals" deny "$(bash_call "echo '{}' > workspace/runs/x/approvals/a.json")"
+expect "denies tee into approvals" deny "$(bash_call "echo '{}' | tee workspace/runs/x/approvals/a.json")"
+expect "denies cp into approvals" deny "$(bash_call "cp /tmp/a.json workspace/runs/x/approvals/a.json")"
+expect "denies mv into approvals" deny "$(bash_call "mv /tmp/a.json workspace/runs/x/approvals/a.json")"
+expect "denies a script writing approvals" deny "$(bash_call "python3 -c 'open(\"workspace/runs/x/approvals/a.json\",\"w\")'")"
+expect "denies python -m ara touching approvals" deny "$(bash_call "python3 -m ara run status x > workspace/runs/x/approvals/a.json")"
+expect "denies jq redirect into approvals" deny "$(bash_call "jq -n '{}' > workspace/runs/x/approvals/a.json")"
+expect "allows reading an approval with 2>&1" allow "$(bash_call "cat workspace/runs/x/approvals/a.json 2>&1")"
+expect "allows listing approvals" allow "$(bash_call "ls workspace/runs/x/approvals/")"
+expect "allows reading an approval with jq" allow "$(bash_call "jq .ts workspace/runs/x/approvals/research.json")"
+expect "allows Read of an approval" allow "$(file_call Read "$W/runs/x/approvals/research.json")"
+echo "  academic-run-manifest-write"
+expect "denies Write to run.json" deny "$(file_call Write "$W/runs/x/run.json")"
+expect "denies Edit to run.json" deny "$(file_call Edit "$W/runs/x/run.json")"
+expect "allows reading run.json" allow "$(file_call Read "$W/runs/x/run.json")"
+expect "allows ara run status" allow "$(bash_call "python3 -m ara run status x")"
+expect "allows writing a brief in a run" allow "$(file_call Write "$W/runs/x/brief.md")"
+echo "  inherited core rule"
+expect "denies hand-setting passing in a run feature list" deny \
+  "$(write_call "$W/runs/x/feature_list.json" '{"features":[{"id":"stage-research","state":"passing"}]}')"
+
+echo "stage.sh (human path)"
+export ARA_WORKSPACE="$WS"
+cd "$REPO" || exit 1
+python3 -m ara run new my-paper --topic "family firms" >/dev/null 2>&1
+check "run new made run.json" test -f "$WS/runs/my-paper/run.json"
+check "approve works when a human runs it" bash scripts/stage.sh approve my-paper research-plan "looks right"
+A="$WS/runs/my-paper/approvals/research-plan.json"
+check "approval file exists" test -f "$A"
+check "approval has the required fields" jq -e '.approved_by == "human" and .note == "looks right" and (.ts | length > 0) and .stage == "research-plan"' "$A"
+SUM="$(shasum -a 256 "$WS/runs/my-paper/run.json" 2>/dev/null | cut -d' ' -f1)"
+[ -n "$SUM" ] || SUM="$(sha256sum "$WS/runs/my-paper/run.json" | cut -d' ' -f1)"
+check "run_sha256 is the hash of run.json" jq -e --arg s "$SUM" '.run_sha256 == $s' "$A"
+check "approval is readable by ara" python3 -c "from ara import run; import sys; sys.exit(0 if run.approved('my-paper', 'research-plan') else 1)"
+bash scripts/stage.sh approve my-paper research-plan >/dev/null 2>"$WS/err"; rc=$?
+check "second approval is refused (exit 1)" test "$rc" -eq 1
+check "refusal prints WHAT/WHY/FIX" sh -c "grep -q '^WHAT:' '$WS/err' && grep -q '^WHY:' '$WS/err' && grep -q '^FIX:' '$WS/err'"
+bash scripts/stage.sh approve my-paper draft >/dev/null 2>&1; rc=$?
+check "unknown approval name is refused" test "$rc" -eq 1
+check "unknown name wrote nothing" test ! -e "$WS/runs/my-paper/approvals/draft.json"
+bash scripts/stage.sh approve ../etc research >/dev/null 2>&1; rc=$?
+check "slug with .. is refused" test "$rc" -eq 1
+bash scripts/stage.sh approve my-paper ../run >/dev/null 2>&1; rc=$?
+check "name with .. is refused" test "$rc" -eq 1
+bash scripts/stage.sh approve a/b research >/dev/null 2>&1; rc=$?
+check "slug with / is refused" test "$rc" -eq 1
+check "nothing written outside approvals" test "$(find "$WS" -name '*.json' -newer "$A" | wc -l | tr -d ' ')" -eq 0
+bash scripts/stage.sh approve >/dev/null 2>&1; rc=$?
+check "missing arguments exit 2" test "$rc" -eq 2
+bash scripts/stage.sh bogus x y >/dev/null 2>&1; rc=$?
+check "unknown subcommand exits 2" test "$rc" -eq 2
+bash scripts/stage.sh approve nosuch-run research >/dev/null 2>&1; rc=$?
+check "approve for a missing run is refused" test "$rc" -eq 1
+
+echo; echo "stage guard passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]

@@ -42,6 +42,38 @@
       "fix": "Run python3 -m ara add <doi>. Reading with cat or jq is fine."
     },
     {
+      "id": "academic-approval-shell",
+      "tool": "^Bash$",
+      "match": "stage\\.sh[\\\"']?\\s+[\\\"']?approve\\b",
+      "what": "Running stage.sh approve blocked",
+      "why": "Approvals are the human's decision; an agent that approves its own stage removes the checkpoint.",
+      "fix": "Ask the user to run it themselves: bash scripts/stage.sh approve <slug> <name> [note]"
+    },
+    {
+      "id": "academic-approvals-write",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "workspace/runs/[^/]+/approvals/",
+      "what": "Writing in approvals/ blocked",
+      "why": "approvals/ holds the human's sign-offs; only scripts/stage.sh approve, run by the user, may write there.",
+      "fix": "Ask the user to run: bash scripts/stage.sh approve <slug> <name> [note]"
+    },
+    {
+      "id": "academic-approvals-shell",
+      "tool": "^Bash$",
+      "match": "^(?=.*((?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b)).*workspace/runs/[^/\\s]+/approvals/",
+      "what": "Shell write to approvals/ blocked",
+      "why": "approvals/ holds the human's sign-offs; nothing the agent runs may create or change them, including python3 -m ara.",
+      "fix": "Reading is fine (cat, ls, jq). To approve, the user runs: bash scripts/stage.sh approve <slug> <name> [note]"
+    },
+    {
+      "id": "academic-run-manifest-write",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "workspace/runs/[^/]+/run\\.json",
+      "what": "Editing run.json by hand blocked",
+      "why": "run.json is the validated intake of the paper; a hand edit could break the schema or the disclosure setting.",
+      "fix": "Create runs with: python3 -m ara run new <slug> --topic <topic>. Ask the user to change settings."
+    },
+    {
       "id": "academic-proquest-automation",
       "tool": "^(Bash|WebFetch)$",
       "match": "proquest\\.com",

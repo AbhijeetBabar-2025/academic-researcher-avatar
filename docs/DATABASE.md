@@ -22,9 +22,13 @@ runs/<slug>/run.json (1) ──► (n) approvals/<stage>.json, cost.jsonl lines,
 | citation_style | enum | apa7 (only value in v1) |
 | drafting | bool | default true |
 | disclosure | object | {ai_drafting: bool, statement: string}; required when drafting is true |
-| stages | object | per stage: {state: not_started/active/gate_failed/passing, attempts: int, updated: datetime} |
 | loops | object | {draft_retries: 0-3, revisions: 0-2, frozen: bool} |
 | token_cap | int | per-run cap for the cost meter |
+
+### feature_list.json (per run)
+One feature per stage: ids `stage-intake`, `stage-research`, `stage-plan`, `stage-draft`, `stage-integrity`,
+`stage-review`, `stage-revise`, `stage-finalize`. Each has `verification` `python3 -m ara gate <name> <slug>` and
+`state` (not_started/active/blocked/passing). Written by `ara run new`; state changes only via scripts/verify-feature.sh.
 
 ### library/refs.json (shared across runs)
 | Field | Type | Notes |
@@ -62,7 +66,8 @@ GAPS_RESOLVED, RETRACTED_SOURCE, DISCLOSURE_PRESENT`. `checker_notes` (sub-agent
 `{round, decision: accept|minor|major|reject, ts, reviews: [{role, scores: {criterion: 1-5}, comments: [{id, location, severity: major|minor, text}]}], rationale}`
 Roles: `journal-fit, r1, r2, r3, devils-advocate`; the editor writes `decision` and `rationale`.
 
-### approvals/<stage>.json
+### approvals/<name>.json
+Name is `research-plan`, `research`, `plan` or `finalize`; `stage` holds that name.
 `{stage, approved_by: "human", ts, note, run_sha256}` written only by `scripts/stage.sh approve`.
 
 ### cost.jsonl
@@ -79,6 +84,7 @@ Token meter lines from the plugin's `session_cost.py` (avatar, task = run slug, 
 | library/refs.json | `ara add`, `ara title` | Only through `ara` (guard) |
 | run.json | `ara run` commands | Only through `ara` (guard) |
 | approvals/ | `scripts/stage.sh approve` (human) | No (guard) |
+| feature_list.json (per run) | `ara run new` creates it; `scripts/verify-feature.sh` sets state | No (core pass-state guard) |
 | sources/*.pdf (user corpus) | User | No (read-only) |
 | user drafts (`drafts/`) | User | No (read-only) |
 | all other run artifacts | Agent | Yes, inside `workspace/runs/<slug>/` only |

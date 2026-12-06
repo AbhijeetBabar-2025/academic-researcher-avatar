@@ -5,6 +5,8 @@
   apa [<doi>...]          cite <doi>...
   title <doi> "<title>" | --clear
   verify <file.md>... [--matrix FILE] [--refs-only]
+  run new <slug> --topic T [...]     run status <slug>
+  cost <slug> <transcript>...
 """
 import argparse
 import datetime
@@ -13,7 +15,7 @@ import os
 import re
 import sys
 
-from ara import apa, citecheck, library, paths
+from ara import apa, citecheck, cost, library, paths, run
 from ara.adapters import openalex
 from ara.util import Problem, report
 
@@ -102,6 +104,23 @@ def cmd_verify(args):
     return 1 if problems else 0
 
 
+def cmd_run(args):
+    if args.run_cmd == "new":
+        intake = {"topic": args.topic, "angle": args.angle, "instructions": args.instructions,
+                  "paper_type": args.paper_type, "words": args.words, "year_from": args.year_from,
+                  "year_to": args.year_to, "token_cap": args.token_cap, "drafting": not args.no_drafting}
+        intake = {k: v for k, v in intake.items() if v is not None}
+        d = run.new(args.slug, intake)
+        print("created %s" % os.path.relpath(d, paths.root()))
+    else:
+        print("\n".join(run.status(args.slug)))
+    return 0
+
+
+def cmd_cost(args):
+    return cost.check(args.slug, args.transcripts)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="ara", description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -124,10 +143,27 @@ def main(argv=None):
     v.add_argument("files", nargs="+")
     v.add_argument("--matrix")
     v.add_argument("--refs-only", action="store_true")
+    r = sub.add_parser("run")
+    rsub = r.add_subparsers(dest="run_cmd", required=True)
+    rn = rsub.add_parser("new")
+    rn.add_argument("slug")
+    rn.add_argument("--topic", required=True)
+    rn.add_argument("--angle")
+    rn.add_argument("--instructions")
+    rn.add_argument("--paper-type", dest="paper_type")
+    rn.add_argument("--words", type=int)
+    rn.add_argument("--from", dest="year_from", type=int)
+    rn.add_argument("--to", dest="year_to", type=int)
+    rn.add_argument("--token-cap", dest="token_cap", type=int)
+    rn.add_argument("--no-drafting", action="store_true")
+    rsub.add_parser("status").add_argument("slug")
+    c = sub.add_parser("cost")
+    c.add_argument("slug")
+    c.add_argument("transcripts", nargs="+")
     args = ap.parse_args(argv)
     try:
         return {"search": cmd_search, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
-                "title": cmd_title, "verify": cmd_verify}[args.cmd](args)
+                "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "cost": cmd_cost}[args.cmd](args)
     except Problem as p:
         report(p)
         return 1
