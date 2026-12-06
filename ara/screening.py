@@ -85,8 +85,9 @@ def record(slug, qid, results, year_from=None, year_to=None):
     return added, skipped
 
 
-def prisma(slug):
-    """Validate every decision, then write and return prisma.json. Raises one Problem listing all problems."""
+def counts(slug):
+    """Validate every decision and return the PRISMA numbers derived from screening.csv (nothing is written).
+    Raises one Problem listing all problems."""
     rows = load(slug)
     lib = library.by_doi(library.load())
     bad = []
@@ -124,6 +125,16 @@ def prisma(slug):
             "screened": ident["search"] + ident["corpus"] - dups,
             "excluded_by_reason": dict(sorted(excluded.items())),
             "included": sum(1 for r in rows if r["decision"] == "include")}
+    return data
+
+
+def included_dois(slug):
+    return sorted({library.norm_doi(r["doi"]) for r in load(slug) if r["decision"] == "include"})
+
+
+def prisma(slug):
+    """Write and return prisma.json computed by counts()."""
+    data = counts(slug)
     with open(os.path.join(paths.run_dir(slug), "prisma.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
         f.write("\n")

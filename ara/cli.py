@@ -7,6 +7,7 @@
   title <doi> "<title>" | --clear
   verify <file.md>... [--matrix FILE] [--refs-only]
   run new <slug> --topic T [...]     run status <slug>
+  refs <slug>             APA references of the included papers
   corpus scan <slug>
   quotes check <slug>
   gate <name> <slug>
@@ -76,6 +77,16 @@ def cmd_prisma(args):
     d = screening.prisma(args.slug)
     print("prisma.json written: %d identified, %d duplicates removed, %d screened, %d included" % (
         d["identified"]["search"] + d["identified"]["corpus"], d["duplicates_removed"], d["screened"], d["included"]))
+    return 0
+
+
+def cmd_refs(args):
+    dois = screening.included_dois(args.slug)
+    if not dois:
+        raise Problem("run %s has no included papers" % args.slug, "references are generated from the included rows of screening.csv",
+                      "screen the papers, then run: python3 -m ara prisma %s" % args.slug)
+    for r in library.lookup(library.load(), dois):
+        print(apa.reference(r))
     return 0
 
 
@@ -197,6 +208,7 @@ def main(argv=None):
     s.add_argument("--qid")
     pr = sub.add_parser("prisma")
     pr.add_argument("slug")
+    sub.add_parser("refs").add_argument("slug")
     a = sub.add_parser("add")
     a.add_argument("dois", nargs="+")
     a.add_argument("--allow-type", action="store_true")
@@ -245,7 +257,7 @@ def main(argv=None):
         if args.run and args.out:
             ap.error("--out cannot be combined with --run (raw files go to runs/<slug>/raw/)")
     try:
-        return {"search": cmd_search, "prisma": cmd_prisma, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
+        return {"search": cmd_search, "prisma": cmd_prisma, "refs": cmd_refs, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
                 "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "corpus": cmd_corpus, "quotes": cmd_quotes, "gate": cmd_gate, "cost": cmd_cost}[args.cmd](args)
     except Problem as p:
         report(p)

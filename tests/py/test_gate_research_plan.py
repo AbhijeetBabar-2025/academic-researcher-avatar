@@ -158,7 +158,7 @@ class GateOtherTest(unittest.TestCase):
 
     def test_unbuilt_gates_fail_closed(self):
         run.new("my-paper", {"topic": "family firms"})
-        for name in ("research", "plan", "draft", "integrity", "review", "revise", "finalize"):
+        for name in ("plan", "draft", "integrity", "review", "revise", "finalize"):
             problems = gates.run_gate(name, "my-paper")
             self.assertEqual(len(problems), 1, name)
             self.assertIn("gate %s is not implemented yet" % name, problems[0].what)
