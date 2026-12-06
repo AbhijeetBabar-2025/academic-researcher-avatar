@@ -24,8 +24,8 @@ STEP="README has a status table pointing at EXECUTION_PLAN"; step bash -c "grep 
 STEP="SECURITY.md names private vulnerability reporting"; step has "private vulnerability reporting" SECURITY.md
 STEP="NOTICE credits avatar-harness-skills, DeerFlow and ARS"
 step bash -c "grep -qi 'avatar-harness-skills' NOTICE && grep -qi 'Apache' NOTICE && grep -qi 'deer-flow' NOTICE && grep -q 'CC BY-NC 4.0' NOTICE && grep -qi 'walkinglabs' NOTICE"
-STEP="requirements pin pypdf 5.1.0 with two hashes"
-step bash -c "grep -q '^pypdf==5.1.0' requirements.txt && [ \"\$(grep -c -- '--hash=sha256:[0-9a-f]\{64\}' requirements.txt)\" -eq 2 ]"
+STEP="requirements pin pypdf 5.1.0, every pinned package with two hashes"
+step bash -c "grep -q '^pypdf==5.1.0' requirements.txt && n=\$(grep -c '^[A-Za-z]' requirements.txt) && [ \"\$n\" -ge 1 ] && [ \"\$(grep -c -- '--hash=sha256:[0-9a-f]\{64\}' requirements.txt)\" -eq \$((2*n)) ]"
 STEP=".venv/ is gitignored"; step grep -qx '.venv/' .gitignore
 W=.github/workflows/check.yml
 STEP="workflow has the required settings"
