@@ -88,7 +88,7 @@ class NormaliseTest(unittest.TestCase):
     def test_hyphens_kept_when_genuine(self):
         n = evidence.normalise
         self.assertEqual(n("a well-known effect"), "a well-known effect")
-        self.assertEqual(n("pre-\n1990 data"), "pre- 1990 data")      # next char is not lowercase
+        self.assertEqual(n("pre-\n1990 data"), "pre-1990 data")       # R22d: before a digit the hyphen is kept
         self.assertEqual(n("Smith-\nJones"), "smith- jones")          # next char is uppercase
 
 
@@ -354,7 +354,6 @@ class FixRound2Test(Base):
             ("Stress was unrelated to grades in every cohort we studied", "related to grades in every cohort we studied"),
             ("We cannot confirm that family firms outperform others", "not confirm that family firms outperform others"),
             ("firms with un-\nrelated diversification were larger", "related diversification were larger"),
-            ("the measure was CO\u2082 levels in the second year", "co2 levels in the second year"),
         ]
         for src, q in cases:
             with self.subTest(q=q):
@@ -371,7 +370,7 @@ class FixRound2Test(Base):
             ("The sample in 2019. 500 students joined later on", "500 students joined later on"),
             ("rates rose from 10\u201320 percent over the period", "rose from 10\u201320 percent over the period"),
             ("rates rose from 10-20 percent over the period", "rose from 10\u201320 percent over the period"),
-            ("the measure was CO\u2082 levels in the second year", "the measure was CO_2 levels in the second year"),
+            ("the measure was CO\u2082 levels in the second year", "the measure was co2 levels in the second year"),
             ("the effect was 0.3 standard deviations in year two.", "0.3 standard deviations in year two."),
         ]
         for src, q in cases:
@@ -382,7 +381,7 @@ class FixRound2Test(Base):
         n = evidence.normalise
         self.assertEqual(n("10\u2076"), "10^6")
         self.assertEqual(n("5\u00b9"), "5^1")
-        self.assertEqual(n("CO\u2082"), "co_2")
+        self.assertEqual(n("CO\u2082"), "co2")
         self.assertEqual(n("a\u2014b\u2015c"), "a b c")
         self.assertEqual(n("a\u2013b\u2212c"), "a-b-c")
 
@@ -391,6 +390,57 @@ class FixRound2Test(Base):
         self.quotes(["Q1", "10.1/aaa", "1", "500 students reported higher anxiety than before", ""])
         self.assertEqual(len(self.check()), 1)
         self.assertNotIn("page 2", self.text())
+
+
+class FixRound3Test(Base):
+    def hit(self, source, quote):
+        return evidence.pattern(evidence.normalise_marked(quote)).search(evidence.normalise_marked(source)) is not None
+
+    def sweep(self, cases, expect):
+        for src, q in cases:
+            with self.subTest(q=q, src=src):
+                self.assertEqual(self.hit(src, q), expect, "%s %r in %r" % ("rejected" if expect else "accepted", q, src))
+
+    def test_a_leading_dot_decimals(self):
+        self.sweep([("of .25 standard deviations in year two", "25 standard deviations in year two"),
+                    ("\u03b2 = .31 for the main effect overall", "31 for the main effect overall"),
+                    ("of ,25 standard deviations in year two", "25 standard deviations in year two")], False)
+        self.sweep([("in 2019. 500 students joined later on", "500 students joined later on"),
+                    ("of .25 standard deviations in year two", ".25 standard deviations in year two")], True)
+
+    def test_b_after_a_letter_plain_digit(self):
+        self.sweep([("\u03c7\u00b2(3) = 12.4 for the full sample", "\u03c72(3) = 12.4 for the full sample"),
+                    ("CO\u2082 emissions rose in every region", "co2 emissions rose in every region"),
+                    ("the x\u00b2 test was significant overall", "x2 test was significant overall"),
+                    ("gains of 10\u2076 points", "gains of 10^6 points"),
+                    ("gains of 10\u2076 points", "gains of 10\u2076 points"),
+                    ("gains of 10\u207b\u2076 points", "gains of 10^-6 points")], True)
+        self.sweep([("R\u00b2 = .25 in the final model", "R = .25 in the final model"),
+                    ("gains of 10\u2076 points", "gains of 10 points"),
+                    ("gains of 10\u2076 points", "gains of 106 points")], False)
+
+    def test_b_elsewhere_becomes_a_space(self):
+        self.assertEqual(evidence.normalise("a \u00b9b"), "a b")
+        self.assertEqual(evidence.normalise("(\u00b2)"), "( )")
+        self.assertEqual(evidence.normalise("10\u2076 R\u00b2 5+\u00b2"), "10^6 r2 5+^2")
+
+    def test_b_footnote_marker_hint(self):
+        self.paper(pages=["family firms\u00b9 outperform others in every sample"])
+        self.quotes(["Q1", "10.1/aaa", "1", "family firms outperform others in every sample", ""])
+        self.assertEqual(len(self.check()), 1)
+        self.assertIn("firms1", self.text())
+
+    def test_c_thin_space_thousands(self):
+        for sp in ("\u2009", "\u202f", "\u00a0"):
+            self.sweep([("12%s500 students reported higher anxiety" % sp, "500 students reported higher anxiety")], False)
+            self.sweep([("12%s500 students reported higher anxiety" % sp, "12,500 students reported higher anxiety")], True)
+        self.assertEqual(evidence.normalise("12 500"), "12 500")
+
+    def test_d_line_end_hyphen_before_digit(self):
+        self.sweep([("COVID-\n19 cases rose sharply in spring", "19 cases rose sharply in spring"),
+                    ("pre-\n1990 data were excluded from analysis", "1990 data were excluded from analysis")], False)
+        self.sweep([("COVID-\n19 cases rose sharply in spring", "covid-19 cases rose sharply in spring"),
+                    ("pre-\n1990 data were excluded from analysis", "pre-1990 data were excluded from analysis")], True)
 
 
 class MatrixIncludedTest(Base):

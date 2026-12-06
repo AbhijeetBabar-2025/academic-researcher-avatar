@@ -24,22 +24,35 @@ _TRANS[0xAD] = None
 _TRANS[0x2014] = _TRANS[0x2015] = " "  # em dash and horizontal bar separate words
 _LINE_HYPHEN = re.compile(r"-[^\S\n]*\n\s*(\S)")
 MARK = "\x00"
-# Superscripts and subscripts keep their meaning: NFKC alone would turn "10\u2076" into "106". They become "^6" / "_2".
-_SUPSUB = {}
-for _c in list(range(0x2070, 0x208F)) + [0xB2, 0xB3, 0xB9]:
-    _a = unicodedata.normalize("NFKC", chr(_c))
-    if _a != chr(_c):
-        _SUPSUB[_c] = ("_" if 0x2080 <= _c <= 0x208E else "^") + _a
+# Superscripts and subscripts are placed by what precedes them (R22), before NFKC would flatten "10\u2076" to "106":
+# after a letter they become the plain digit (CO\u2082 = co2, R\u00b2 = r2, a footnote "firms\u00b9" = firms1); after a digit or a
+# sign they stay "^6" / "_2" (10\u2076 = 10^6); anywhere else they become a space.
+_SUP = set([0xB2, 0xB3, 0xB9] + list(range(0x2070, 0x208F)))
+_SUPSUB_RUN = re.compile("[%s]+" % "".join(chr(c) for c in sorted(_SUP) if unicodedata.normalize("NFKC", chr(c)) != chr(c)))
+_THIN_DIGITS = re.compile("(?<=\\d)[\u2009\u202f\u00a0](?=\\d)")
+
+
+def _supsub(m):
+    flat = unicodedata.normalize("NFKC", m.group(0))
+    prev = m.string[m.start() - 1] if m.start() else " "
+    if prev.isalpha():
+        return flat
+    if prev.isdigit() or prev in "+-\u2212":
+        return ("_" if 0x2080 <= ord(m.group(0)[0]) <= 0x208E else "^") + flat
+    return " "
 
 
 def _join(m):
+    if m.group(1).isdigit():  # COVID-\n19, pre-\n1990: keep the hyphen, drop the newline
+        return "-" + m.group(1)
     return MARK + m.group(1) if m.group(1).islower() else m.group(0)
 
 
 def normalise_marked(text):
     """Normalise, but leave MARK where a line-end hyphen before a lowercase letter was joined: the hyphen may
     have been a syllable break or part of a real compound, and only the quote can say which."""
-    text = unicodedata.normalize("NFKC", text.translate(_SUPSUB)).translate(_TRANS)
+    text = _THIN_DIGITS.sub(",", text)  # 12\u2009500 is a thousands separator, so it must not match as 500
+    text = unicodedata.normalize("NFKC", _SUPSUB_RUN.sub(_supsub, text)).translate(_TRANS)
     text = _LINE_HYPHEN.sub(_join, text)
     return " ".join(text.split()).casefold()
 
@@ -54,7 +67,7 @@ def pattern(quote_marked):
     """A regex for a normalised quote (with MARKs) that matches normalised source text (with MARKs) only on
     boundaries (R21). Before the match: no word character, MARK, '+', '-' or '^' (so 15 is not 5, -0.3 is not 0.3,
     unrelated is not related, 10^6 is not 6), and not a digit plus '.', ',', '/' or the fraction slash (so 1,500
-    is not 500, 1/5 is not 5). After it: no word character, MARK, '-' or '^' (5-fold is not 5, 10^6 is not 10),
+    is not 500, 1/5 is not 5), and no digit directly after '.' or ',' (.25 is not 25). After it: no word character, MARK, '-' or '^' (5-fold is not 5, 10^6 is not 10),
     and not '.', ',', '/' or the fraction slash plus a digit (12.5 is not 12). A '-' in the quote matches a real
     hyphen or a MARK; a MARK in the quote matches a hyphen, a MARK or nothing; between two letters a MARK in the
     source is skipped (syllable break). Written 'longterm' also matches 'long-term' split at a line end."""
@@ -68,7 +81,7 @@ def pattern(quote_marked):
             out.append(re.escape(c))
             if c.isalpha() and quote_marked[i + 1:i + 2].isalpha():
                 out.append("\x00?")
-    return re.compile("(?<![\\w\x00+\\-^])(?<!\\d[.,/\u2044])" + "".join(out)
+    return re.compile("(?<![\\w\x00+\\-^])(?<!\\d[.,/\u2044])(?!(?<=[.,])\\d)" + "".join(out)
                       + "(?![\\w\x00\\-^])(?![.,/\u2044]\\d)")
 
 

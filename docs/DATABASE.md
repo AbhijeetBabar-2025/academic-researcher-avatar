@@ -73,14 +73,24 @@ Checked by `ara quotes check <slug>`, which reports every problem together (exit
 - Quote and source are normalised the same way: NFKC, ligatures expanded, curly quotes made straight, soft hyphens
   removed, the hyphen variants, en dash and minus sign made `-` (they mark ranges and signs), the em dash and horizontal
   bar made a space (they separate words), a hyphen at a line end before a lowercase letter joined, whitespace collapsed,
-  casefolded. Superscripts become `^` plus the ASCII form and subscripts `_` plus it, so `10⁶` and `10^6` are the
-  same, `5¹` is `5^1` (never `51`), and `CO₂` is `co_2`; a quote must reproduce them.
-- A match must sit on boundaries. Before it: no word character, `+`, `-` or `^`, and not a digit plus `.`, `,`, `/` or the
-  fraction slash. After it: no word character, `-` or `^`, and not `.`, `,`, `/` or the fraction slash plus a digit. So `5%` is
-  not found in `15%`, `0.3` not in `-0.3`, `500` not in `1,500`, `5` not in `1/5`, `12` not in `12.5`, `5` not in `5-fold`,
-  `10` not in `10^6`, and `related` not in `unrelated`. A sentence-final period before a number is fine (`2019. 500 students`).
+  casefolded. A thin space, narrow no-break space or no-break space between two digits becomes `,` (a thousands
+  separator: `12 500` is not `500`); a plain space between digits stays a space. A hyphen at a line end before a digit
+  keeps the hyphen and drops the newline (`COVID-\n19` is `covid-19`). Superscripts and subscripts depend on what precedes
+  them: after a letter they become the plain digit (`CO₂` is `co2`, `R²` is `r2`, `χ²` is `χ2`; a footnote marker glued to
+  a word, `firms¹`, becomes `firms1`, so leave it out of the quote at your own risk: the closest-passage hint shows it),
+  after a digit or `+`/`-`/`−` they become `^` or `_` plus the ASCII form (`10⁶` and `10^6` are the same, `5¹` is `5^1`,
+  never `51`), and anywhere else they become a space.
+- A match must sit on boundaries. Before it: no word character, MARK (a joined line-end hyphen), `+`, `-` or `^`; not a digit
+  plus `.`, `,`, `/` or the fraction slash; and no digit directly after `.` or `,`. After it: no word character, MARK, `-` or
+  `^`; and not `.`, `,`, `/` or the fraction slash plus a digit. So `5%` is not found in `15%`, `0.3` not in `-0.3`,
+  `500` not in `1,500`, `5` not in `1/5`, `12` not in `12.5`, `25` not in `.25`, `5` not in `5-fold`, `10` not in `10^6`,
+  `19` not in `COVID-19`, and `related` not in `unrelated`. A sentence-final period before a number is fine
+  (`2019. 500 students`).
 - A source hyphen at a line end is kept as a marker that matches either a hyphen or nothing in the quote, so both `long-term`
   and a syllable break `organi-zation` match.
+  Known limits (not handled; they can wrongly pass or fail): Swiss `1'500`; ratios `1:5`; glued symbols that are dropped
+  (`~ < ± $ €`); `10×10`; em-dash ranges; an unspaced en dash used as a sentence dash; superscript letters (`ᵃ ª º`); a plain
+  space as a thousands separator; footnote markers glued to words.
   Nothing else is forgiven: one changed word or number is a miss, and the fix shows the closest passage with its ratio.
 
 ### provenance.jsonl
