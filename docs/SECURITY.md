@@ -1,0 +1,91 @@
+# SECURITY: security by design
+
+Purpose: what we protect, from what, and how each protection is enforced and tested.
+
+## 1. Assets & data classification
+| Asset | Class |
+|---|---|
+| User drafts, unpublished research, run artifacts | Confidential (user's) |
+| Copyrighted full text (PDFs, extracted text) | Licensed: local use only |
+| Verified library, approvals, run manifests | Integrity-critical |
+| Harness core (kernel, guard rules, hook wiring) | Integrity-critical |
+| Example runs in the repo | Public (open-access sources only) |
+
+## 2. Threat model
+| Threat | Where | Mitigation |
+|---|---|---|
+| Fabricated or wrong reference | Draft, brief | References generated only from Crossref data; integrity gate; guard on library writes |
+| Claim not supported by its source | Draft | Quote links checked against stored text; numbers must appear in the quote; checker sub-agent |
+| Agent approves its own stage | approvals/, run.json | Guard denies writes to approvals/ and running `stage.sh approve`; tests both ways |
+| Agent edits the library or run.json by hand | workspace | Guard allows writes only through `ara` |
+| Prompt injection in PDFs or web pages | Source text read by the agent | Source text is data (instructions say so); guard limits blast radius: write scope, no messaging, ask before push or install; reviewers have read-only tools |
+| Agent overwrites user-authored text | drafts/, user corpus | Read-only guard rules (file tools and shell) |
+| Licensed database scraping (ProQuest etc.) | Bash, WebFetch | Guard denies automated access to listed licensed hosts |
+| Copyrighted text leaks into the repo | git | `workspace/` gitignored; guard asks before `git add` of workspace paths; examples use CC BY sources |
+| Secrets read or committed | Any tool | Core guard denies `.env`/key files; no secrets needed in v1 |
+| Malicious or oversized PDF | pypdf | Size limit (50 MB), page limit, extraction in a subprocess with a timeout |
+| Supply chain | pypdf, Pandoc | Pinned pypdf version with hash; Pandoc is the user's system install; new packages need approval (guard ask) |
+| Runaway cost | Model use | Per-run token cap checked by the cost meter at stage ends |
+| Detector-evasion misuse | Product scope | Not built; disclosure always on; README states it |
+| Local web app (milestone 8): CSRF, path traversal, remote access | Server | Bind 127.0.0.1 only, CSRF token, upload names sanitised and confined to the run folder, PDF type check |
+
+## 3. Authentication
+v1: none (local tool; Claude Code handles model auth). Local web app: localhost only, per-start random token in
+the URL. Hosted app: designed in its own round.
+
+## 4. Authorization matrix
+| Actor | Read workspace | Write run artifacts | Write library/run.json | Approve stage | Write user drafts/corpus | Push/install |
+|---|---|---|---|---|---|---|
+| Human user | ✓ | ✓ | via `ara` | ✓ (`stage.sh`) | ✓ | ✓ |
+| Main agent | ✓ | ✓ (own run folder) | via `ara` only | ✗ | ✗ | ask |
+| Reviewer/checker sub-agents | ✓ | report files only | ✗ | ✗ | ✗ | ✗ |
+| Local web app | ✓ | via `ara` | via `ara` | ✓ (button = human) | uploads to `sources/` | ✗ |
+| Reader (supervisor, PRD persona) | exported files only (DOCX, process record, reports) | ✗ | ✗ | ✗ | ✗ | ✗ |
+Deny by default: anything not listed is blocked by the guard or not exposed.
+
+## 5. Input validation & output encoding
+- `run.json` validated against its schema on every load; slugs, DOIs and quote ids matched against strict patterns.
+- CSV read with the `csv` module; paths built with `os.path` and checked to stay inside the workspace.
+- HTML entities in metadata decoded once; Markdown output escapes nothing the model wrote into code.
+
+## 6. Secrets management
+No secrets in v1. If the web app adds any, they live in environment variables, never in the repo; pre-commit
+secret scanning added at that point.
+
+## 7. Transport & headers
+Adapters use HTTPS only. Local web app: 127.0.0.1, no CORS, CSP default-src 'self'.
+
+## 8. Rate limiting & abuse controls
+Adapters pause between calls (polite rate) and retry once; searches per run are logged; token cap per run.
+
+## 9. Money & real-world effects
+None in v1. Core guard denies payment/broker tools and asks before pushes, deploys and messages.
+
+## 10. Dependency & supply-chain hygiene
+- Runtime: Python stdlib, pypdf (pinned, hash-checked), Pandoc (system, optional).
+- Dev: none beyond bash, jq, python3, make; any addition is recorded in CODE_STYLE.
+- GitHub Dependabot alerts on.
+
+## 11. Privacy & compliance
+- Everything stays on the user's machine except model calls (Claude Code) and DOI/search queries (OpenAlex,
+  Crossref; queries contain the topic, not the user's identity).
+- Academic integrity: AI-use disclosure required when drafting; provenance shows AI-drafted sections; the tool
+  never claims authorship.
+- Hosted app compliance (GDPR, FERPA, DPDP India) is an open question for its own round.
+
+## 12. Incident response
+Security reports through GitHub private vulnerability reporting (SECURITY policy in the repo root). Guard bypass
+reports get a failing test first, then a fix, then a release note.
+
+## 13. Security checklist before each release
+- [ ] Guard tests pass both ways (must-block and must-allow) for every rule
+- [ ] Mutation check: removing each academic guard rule makes a test fail
+- [ ] `git ls-files workspace` is empty; examples use CC BY sources only
+- [ ] No secrets in the repo (scan)
+- [ ] pypdf pin and hash current; Dependabot clean
+- [ ] Disclosure present in the golden-run DOCX
+
+## Decisions & rationale
+- Guards are a floor, not a boundary: regex matching cannot read intent (documented in the plugin); Claude Code's
+  sandbox stays on.
+- Deterministic checks decide; models advise: limits what prompt injection can change.

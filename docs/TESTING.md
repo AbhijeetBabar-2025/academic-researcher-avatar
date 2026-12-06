@@ -1,0 +1,60 @@
+# TESTING
+
+Purpose: how we prove the harness works, the exact commands, and what must pass before merge.
+
+## Test layers
+| Layer | What it covers | Tool | Command | Tokens / network |
+|---|---|---|---|---|
+| Unit | `ara/` modules: APA formatting, screening counts, quote matching, integrity checks, schemas | `python3 -m unittest` | `make test-py` | 0 / none (fixtures) |
+| Behaviour | Guard rules (must-block and must-allow), stage gates, `stage.sh`, verify-feature, Stop gate | bash runners | `make test-sh` | 0 / none |
+| Harness core | Template's own suite | `tests/run.sh` | `make test-core` | 0 / none |
+| Golden run | A complete fixture run passes every gate; each mutation fails the right gate | bash + python | `make golden` | 0 / none |
+| Live smoke | One headless session per milestone: guard blocks a forbidden action; a stage completes | `claude -p` (Haiku) | `make live-check` (opt-in) | small / yes |
+| Evals | Quality vs plain Claude (and ARS for the benchmark) | `claude plugin eval` + benchmark protocol | `make eval` (opt-in, cost cap) | yes / yes |
+
+`make check` = lint + test-py + test-sh + test-core + golden. CI runs `make check` on ubuntu and macos.
+
+## Critical flows (from PRD acceptance criteria)
+| # | Flow | Test |
+|---|---|---|
+| 1 | Fixture topic produces every artifact | golden run |
+| 2 | Invented or hand-typed reference fails | unit (integrity) + golden mutation |
+| 3 | Changed word in a quote fails | unit (evidence) + golden mutation |
+| 4 | Changed number in a linked sentence fails | unit (integrity) + golden mutation |
+| 5 | Agent cannot approve, edit approvals, edit library/run.json, write user drafts | behaviour (guards, both ways) |
+| 6 | Review blocked while gate 1 fails; export blocked while gate 2 fails | behaviour (stage gates) |
+| 7 | DOCX has disclosure and the generated reference list | unit (export; skipped without Pandoc) |
+| 8 | Process record lists stages, approvals, AI-drafted sections | unit (export) |
+| 9 | Run stops at the token cap | unit (cost) |
+| 10 | Works on Bash 3.2 and Bash 5 | CI matrix |
+
+## Boundary tests
+- Agent ↔ guard: real hook JSON for each tool (Bash, Edit, Write, WebFetch, MCP) through `kernel/hooks/guard.sh`.
+- `ara` ↔ adapters: fixture responses taken from real API calls (trimmed), including 404 and type mismatches.
+- Gate ↔ verify-feature ↔ Stop hook: a failing gate keeps the feature not passing and blocks "done".
+- Sub-agent output ↔ schema: review JSON from fixtures validated; malformed output fails the stage.
+
+## Mutation checks
+For every gate and guard rule: a scripted mutation (remove the rule, break the check) must make at least one
+test fail. `make mutate` runs them in a temporary copy; required before each release.
+
+## External services
+- Adapters run in fixture mode in all automated tests (`ARA_FIXTURES`); a missing fixture fails loudly so tests
+  can never reach the network.
+- Live calls only in `make live-check` and `make eval`, both opt-in, both report cost.
+- No licensed databases in tests; example runs use open-access CC BY sources.
+
+## Coverage expectations
+Every gate check and every guard rule has at least one failing-case test and one passing-case test. No coverage
+percentage target.
+
+## CI (must pass before merge)
+`make check` on ubuntu-latest and macos-latest; workflow permissions read-only; no secrets.
+
+## Test data and environments
+- `tests/fixtures/` (API responses, text PDFs with known content), `tests/golden-run/` (complete run).
+- Live checks use a throwaway copy of the repo and a temporary workspace; never the user's workspace.
+
+## Decisions & rationale
+- Golden run + mutations: proves the whole pipeline's gates, not just units, without spending tokens.
+- Evals are opt-in and capped: quality claims need evidence, but CI must stay free and deterministic.

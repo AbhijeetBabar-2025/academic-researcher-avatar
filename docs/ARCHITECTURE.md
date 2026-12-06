@@ -1,0 +1,143 @@
+# ARCHITECTURE: academic-researcher-avatar
+
+Purpose: how the harness is built, where everything lives, and the rules that keep it maintainable.
+
+## 1. System overview
+```
+User (Claude Code session; later: local web app)
+   │ prompts, approvals (human-only command)
+   ▼
+Claude Code ── hooks ──► kernel/hooks: guard (PreToolUse), session-start, audit-log, verify-gate (Stop)
+   │                         ▲ rules: kernel/guardrails.json + avatars/academic/guardrails.json
+   │ runs tools
+   ▼
+ara/ (Python package, the service layer)  ── adapters ──► OpenAlex, Crossref (HTTPS, no keys)
+   │                                                     pypdf (local PDF text), Pandoc (DOCX)
+   ▼
+workspace/ (data layer, files, gitignored)
+   library/refs.json      verified references (written only by ara)
+   runs/<slug>/           one paper: run.json, stage artifacts, sources/, approvals/
+```
+Sub-agents (`.claude/agents/`) handle review and integrity judgement with fresh context and read-only tools.
+
+## 2. Technology stack
+| Layer | Choice | Why |
+|---|---|---|
+| Agent runtime | Claude Code (user's plan) | Hooks, sub-agents, sandbox; no API keys in v1 |
+| Harness core | avatar-harness-skills template (bash 3.2 + jq) | Tested guard, Stop gate, avatars, verify-feature; 129 tests |
+| Pipeline logic | Python 3.9+ standard library, package `ara/` | Runs everywhere Claude Code does; no install for most users |
+| PDF text | pypdf (pinned, optional import) | Pure Python, no system libraries |
+| Export | Pandoc (optional system tool) | Markdown → DOCX with an APA 7 reference document |
+| Scholarly data | OpenAlex (search), Crossref (verification) | Free, no keys, DOI-centred |
+| Tests | bash behaviour tests + `python3 -m unittest` | Zero tokens, no network (fixtures) |
+| CI | GitHub Actions, ubuntu + macos | Same matrix as the plugin |
+| Web app (milestone 8) | Decided in its design round; blueprint defaults (TypeScript, React + Vite) are the starting point | Out of v1 |
+
+## 3. Request lifecycle (one stage)
+User asks or approves → agent reads `run.json` and the stage instructions → agent runs `ara` commands
+(adapters fetch, verify, extract) and writes artifacts in the run folder (guard checks every write) → stage gate
+(`ara gate <stage>`) runs → `scripts/verify-feature.sh` marks the stage passing only if the gate exits 0 →
+Stop hook blocks "done" while the active gate fails → user approves with `scripts/stage.sh approve`.
+
+## 4. Folder structure
+```
+academic-researcher-avatar/
+├── AGENTS.md  CLAUDE.md  README.md  LICENSE  NOTICE  Makefile
+├── .claude/
+│   ├── settings.json      harness hooks + session-notes hooks + sandbox
+│   ├── agents/            reviewer-journal-fit, reviewer-methods, reviewer-domain, reviewer-writing,
+│   │                      devils-advocate, editor, integrity-checker (read-only tools)
+│   ├── commands/          /paper (new | status | next | approve-help)
+│   ├── hooks/session-notes.mjs
+│   └── skills/save-notes/
+├── kernel/                harness core from the template (unchanged, guarded)
+├── avatars/academic/      INSTRUCTIONS.md, guardrails.json, avatar.json, verify.sh, docs/method.md
+├── ara/                   Python package
+│   ├── cli.py             `python3 -m ara <command>`
+│   ├── run.py             run.json load/save/validate, stage state machine
+│   ├── adapters/          openalex.py, crossref.py, pdf.py, pandoc.py (all external calls live here)
+│   ├── library.py         verified library (add, title override, lookup)
+│   ├── apa.py             APA 7 references and in-text citations
+│   ├── screening.py       screening.csv, reason codes, PRISMA counts
+│   ├── evidence.py        quotes.csv, quote-in-source checks
+│   ├── draft.py           quote links, provenance, material gaps
+│   ├── integrity.py       deterministic checks → integrity-N.json/.md
+│   ├── review.py          review report schema, editor decision rules
+│   ├── export.py          DOCX build, disclosure, process record
+│   └── gates.py           one gate per stage (used by verify-feature)
+├── scripts/               avatar.sh, verify-feature.sh (template), stage.sh (human approvals)
+├── templates/             run.json schema, brief/outline/review/response templates, apa-reference.docx
+├── tests/                 run.sh (harness, template), behaviour/*.sh (guards, gates), py/ (unittest),
+│                          fixtures/ (API responses, PDFs with known text), golden-run/ (complete fixture run)
+├── evals/                 claude plugin eval cases + benchmark protocol
+├── examples/              artifacts from public runs on open-access sources (milestone 7)
+├── docs/                  this documentation set
+└── workspace/             gitignored: library/, runs/ (user data; never committed)
+```
+
+## 5. Dependency rules
+- Agents and commands call `ara` only through `python3 -m ara ...`; they never call OpenAlex, Crossref or
+  Pandoc directly.
+- Every external call lives in `ara/adapters/`; each adapter has a fixture mode (`ARA_FIXTURES`) for tests.
+- Business rules (gates, APA, screening, integrity) live in `ara/`, not in prompts or hooks.
+- Data access goes through `run.py` and `library.py`; nothing else writes `run.json` or `refs.json`.
+- `kernel/` is the template's core: never edited per project (the guard blocks it); extensions go in the avatar.
+- No circular imports; shared helpers in `ara/util.py`.
+- Prompts (`.claude/agents`, avatar instructions, method docs) describe judgement; checks that can be
+  deterministic are code.
+
+## 6. Configuration & secrets
+- `ARA_WORKSPACE` (default `./workspace`), `ARA_FIXTURES` (tests only), `ARA_TOKEN_CAP` (default per run).
+- No secrets in v1: Claude Code handles model auth; OpenAlex and Crossref need no keys.
+- Requests carry a generic User-Agent and no personal details.
+- `.env` files are blocked by the core guard; `.env.example` is introduced only if the web app needs one.
+
+## 7. Failure handling
+| Scenario | Strategy |
+|---|---|
+| OpenAlex/Crossref timeout or 5xx | One retry after 2 s, then stop with WHAT/WHY/FIX; never fill results from memory |
+| DOI not in Crossref | Reject the source; record the reason in screening.csv |
+| PDF has no extractable text (scan) | Mark `evidence_from: abstract` for that source; tell the user to supply a text PDF |
+| Quote not found in source text | Integrity FAIL with the closest match shown |
+| Gate fails 3 times in the draft loop | Stop and ask the user (scope, sources, or angle) |
+| Revision loops reach 2 | Freeze content; go to final revise and gate 2 |
+| Token cap reached | Stop the run with a cost report; user may raise the cap |
+| Pandoc missing | Produce Markdown; export stage reports the install command |
+| Model output malformed (review JSON) | Schema validation fails the stage; the agent regenerates once, then asks |
+
+## 8. Artifacts per run (`workspace/runs/<slug>/`)
+| Stage | Artifacts |
+|---|---|
+| intake | `run.json` |
+| research | `rq-brief.md`, `raw/*.json`, `screening.csv`, `prisma.json`, `matrix.csv`, `quotes.csv`, `sources/`, `brief.md` |
+| plan | `outline.md` |
+| draft | `paper.md`, `provenance.jsonl` |
+| integrity | `integrity-1.json`, `integrity-1.md` (and `-2`) |
+| review | `review-1/` (`journal-fit.md`, `r1.md`, `r2.md`, `r3.md`, `devils-advocate.md`, `decision.json`), `review-2/` |
+| revise | `response-1.md`, `delta-1.md` (and `-2`) |
+| finalize | `paper.docx`, `process-record.md` |
+| all | `approvals/<stage>.json` (human-only), `cost.jsonl` |
+
+## 9. AI usage
+| Where | Input | Fallback / control |
+|---|---|---|
+| Main agent: RQ brief, screening notes, matrix, outline, draft, response | run.json, abstracts and extracted text, matrix | Gates reject unsupported output; gaps are tagged, not filled |
+| Reviewer sub-agents (5) + editor | paper.md, outline, matrix (no write tools) | JSON schema validation; regenerate once |
+| Integrity-checker sub-agent | sentence + linked quote pairs | Advisory on support strength; deterministic checks decide PASS/FAIL |
+Source text is untrusted data: instructions inside PDFs or web pages are never followed (see SECURITY).
+
+## 10. Scaling notes
+- First to break: context size on long papers. Plan: draft and review per section; the run folder is the
+  memory, not the conversation.
+- Library growth: JSON file is fine to tens of thousands of entries; move to SQLite only if needed.
+- Hosted app (later) needs a real database, tenancy and job queue: designed in its own blueprint round.
+
+## 11. Decisions & rationale
+- **Files, not a database, in v1** (canonical): runs are portable, diffable and readable by the future web app.
+- **Python stdlib + pypdf, bash + jq for hooks** (canonical): matches the harness template; zero setup for most users.
+- **Deterministic gates decide; models advise** (canonical): a model never marks its own work as passing.
+- **Quote links in the draft** (`<!-- q:Q12 -->` after a citation): machine-checkable claim traceability;
+  stripped at export.
+- **Sub-agents for review**: fresh context avoids the drafter grading itself.
+- **ARS ideas, our design**: the flow and passport concepts are inspired by ARS docs; no ARS text or prompts are
+  used (CC BY-NC).

@@ -1,0 +1,62 @@
+# EXECUTION_PLAN
+
+Purpose: the authoritative build order. Each step has a check that proves it is done.
+
+## 1. Scope reminder
+- Build now (v1): milestones 0 to 7 (PRD F1-F12).
+- Fast-follow: milestone 8 local web app (F13), data analysis (F14), Zotero/BibTeX import (F15).
+- Defer: hosted multi-user app (F16), LaTeX, non-English output.
+
+## 2. Steps
+| Step | What | Owner | Depends on | Check |
+|---|---|---|---|---|
+| 0a | Blueprint docs (9) + session notes | PM/ENG | — | User approves docs; PROGRESS 9/9 |
+| 0b.1 | Plugin v0.2.0 fixes (copy step on macOS, settings merge, setup-order note, audit `ok`, avatar test discovery) in avatar-harness-skills | ENG | 0a | Plugin `make check` green; each fix has a test |
+| 0b.2 | Scaffold harness into this repo from the plugin; merge CLAUDE.md (harness router + `@AGENTS.md`) and `.claude/settings.json` hooks | ENG | 0b.1 | `make check` 129 core tests green; live guard check blocks force-push |
+| 0b.3 | Move academic avatar + scholar.py into `ara/` package layout; workspace paths configurable; user's coursework moved to `workspace/` | ENG | 0b.2 | Existing 91 academic tests ported and green; `git ls-files workspace` empty |
+| 0b.4 | README, LICENSE (Apache-2.0), NOTICE (DeerFlow MIT, WalkingLab MIT), CONTRIBUTING, SECURITY, CI | ENG | 0b.3 | CI green on ubuntu + macos |
+| 0b.5 | Benchmark protocol (`evals/BENCHMARK.md`): 3 topics, scoring rubric, how ARS is run in a sandbox | PM | 0b.3 | User approves topics (PRD Q3) |
+| 1.1 | `run.json` schema, `ara run new/status`, stage state machine, `scripts/stage.sh` + guards (approvals human-only), per-run token cap via the plugin's cost meter (F12) | ENG | 0b | Unit + behaviour tests both ways; cap test stops a run |
+| 1.2 | RQ brief + search plan templates and research gate part 1 | ENG | 1.1 | Gate fails without criteria; passes with |
+| 1.3 | Search: title-and-abstract search, phrases, de-dup, `screening.csv`, reason codes, `prisma.json` generator | ENG | 1.1 | Unit tests; PRISMA totals match screening |
+| 1.4 | Corpus first: PDF extraction (pypdf adapter, limits), corpus screening with same criteria | ENG | 1.3 | Fixture PDFs; no silent drops test |
+| 1.5 | `quotes.csv` + quote-in-source check; matrix links | ENG | 1.4 | Changed-word mutation fails |
+| 1.6 | Research gate complete; real run on a sample topic | ENG | 1.5 | Gate passes on real run; live check |
+| 2 | Outline template, evidence per section, plan gate | ENG | 1 | Gate fails for a section without evidence |
+| 3 | Drafting: quote links, `[MATERIAL GAP]`, provenance, disclosure in run.json | ENG | 2 | Draft gate + unit tests; real run |
+| 4 | Integrity gate 1: deterministic checks + integrity-checker sub-agent + report | ENG | 3 | Golden run passes; all mutations fail |
+| 5 | Review: 5 reviewer sub-agents + editor, JSON schema, decision rules | ENG | 4 | Schema tests; real run produces review-1 |
+| 6 | Revise: response, delta, re-review, loop cap, freeze, integrity gate 2 | ENG | 5 | Loop-cap and freeze tests; real run |
+| 7 | Finalize: Pandoc DOCX (APA reference doc), disclosure, process record; examples/ from an open-access run | ENG | 6 | Golden DOCX checks; examples published locally |
+| 7.R | v0.1.0 release: benchmark run, README claims backed by results | PM/ENG | 7 | User approves push and publish |
+| 8 | Local web app (own DESIGN_SYSTEM pass first) | ENG/DESIGN | 7.R | Smoke script on localhost |
+
+## 3. Implementation checkpoints
+
+### Checkpoint — 2026-12-06
+- [x] Plan agreed with the user (topic in → showcase-style package out; harness, not prompt pack)
+- [x] Existing assets verified in `~/Documents/work/research-assistant`: `make check` = 117 core + 91 academic
+  tests passing; live run on a real assignment produced 13 Crossref-verified references, brief + matrix passing
+  the gate
+- [x] Repo created at `~/Documents/work/academic-researcher-avatar`; blueprint template installed
+- [x] Blueprint docs (9/9) + BUILD_LOOP.md approved by the user
+- [x] Step 0b.1 done in avatar-harness-skills, branch `fix/v0.2.0-consumer-feedback` (uncommitted, awaiting review):
+  `scripts/install.sh` (no-overwrite copy, safe settings merge, exit 3 lists manual merges), avatar tests run by
+  `make test`, audit log `ok` via PostToolUseFailure. Plugin `make check` 108/108; template suite 129/129 (was 117);
+  5 mutation checks each made a test fail
+- [ ] Step 0b.2 next: scaffold the harness here with `install.sh`
+
+## 4. Stage gates
+| Before | Must be true |
+|---|---|
+| Any code | Docs approved by the user |
+| Milestone 1 | Harness scaffolded, existing tests ported and green, workspace separated |
+| Each next milestone | Previous milestone's gate passes on a real run; `make check` green; mutation checks pass |
+| Public release | Security checklist (SECURITY §13) done; benchmark results published; user approves push |
+| Web app | DESIGN_SYSTEM full pass; localhost-only threat checks |
+
+## Decisions & rationale
+- Plugin fixes first: this project is the plugin's first real consumer; fixing the foundation avoids carrying
+  workarounds.
+- Research made excellent before drafting: every later stage depends on verified sources and quotes.
+- Release only after the benchmark: the adoption goal depends on claims we can show.
