@@ -4,3 +4,4 @@
 *.tmp
 # User data: papers, sources, libraries, runs (never committed)
 workspace/
+__pycache__/

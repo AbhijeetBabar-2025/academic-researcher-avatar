@@ -1,0 +1,652 @@
+{
+  "meta": {
+    "count": 194374
+  },
+  "results": [
+    {
+      "id": "https://openalex.org/W2889688069",
+      "doi": "https://doi.org/10.1108/apjie-05-2018-0028",
+      "title": "Entrepreneurial orientation, entrepreneurial education and performance",
+      "publication_year": 2018,
+      "authorships": [
+        {
+          "author": {
+            "display_name": "Yun Hee Cho"
+          }
+        },
+        {
+          "author": {
+            "display_name": "Joo-Heon Lee"
+          }
+        }
+      ],
+      "primary_location": {
+        "source": {
+          "display_name": "Asia Pacific Journal of Innovation and Entrepreneurship",
+          "type": "journal"
+        }
+      },
+      "cited_by_count": 527,
+      "abstract_inverted_index": {
+        "Purpose": [
+          0
+        ],
+        "Korean": [
+          1
+        ],
+        "economy": [
+          2
+        ],
+        "is": [
+          3,
+          16,
+          39,
+          63,
+          224
+        ],
+        "demanding": [
+          4
+        ],
+        "to": [
+          5,
+          11,
+          48,
+          64,
+          138,
+          214,
+          241
+        ],
+        "change": [
+          6,
+          21
+        ],
+        "from": [
+          7,
+          22
+        ],
+        "an": [
+          8,
+          12
+        ],
+        "industrial": [
+          9
+        ],
+        "society": [
+          10
+        ],
+        "entrepreneurial": [
+          13,
+          69,
+          88,
+          135,
+          151,
+          184
+        ],
+        "society.": [
+          14
+        ],
+        "It": [
+          15
+        ],
+        "asking": [
+          17
+        ],
+        "for": [
+          18,
+          78,
+          134,
+          212,
+          221,
+          230,
+          249,
+          281
+        ],
+        "a": [
+          19,
+          49,
+          108,
+          130
+        ],
+        "generational": [
+          20
+        ],
+        "the": [
+          23,
+          31,
+          42,
+          66,
+          75,
+          79,
+          85,
+          99,
+          104,
+          126,
+          148,
+          234,
+          264,
+          276
+        ],
+        "preexisting": [
+          24
+        ],
+        "paradigms": [
+          25
+        ],
+        "of": [
+          26,
+          33,
+          41,
+          60,
+          81,
+          87,
+          101,
+          122,
+          132,
+          150,
+          260,
+          278
+        ],
+        "such": [
+          27
+        ],
+        "as": [
+          28,
+          226,
+          228
+        ],
+        "labor": [
+          29
+        ],
+        "consciousness,": [
+          30
+        ],
+        "concept": [
+          32
+        ],
+        "work": [
+          34
+        ],
+        "and": [
+          35,
+          71,
+          92,
+          113,
+          140,
+          173,
+          199,
+          244,
+          283
+        ],
+        "company": [
+          36
+        ],
+        "management.": [
+          37
+        ],
+        "Entrepreneurship": [
+          38,
+          219
+        ],
+        "one": [
+          40
+        ],
+        "key": [
+          43
+        ],
+        "elements": [
+          44
+        ],
+        "that": [
+          45,
+          156,
+          229
+        ],
+        "will": [
+          46
+        ],
+        "lead": [
+          47
+        ],
+        "successful": [
+          50
+        ],
+        "business": [
+          51,
+          56,
+          72,
+          94,
+          161,
+          171,
+          175,
+          187,
+          192,
+          206,
+          250
+        ],
+        "performance": [
+          52,
+          172
+        ],
+        "under": [
+          53
+        ],
+        "highly": [
+          54
+        ],
+        "uncertain": [
+          55
+        ],
+        "conditions.": [
+          57
+        ],
+        "The": [
+          58
+        ],
+        "purpose": [
+          59,
+          100
+        ],
+        "this": [
+          61,
+          102
+        ],
+        "paper": [
+          62
+        ],
+        "examine": [
+          65
+        ],
+        "relationship": [
+          67
+        ],
+        "between": [
+          68
+        ],
+        "orientation": [
+          70,
+          89,
+          185
+        ],
+        "performance.": [
+          73,
+          95,
+          162,
+          176,
+          188,
+          207
+        ],
+        "Also,": [
+          74
+        ],
+        "authors": [
+          76,
+          105
+        ],
+        "look": [
+          77,
+          211
+        ],
+        "role": [
+          80
+        ],
+        "entrepreneurship": [
+          82,
+          178,
+          254,
+          279
+        ],
+        "education": [
+          83,
+          179,
+          220,
+          280
+        ],
+        "in": [
+          84,
+          256,
+          287
+        ],
+        "influence": [
+          86,
+          168
+        ],
+        "on": [
+          90,
+          125
+        ],
+        "financial": [
+          91,
+          170
+        ],
+        "nonfinancial": [
+          93,
+          160,
+          174,
+          205
+        ],
+        "Design/methodology/approach": [
+          96
+        ],
+        "To": [
+          97
+        ],
+        "accomplish": [
+          98
+        ],
+        "study,": [
+          103,
+          236
+        ],
+        "carried": [
+          106
+        ],
+        "out": [
+          107
+        ],
+        "survey": [
+          109,
+          237,
+          265
+        ],
+        "targeting": [
+          110
+        ],
+        "nascent": [
+          111,
+          243,
+          282
+        ],
+        "entrepreneurs": [
+          112,
+          116,
+          209,
+          223,
+          247,
+          262,
+          286
+        ],
+        "total": [
+          114,
+          245,
+          259,
+          284
+        ],
+        "early-stage": [
+          115,
+          246,
+          285
+        ],
+        "with": [
+          117,
+          183,
+          196
+        ],
+        "less": [
+          118
+        ],
+        "than": [
+          119
+        ],
+        "seven": [
+          120
+        ],
+        "years": [
+          121
+        ],
+        "experience.": [
+          123
+        ],
+        "Based": [
+          124
+        ],
+        "Miller’s": [
+          127
+        ],
+        "(1983)": [
+          128
+        ],
+        "definition,": [
+          129
+        ],
+        "group": [
+          131
+        ],
+        "questions": [
+          133,
+          266
+        ],
+        "orientation,": [
+          136,
+          152
+        ],
+        "similar": [
+          137
+        ],
+        "Covin": [
+          139
+        ],
+        "Slevin": [
+          141
+        ],
+        "(1989),": [
+          142
+        ],
+        "were": [
+          143,
+          239
+        ],
+        "developed.": [
+          144
+        ],
+        "Findings": [
+          145
+        ],
+        "First,": [
+          146
+        ],
+        "among": [
+          147
+        ],
+        "subfactors": [
+          149
+        ],
+        "it": [
+          153
+        ],
+        "was": [
+          154
+        ],
+        "clear": [
+          155
+        ],
+        "innovative": [
+          157,
+          217
+        ],
+        "progressiveness": [
+          158
+        ],
+        "affected": [
+          159
+        ],
+        "Second,": [
+          163
+        ],
+        "risk-taking": [
+          164
+        ],
+        "propensity": [
+          165
+        ],
+        "did": [
+          166
+        ],
+        "not": [
+          167,
+          225,
+          270
+        ],
+        "both": [
+          169
+        ],
+        "Third,": [
+          177
+        ],
+        "had": [
+          180
+        ],
+        "no": [
+          181
+        ],
+        "connection": [
+          182
+        ],
+        "or": [
+          186,
+          253
+        ],
+        "Practical": [
+          189
+        ],
+        "implications": [
+          190
+        ],
+        "Nonfinancial": [
+          191
+        ],
+        "performances": [
+          193
+        ],
+        "are": [
+          194,
+          269
+        ],
+        "related": [
+          195
+        ],
+        "long-term": [
+          197
+        ],
+        "goals": [
+          198
+        ],
+        "growth": [
+          200
+        ],
+        "potential.": [
+          201
+        ],
+        "Innovative": [
+          202
+        ],
+        "proactiveness": [
+          203
+        ],
+        "affects": [
+          204
+        ],
+        "Thus,": [
+          208
+        ],
+        "should": [
+          210
+        ],
+        "ways": [
+          213
+        ],
+        "promote": [
+          215
+        ],
+        "their": [
+          216
+        ],
+        "proactiveness.": [
+          218
+        ],
+        "experienced": [
+          222
+        ],
+        "effective": [
+          227
+        ],
+        "students.": [
+          231
+        ],
+        "Originality/value": [
+          232
+        ],
+        "In": [
+          233
+        ],
+        "authors’": [
+          235
+        ],
+        "questionnaires": [
+          238
+        ],
+        "sent": [
+          240
+        ],
+        "200": [
+          242
+        ],
+        "searching": [
+          248
+        ],
+        "angel": [
+          251
+        ],
+        "investments": [
+          252
+        ],
+        "consultants": [
+          255
+        ],
+        "Korea.": [
+          257,
+          288
+        ],
+        "A": [
+          258
+        ],
+        "180": [
+          261
+        ],
+        "answered": [
+          263
+        ],
+        "online.": [
+          267
+        ],
+        "There": [
+          268
+        ],
+        "so": [
+          271
+        ],
+        "many": [
+          272
+        ],
+        "valid": [
+          273
+        ],
+        "studies": [
+          274
+        ],
+        "examining": [
+          275
+        ],
+        "effect": [
+          277
+        ]
+      },
+      "open_access": {
+        "is_oa": true,
+        "oa_status": "diamond",
+        "oa_url": "https://doi.org/10.1108/apjie-05-2018-0028",
+        "any_repository_has_fulltext": false
+      },
+      "type": "article"
+    }
+  ]
+}

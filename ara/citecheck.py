@@ -1,0 +1,136 @@
+"""Check a document's DOIs, reference entries and in-text citations against the verified library."""
+import csv
+import os
+import re
+
+from ara.apa import citations, reference, year_of
+from ara.library import by_doi, norm_doi
+from ara.util import Problem
+
+DOI_RE = re.compile(r"10\.\d{4,9}/[^\s<>\"')\]]+")
+MATRIX_COLUMNS = ["doi", "citation", "research_question", "method", "sample", "key_findings",
+                  "limitations", "evidence_from", "peer_review_confirmed"]
+
+PAREN = re.compile(r"\(([^()]*?(?:\d{4}[a-z]?|n\.d\.)[^()]*)\)")
+PART = re.compile(r"^(?:(?:e\.g\.|i\.e\.|see also|see|cf\.),?\s+)?(.+?),\s*(\d{4}[a-z]?|n\.d\.)(?:,\s*.*)?$")
+NARR = re.compile(r"\b([A-Z][\w'’-]+)(?: et al\.| (?:and|&) [A-Z][\w'’-]+)? \((\d{4}[a-z]?|n\.d\.)")
+
+
+def first_family(names):
+    return re.split(r"\s+(?:&|and|et al\.)|,", names.strip())[0].strip()
+
+
+def body_citations(text):
+    found = set()
+    for group in PAREN.findall(text):
+        for part in group.split(";"):
+            m = PART.match(part.strip())
+            if m:
+                found.add((first_family(m.group(1)).lower(), m.group(2).rstrip("abcdefgh")))
+    for fam, yr in NARR.findall(text):
+        found.add((fam.lower(), yr.rstrip("abcdefgh")))
+    return found
+
+
+def split_references(text):
+    m = re.search(r"^##\s+References\s*$", text, flags=re.M | re.I)
+    if not m:
+        return text, None
+    rest = text[m.end():]
+    nxt = re.search(r"^##\s", rest, flags=re.M)
+    section = rest[:nxt.start()] if nxt else rest
+    body = text[:m.start()] + (rest[nxt.start():] if nxt else "")
+    entries = [re.sub(r"^\s*(?:[-*]|\d+\.)\s+", "", ln).strip() for ln in section.splitlines()]
+    return body, [e for e in entries if e]
+
+
+def verify_file(path, lib, matrix=None, refs_only=False):
+    lib = by_doi(lib)
+    problems = []
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    for d in sorted({norm_doi(x) for x in DOI_RE.findall(text)}):
+        if d not in lib:
+            problems.append(Problem("%s: DOI %s is not in the verified library" % (path, d),
+                                    "an unverified DOI may be invented or mistyped",
+                                    "run scholar.py add %s; if Crossref rejects it, remove the source" % d))
+    body, refs = split_references(text)
+    if refs is None:
+        problems.append(Problem("%s: no '## References' section" % path, "APA work needs a reference list",
+                                "add '## References' with lines from: scholar.py apa <doi>..."))
+        return problems
+    ref_recs = []
+    for e in refs:
+        ds = [norm_doi(x) for x in DOI_RE.findall(e)]
+        if not ds:
+            problems.append(Problem("%s: reference without a DOI: %.70s" % (path, e),
+                                    "every reference must trace to verified metadata",
+                                    "use a source with a DOI and paste its line from scholar.py apa"))
+            continue
+        r = lib.get(ds[0])
+        if not r:
+            continue  # already reported above
+        ref_recs.append(r)
+        want = reference(r)
+        if re.sub(r"\s+", " ", e) != want:
+            problems.append(Problem("%s: reference for %s does not match APA-7 from verified metadata" % (path, r["doi"]),
+                                    "hand-typed references drift from the real record (authors, year, pages)",
+                                    "replace the line with: %s" % want))
+    keys = {}
+    for r in ref_recs:
+        fam = (r["authors"][0].get("family") or r["authors"][0].get("name")) if r["authors"] else r["title"]
+        keys[(fam.lower(), year_of(r))] = r
+    if not refs_only:
+        cited = body_citations(body)
+        for fam, yr in sorted(cited):
+            if (fam, yr) not in keys:
+                problems.append(Problem("%s: in-text citation (%s, %s) has no matching reference" % (path, fam.title(), yr),
+                                        "APA requires every in-text citation to appear in the reference list",
+                                        "fix the name or year, or add the source: scholar.py cite <doi>"))
+        for k, r in sorted(keys.items()):
+            if k not in cited:
+                problems.append(Problem("%s: reference %s is never cited in the text" % (path, r["doi"]),
+                                        "APA requires every reference to be cited",
+                                        "cite it as %s, or remove it from References" % citations(r)[0]))
+    if matrix is not None:
+        problems += verify_matrix(matrix, lib, {r["doi"] for r in ref_recs})
+    return problems
+
+
+def verify_matrix(path, lib, needed):
+    if not os.path.exists(path):
+        return [Problem("matrix %s does not exist" % path, "the brief's claims must trace to per-paper evidence",
+                        "create it with columns: " + ",".join(MATRIX_COLUMNS))]
+    problems = []
+    with open(path, encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        cols = reader.fieldnames or []
+        rows = list(reader)
+    missing = [c for c in MATRIX_COLUMNS if c not in cols]
+    if missing:
+        return [Problem("%s: missing columns %s" % (path, ", ".join(missing)), "the matrix layout is fixed",
+                        "use the header: " + ",".join(MATRIX_COLUMNS))]
+    have = set()
+    for i, row in enumerate(rows, start=2):
+        d = norm_doi(row["doi"])
+        have.add(d)
+        if d not in lib:
+            problems.append(Problem("%s line %d: %s is not in the verified library" % (path, i, d),
+                                    "matrix rows must be real papers", "run scholar.py add %s" % d))
+        if row["evidence_from"] not in ("abstract", "full-text"):
+            problems.append(Problem("%s line %d: evidence_from is %r" % (path, i, row["evidence_from"]),
+                                    "readers must know whether a finding came from the abstract or the full text",
+                                    "set it to abstract or full-text"))
+        if not row["key_findings"].strip():
+            problems.append(Problem("%s line %d: key_findings is empty" % (path, i),
+                                    "a paper with no findings recorded cannot support the brief",
+                                    "record what the paper found, or drop it"))
+        if row["peer_review_confirmed"] not in ("yes", "unknown"):
+            problems.append(Problem("%s line %d: peer_review_confirmed is %r" % (path, i, row["peer_review_confirmed"]),
+                                    "only the user can confirm peer review (ProQuest 'Peer reviewed' filter)",
+                                    "set it to unknown; the user changes it to yes after checking"))
+    for d in sorted(needed - have):
+        problems.append(Problem("%s: no matrix row for cited paper %s" % (path, d),
+                                "every cited paper needs extracted evidence", "add a row for %s" % d))
+    return problems
+

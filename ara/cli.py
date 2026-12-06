@@ -1,0 +1,130 @@
+"""python3 -m ara <command>: scholarly search, verified reference library, APA-7 and citation checks.
+
+  search "<query>" [--from YEAR] [--to YEAR] [--limit N] [--out FILE]
+  add <doi>... [--allow-type]
+  apa [<doi>...]          cite <doi>...
+  title <doi> "<title>" | --clear
+  verify <file.md>... [--matrix FILE] [--refs-only]
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import sys
+
+from ara import apa, citecheck, library, paths
+from ara.adapters import openalex
+from ara.util import Problem, report
+
+
+def cmd_search(args):
+    filters, data = openalex.search(args.query, args.year_from, args.year_to, args.limit)
+    results = openalex.results(data)
+    today = datetime.date.today().isoformat()
+    slug = re.sub(r"[^a-z0-9]+", "-", args.query.lower()).strip("-")[:50]
+    out = args.out or os.path.join(paths.raw_dir(), "%s-search-%s.json" % (slug, today))
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    payload = {"source": "OpenAlex", "query": args.query, "filters": filters, "retrieved": today,
+               "total_matches": (data.get("meta") or {}).get("count"), "results": results}
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    rel = os.path.relpath(os.path.abspath(out), paths.root())
+    log = paths.search_log_path()
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"date": today, "query": args.query, "filters": filters,
+                            "total_matches": payload["total_matches"], "returned": len(results),
+                            "raw": rel}) + "\n")
+    print("%d of %s matches saved to %s" % (len(results), payload["total_matches"], rel))
+    for r in results:
+        print("- %s (%s) %s. %s. doi:%s" % (", ".join(r["authors"][:3]), r["year"], r["title"], r["journal"], r["doi"]))
+    return 0
+
+
+def cmd_add(args):
+    failed = 0
+    for raw in args.dois:
+        try:
+            rec = library.add(raw, allow_types=("any",) if args.allow_type else ())
+            print("added %s: %s" % (rec["doi"], apa.citations(rec)[0]))
+        except Problem as p:
+            report(p)
+            failed += 1
+    return 1 if failed else 0
+
+
+def cmd_apa(args):
+    for r in library.lookup(library.load(), args.dois):
+        print(apa.reference(r))
+    return 0
+
+
+def cmd_title(args):
+    lib = library.by_doi(library.load())
+    r = library.lookup(lib, [args.doi])[0]
+    if args.clear:
+        r["title_override"] = None
+    else:
+        if not args.text:
+            raise Problem("no title given", "title needs the corrected title or --clear",
+                          'run: scholar.py title %s "<title>"' % r["doi"])
+        new = re.sub(r"\s+", " ", args.text).strip()
+        if new.lower() != r["title"].lower():
+            raise Problem("the new title changes words, not only capitalisation",
+                          "the title must stay exactly as published; only capitalisation follows APA",
+                          "keep the words of: %s" % r["title"])
+        r["title_override"] = new
+    library.save(lib)
+    print(apa.reference(r))
+    return 0
+
+
+def cmd_cite(args):
+    for r in library.lookup(library.load(), args.dois):
+        p, n = apa.citations(r)
+        print("%s  |  %s  |  %s" % (p, n, r["doi"]))
+    return 0
+
+
+def cmd_verify(args):
+    lib, problems = library.load(), []
+    for p in args.files:
+        problems += citecheck.verify_file(p, lib, args.matrix, args.refs_only)
+    for p in problems:
+        report(p)
+    if not problems:
+        print("verified: %s" % ", ".join(args.files))
+    return 1 if problems else 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="ara", description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("search")
+    s.add_argument("query")
+    s.add_argument("--from", dest="year_from", type=int)
+    s.add_argument("--to", dest="year_to", type=int)
+    s.add_argument("--limit", type=int, default=25)
+    s.add_argument("--out")
+    a = sub.add_parser("add")
+    a.add_argument("dois", nargs="+")
+    a.add_argument("--allow-type", action="store_true")
+    t = sub.add_parser("title")
+    t.add_argument("doi")
+    t.add_argument("text", nargs="?")
+    t.add_argument("--clear", action="store_true")
+    for name in ("apa", "cite"):
+        sub.add_parser(name).add_argument("dois", nargs="*")
+    v = sub.add_parser("verify")
+    v.add_argument("files", nargs="+")
+    v.add_argument("--matrix")
+    v.add_argument("--refs-only", action="store_true")
+    args = ap.parse_args(argv)
+    try:
+        return {"search": cmd_search, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
+                "title": cmd_title, "verify": cmd_verify}[args.cmd](args)
+    except Problem as p:
+        report(p)
+        return 1
