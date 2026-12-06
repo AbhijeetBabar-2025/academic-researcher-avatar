@@ -6,7 +6,7 @@ import re
 import unicodedata
 
 from ara import corpus, library, paths, screening
-from ara.adapters import http
+from ara.adapters import http, pdf
 from ara.util import Problem, strict
 
 COLUMNS = ["id", "doi", "page", "quote", "used_for"]
@@ -152,6 +152,48 @@ def _miss(where, qid, norm_q, searched):
                    "correct the quote or its page; closest passage (ratio %.2f): \"%s\"" % (ratio, passage))
 
 
+def _source_problem(slug, dslug, path):
+    """None when sources/<dslug>.txt is trusted: ara corpus scan wrote it (sources/manifest.json), its PDF is still
+    there, both hashes match, and in strict mode it equals a fresh extraction of the PDF (C2, R28)."""
+    txt = dslug + ".txt"
+    rescan = "the user deletes sources/%s, then runs: python3 -m ara corpus scan %s" % (txt, slug)
+    entry = corpus.manifest_entry(slug, txt)
+    if not entry:
+        return Problem("sources/%s has no entry in sources/manifest.json" % txt,
+                       "only text that python3 -m ara corpus scan extracted from a PDF is trusted; a text file written "
+                       "any other way could hold a quote the paper never makes",
+                       "put the paper's PDF in runs/%s/sources/ and run: python3 -m ara corpus scan %s (if an old %s "
+                       "is in the way, the user deletes it first)" % (slug, slug, txt))
+    name = entry.get("pdf") or ""
+    pdf_path = os.path.join(os.path.dirname(path), name)
+    if not name or "/" in name or not os.path.isfile(pdf_path):
+        return Problem("the PDF %s behind sources/%s is missing" % (name or "(none)", txt),
+                       "quotes are checked against text extracted from a PDF the user supplied",
+                       "the user puts %s back in runs/%s/sources/" % (name, slug))
+    if sha256_or_none(pdf_path) != entry.get("pdf_sha256"):
+        return Problem("%s changed after ara corpus scan read it" % name, "the stored text no longer belongs to this PDF",
+                       rescan)
+    if sha256_or_none(path) != entry.get("txt_sha256"):
+        return Problem("sources/%s changed after ara corpus scan wrote it" % txt,
+                       "only the text ara extracted from the PDF is trusted", rescan)
+    if strict():
+        try:
+            fresh = "\f".join(pdf.extract(pdf_path))
+        except pdf.PdfProblem as p:
+            return Problem("strict check could not re-extract %s: %s" % (name, p.reason), p.why, p.fix)
+        if fresh != _read(path):
+            return Problem("sources/%s differs from a fresh extraction of %s" % (txt, name),
+                           "the stored text must be exactly what ara extracts from the PDF", rescan)
+    return None
+
+
+def sha256_or_none(path):
+    try:
+        return corpus.sha256(path)
+    except OSError:
+        return None
+
+
 def check_quotes(slug):
     """Check runs/<slug>/quotes.csv against sources/ and abstracts. Returns every Problem found."""
     qpath = os.path.join(paths.run_dir(slug), "quotes.csv")
@@ -169,7 +211,7 @@ def check_quotes(slug):
     lib = library.by_doi(library.load())
     included = {library.norm_doi(r["doi"]) for r in screening.load(slug) if r["decision"] == "include"}
     evidence_from = _matrix_evidence(slug)
-    problems, seen, cache = [], set(), {}
+    problems, seen, cache, trusted = [], set(), {}, {}
     for i, row in enumerate(rows, start=2):
         qid = (row["id"] or "").strip()
         label = "quotes.csv line %d" % i
@@ -238,6 +280,12 @@ def check_quotes(slug):
             problems.append(Problem("quote %s: no stored full text for %s" % (qid, doi),
                                     "full-text quotes are checked against sources/%s.txt" % dslug,
                                     "put the PDF in runs/%s/sources/ and run python3 -m ara corpus scan %s" % (slug, slug)))
+            continue
+        if path not in trusted:
+            trusted[path] = _source_problem(slug, dslug, path)
+            if trusted[path]:
+                problems.append(trusted[path])
+        if trusted[path]:
             continue
         if path not in cache:
             cache[path] = (_read(path).split("\f"), {})

@@ -1,5 +1,7 @@
 import contextlib
+import hashlib
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -284,6 +286,49 @@ class CorpusScanTest(unittest.TestCase):
             self.assertEqual(f.read(), b"my own notes\n")
         self.assertIn("notes.txt already exists", out)
         self.assertEqual(sorted(os.listdir(self.src)), ["notes.pdf", "notes.txt"])
+
+    # C2: sources/manifest.json binds each text file to its PDF
+    def manifest(self):
+        with open(os.path.join(self.src, "manifest.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def fake_pdf(self, name, pages):
+        with open(os.path.join(self.src, name), "wb") as f:
+            f.write(b"%PDF-1.4 " + name.encode())
+        return mock.patch.object(corpus.pdf, "extract", return_value=pages)
+
+    def sha(self, name):
+        with open(os.path.join(self.src, name), "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+
+    def test_scan_records_the_manifest(self):
+        with self.fake_pdf("a.pdf", ["doi: 10.5555/m-1 text"]):
+            self.scan()
+        self.assertEqual(self.manifest(), [{"pdf": "a.pdf", "pdf_sha256": self.sha("a.pdf"), "txt": "10-5555-m-1.txt",
+                                            "txt_sha256": self.sha("10-5555-m-1.txt")}])
+
+    def test_rescan_backfills_the_manifest_only_for_matching_text(self):
+        self.fake_pdf("a.pdf", [])
+        self.fake_pdf("b.pdf", [])
+        two = mock.patch.object(corpus.pdf, "extract",
+                                side_effect=lambda p: ["doi: 10.5555/m-%s text" % ("1" if p.endswith("a.pdf") else "2")])
+        with two:
+            self.scan()
+        os.remove(os.path.join(self.src, "manifest.json"))  # a run scanned before manifests existed
+        with open(os.path.join(self.src, "10-5555-m-2.txt"), "w", encoding="utf-8") as f:
+            f.write("doi: 10.5555/m-2 a planted quote")
+        with two:
+            _, out = self.scan()
+        self.assertEqual([e["pdf"] for e in self.manifest()], ["a.pdf"])
+        self.assertIn("10-5555-m-2.txt differs from b.pdf", out)
+
+    def test_planted_text_before_first_scan_is_not_trusted(self):
+        with open(os.path.join(self.src, "10-5555-m-1.txt"), "w", encoding="utf-8") as f:
+            f.write("doi: 10.5555/m-1 a planted quote")
+        with self.fake_pdf("a.pdf", ["doi: 10.5555/m-1 text"]):
+            _, out = self.scan()
+        self.assertFalse(os.path.exists(os.path.join(self.src, "manifest.json")))
+        self.assertIn("differs from a.pdf", out)
 
     def test_worker_runs_in_isolated_mode(self):
         out = '{"status": "ok", "pages": ["x"]}'

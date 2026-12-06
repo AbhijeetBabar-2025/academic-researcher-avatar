@@ -5,7 +5,13 @@ sources/<pdf-stem>.txt when the PDF has no DOI, so the user can find it and add 
 
 Re-scans are idempotent: every row written here carries "file=<pdf name>" in its note, and a PDF whose name
 is already in a corpus row is skipped.
+
+sources/manifest.json lists {pdf, pdf_sha256, txt, txt_sha256} for every text file the scan wrote (C2): quotes are
+checked only against text with an entry whose hashes still match, so a text file written any other way is not
+trusted. A re-scan backfills the entry of a recorded PDF whose existing text equals a fresh extraction.
 """
+import hashlib
+import json
 import os
 import re
 
@@ -15,6 +21,67 @@ from ara.citecheck import DOI_RE
 from ara.util import Problem
 
 _FILE_RE = re.compile(r"file=(.+)$")
+
+
+MANIFEST = "manifest.json"
+
+
+def sha256(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def _sources(slug):
+    return os.path.join(paths.run_dir(slug), "sources")
+
+
+def load_manifest(slug):
+    """The entries of sources/manifest.json ([] when there is none or it is unreadable)."""
+    path = os.path.join(_sources(slug), MANIFEST)
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return [e for e in data if isinstance(e, dict)] if isinstance(data, list) else []
+
+
+def manifest_entry(slug, txt):
+    return next((e for e in load_manifest(slug) if e.get("txt") == txt), None)
+
+
+def record_source(slug, pdf_name, txt_name):
+    """Bind sources/<txt_name> to sources/<pdf_name> in the manifest (replacing an entry for the same text)."""
+    src = _sources(slug)
+    entries = [e for e in load_manifest(slug) if e.get("txt") != txt_name]
+    entries.append({"pdf": pdf_name, "pdf_sha256": sha256(os.path.join(src, pdf_name)),
+                    "txt": txt_name, "txt_sha256": sha256(os.path.join(src, txt_name))})
+    with open(os.path.join(src, MANIFEST), "w", encoding="utf-8") as f:
+        json.dump(sorted(entries, key=lambda e: e["txt"]), f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
+def _same_text(path, text):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read() == text
+
+
+def _backfill(slug, src, name, row):
+    """Report line for a recorded PDF whose existing text has no manifest entry, after recording it when the text
+    equals a fresh extraction; None when there is nothing to do."""
+    stem = _doi_slug(row["doi"]) if row["doi"] else name[:-4]
+    txt = stem + ".txt"
+    if not os.path.isfile(os.path.join(src, txt)) or manifest_entry(slug, txt):
+        return None
+    try:
+        text = "\f".join(pdf.extract(os.path.join(src, name)))
+    except pdf.PdfProblem as p:
+        return "%s: %s not recorded in sources/manifest.json (%s)" % (name, txt, p.reason)
+    if _same_text(os.path.join(src, txt), text):
+        record_source(slug, name, txt)
+        return "%s: %s recorded in sources/manifest.json" % (name, txt)
+    return ("%s: %s differs from %s: not trusted (the user deletes %s, then runs corpus scan again)"
+            % (name, txt, name, txt))
 
 
 def _doi_slug(doi):
@@ -54,6 +121,9 @@ def scan(slug):
         at = index.get(name)
         if at is not None and not rows[at]["note"].startswith("TIMEOUT"):
             skipped += 1
+            line = _backfill(slug, src, name, rows[at]) if rows[at]["decision"] != "duplicate" else None
+            if line:
+                lines.append(line)
             continue
         path = os.path.join(src, name)
         text = None
@@ -82,10 +152,16 @@ def scan(slug):
             stem = _doi_slug(row["doi"]) if row["doi"] else name[:-4]
             target = os.path.join(src, stem + ".txt")
             if os.path.exists(target):
-                extra = "; %s.txt already exists, text not saved" % stem
+                if _same_text(target, text):
+                    record_source(slug, name, stem + ".txt")
+                    extra = "; %s.txt already exists and matches, recorded in sources/manifest.json" % stem
+                else:
+                    extra = ("; %s.txt already exists and differs from %s: text not saved and not trusted (the user "
+                             "deletes %s.txt, then runs corpus scan again)" % (stem, name, stem))
             else:
                 with open(target, "w", encoding="utf-8") as f:
                     f.write(text)
+                record_source(slug, name, stem + ".txt")
                 texts += 1
         if at is None:
             rows.append(row)

@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest import mock
 
-from ara import citecheck, cli, evidence, library, paths, run, screening
+from ara import citecheck, cli, corpus, evidence, library, paths, run, screening
 
 SENT = "Family firms that plan succession early keep control across generations"
 SENT2 = "Digital adoption in small firms rose by 42 percent between 2015 and 2020"
@@ -31,8 +31,9 @@ class Base(unittest.TestCase):
         self.recs, self.srows, self.mrows = [], [], []
 
     def paper(self, doi="10.1/aaa", evidence_from="full-text", pages=None, abstract=None, included=True,
-              in_library=True, in_matrix=True):
-        """Register a paper. pages: list of page strings written to sources/ joined with form feeds."""
+              in_library=True, in_matrix=True, scanned=True):
+        """Register a paper. pages: list of page strings written to sources/ joined with form feeds; scanned
+        also writes a stand-in PDF and its sources/manifest.json entry, as ara corpus scan does."""
         if in_library:
             self.recs.append({"doi": doi, "title": "T " + doi})
             library.save(self.recs)
@@ -51,6 +52,10 @@ class Base(unittest.TestCase):
         if pages is not None:
             with open(os.path.join(self.dir, "sources", slug_of(doi) + ".txt"), "w", encoding="utf-8") as f:
                 f.write("\f".join(pages))
+            if scanned:
+                with open(os.path.join(self.dir, "sources", slug_of(doi) + ".pdf"), "wb") as f:
+                    f.write(b"%PDF-1.4 stand-in for " + doi.encode())
+                corpus.record_source("my-paper", slug_of(doi) + ".pdf", slug_of(doi) + ".txt")
         if abstract is not None:
             d = paths.abstracts_dir()
             os.makedirs(d, exist_ok=True)
@@ -196,6 +201,49 @@ class QuoteCheckTest(Base):
         self.paper(evidence_from="abstract")
         self.quotes(["Q1", "10.1/aaa", "", SENT, ""])
         self.assertIn("abstract", self.text())
+
+    # C2: stored source text is trusted only when ara corpus scan wrote it from a PDF that is still there
+    def src(self, name):
+        return os.path.join(self.dir, "sources", name)
+
+    def test_planted_text_without_manifest_entry_fails(self):
+        self.paper(pages=[SENT], scanned=False)
+        self.quotes(["Q1", "10.1/aaa", "1", SENT, "findings"])
+        t = self.text()
+        self.assertIn("manifest", t)
+        self.assertIn("corpus scan", t)
+
+    def test_text_changed_after_scan_fails(self):
+        self.paper(pages=[SENT])
+        with open(self.src("10-1-aaa.txt"), "a", encoding="utf-8") as f:
+            f.write(" " + SENT2)
+        self.quotes(["Q1", "10.1/aaa", "1", SENT, "findings"])
+        self.assertIn("10-1-aaa.txt changed", self.text())
+
+    def test_missing_pdf_fails(self):
+        self.paper(pages=[SENT])
+        os.remove(self.src("10-1-aaa.pdf"))
+        self.quotes(["Q1", "10.1/aaa", "1", SENT, "findings"])
+        self.assertIn("10-1-aaa.pdf", self.text())
+
+    def test_changed_pdf_fails(self):
+        self.paper(pages=[SENT])
+        with open(self.src("10-1-aaa.pdf"), "ab") as f:
+            f.write(b"x")
+        self.quotes(["Q1", "10.1/aaa", "1", SENT, "findings"])
+        self.assertIn("10-1-aaa.pdf changed", self.text())
+
+    def test_strict_mode_reextracts_the_pdf(self):
+        self.paper(pages=[SENT])
+        self.quotes(["Q1", "10.1/aaa", "1", SENT, "findings"])
+        with mock.patch.dict(os.environ, {"ARA_STRICT": "1"}):
+            with mock.patch.object(evidence.pdf, "extract", return_value=[SENT]) as m:
+                self.assertEqual(self.whats(), [])
+            self.assertEqual(m.call_count, 1)
+            with mock.patch.object(evidence.pdf, "extract", return_value=["A different text entirely"]):
+                self.assertIn("fresh extraction", self.text())
+        with mock.patch.object(evidence.pdf, "extract", side_effect=AssertionError("not strict")):
+            self.assertEqual(self.whats(), [])  # only strict mode re-extracts
 
     def test_no_matrix_row(self):
         self.paper(pages=[SENT], in_matrix=False)
