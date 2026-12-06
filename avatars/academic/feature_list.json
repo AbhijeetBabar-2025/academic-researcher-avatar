@@ -15,8 +15,15 @@
       "id": "academic-001",
       "behavior": "The ara toolkit tests pass: references, search, library, citation checks and the academic guard rules.",
       "verification": "make test-sh test-py",
-      "state": "not_started",
-      "evidence": []
+      "state": "passing",
+      "evidence": [
+        {
+          "at": "2026-12-06T21:34:16Z",
+          "commit": "876f71a",
+          "command": "make test-sh test-py",
+          "output": ".....\n----------------------------------------------------------------------\nRan 5 tests in 0.000s\n\nOK"
+        }
+      ]
     }
   ]
 }

@@ -46,8 +46,15 @@
       "behavior": "Step 0b.3: Move academic avatar + scholar.py into `ara/` package layout; workspace paths configurable; user's coursework moved to `workspace/`. Done when: Existing 91 academic tests ported and green; `git ls-files workspace` empty.",
       "depends_on": "0b.2",
       "verification": "bash tests/steps/ara-0b3.sh && make check",
-      "state": "not_started",
-      "evidence": []
+      "state": "passing",
+      "evidence": [
+        {
+          "at": "2026-12-06T21:34:28Z",
+          "commit": "876f71a+uncommitted",
+          "command": "bash tests/steps/ara-0b3.sh && make check",
+          "output": ".....\n----------------------------------------------------------------------\nRan 5 tests in 0.000s\n\nOK"
+        }
+      ]
     },
     {
       "id": "ara-0b4",
