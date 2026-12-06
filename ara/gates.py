@@ -252,7 +252,7 @@ def gate_research(slug):
     findings = _section_text(text, "Findings")
     if findings and findings.strip():
         for i, para in enumerate(_units(findings), start=1):
-            cites = citecheck.body_citations(para)
+            cites = citecheck.body_citations(para, {k[0] for k in keymap})
             qids = _QID.findall(para)
             if not cites:
                 problems.append(Problem("brief.md Findings paragraph %d has no in-text citation" % i,

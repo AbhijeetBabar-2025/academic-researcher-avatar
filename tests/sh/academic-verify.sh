@@ -86,6 +86,15 @@ check "feedback on an existing draft passes" bash "$V" --require-feedback
 printf 'Draft: workspace/drafts/essay.md\n' > "$W/feedback/essay-feedback.md"
 expect_out "feedback without a citation check fails" "no '## Citation check' section" "$(bash "$V" 2>&1)"
 expect_out "an unknown option is refused" "unknown option" "$(bash "$V" --bogus 2>&1)"
+echo "verify.sh on a run with run.json (I3)"
+rm -f "$W/feedback/essay-feedback.md"
+(cd "$H" && python3 -E -s -m ara run new new-run --topic "eo" >/dev/null)
+printf '## Question\nq\n\n## Method\nm\n\n## Findings\nf\n\n## Gaps\ng\n\n## References\n' > "$W/runs/new-run/brief.md"
+out="$(bash "$V" 2>&1)"
+expect_out "a new-format brief is judged by the research gate" "the research plan has no human approval for new-run" "$out"
+if contains "$out" "new-run/brief.md: no '## Search log' section"; then bad "a new-format brief is not held to the legacy sections"; else ok "a new-format brief is not held to the legacy sections"; fi
+expect_out "the legacy brief is still checked the old way" "eo-performance/brief.md" "$(grep -v '^## Gaps$' "$R" > "$R.x"; mv "$R.x" "$R"; bash "$V" 2>&1)"
+rm -rf "$W/runs/new-run"
 rm -rf "$W"
 check "an empty workspace passes with no requirements" bash "$V"
 expect_out "an empty workspace fails --require-report" "no literature brief" "$(bash "$V" --require-report 2>&1)"

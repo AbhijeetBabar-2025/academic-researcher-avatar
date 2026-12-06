@@ -2,7 +2,6 @@ name: check
 
 on:
   push:
-    branches: [main]
   pull_request:
 
 permissions:
@@ -16,8 +15,14 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        python: [default, "3.9"]
     steps:
       - uses: actions/checkout@v4
+      - name: Use Python 3.9 (the oldest supported)
+        if: matrix.python != 'default'
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
       - name: Ensure jq and python3 are present
         run: |
           if ! command -v jq >/dev/null 2>&1; then

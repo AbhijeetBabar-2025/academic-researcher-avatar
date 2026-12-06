@@ -7,6 +7,9 @@ LISTS := $(wildcard feature_list.json) $(filter-out avatars/_template/%,$(wildca
 
 .PHONY: setup lint test test-core test-sh test-py validate check vcr status minimal
 
+# Tests answer from fixture files; a test that forgets its fixture gets "no fixture for ..." instead of the network.
+test-core test-sh test-py: export ARA_FIXTURES ?= $(CURDIR)/tests/fixtures/empty.json
+
 setup: ## Check tools and make sure an avatar is active
 	@command -v jq >/dev/null || { echo "jq missing: brew install jq"; exit 1; }
 	@chmod +x $(SCRIPTS)

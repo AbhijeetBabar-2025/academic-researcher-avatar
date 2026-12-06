@@ -13,14 +13,37 @@ MATRIX_COLUMNS = ["doi", "citation", "research_question", "method", "sample", "k
 
 PAREN = re.compile(r"\(([^()]*?(?:\d{4}[a-z]?|n\.d\.)[^()]*)\)")
 PART = re.compile(r"^(?:(?:e\.g\.|i\.e\.|see also|see|cf\.),?\s+)?(.+?),\s*(\d{4}[a-z]?|n\.d\.)(?:,\s*.*)?$")
-NARR = re.compile(r"\b([A-Z][\w'’-]+)(?: et al\.| (?:and|&) [A-Z][\w'’-]+)? \((\d{4}[a-z]?|n\.d\.)")
+# Surname particles (van, von, de, del, da, le, la, ...): "Van Slyke", "de la Cruz", "von Neumann" (N2).
+_PARTICLE = r"(?:[Vv][ao]n|[Dd]e[lnr]?|[Dd][aiu]|[Dd][oa]s|[Ll][ae]|[Tt]er)"
+_SURNAME = r"(?:%s\s+)*[A-Z][\w'’-]+" % _PARTICLE
+# Up to two capitalised words before the surname are captured too, so a multi-word surname ("Garcia Marquez") can
+# be resolved against the references; body_citations picks the longest known form.
+NARR = re.compile(r"\b((?:[A-Z][\w'’-]+\s+){0,2}%s)(?: et al\.| (?:and|&) %s)? \((\d{4}[a-z]?|n\.d\.)"
+                  % (_SURNAME, _SURNAME))
+_PARTICLE_RE = re.compile(_PARTICLE + r"$")
 
 
 def first_family(names):
     return re.split(r"\s+(?:&|and|et al\.)|,", names.strip())[0].strip()
 
 
-def body_citations(text):
+def _narrative_family(words, known):
+    """The family name in the words before a narrative year: the longest trailing run in `known`, else the run from
+    the first particle (Van Slyke), else the last word (As Smith -> smith)."""
+    low = [w.lower() for w in words]
+    for i in range(len(low)):
+        if " ".join(low[i:]) in known:
+            return " ".join(low[i:])
+    for i, w in enumerate(words[:-1]):
+        if _PARTICLE_RE.match(w):
+            return " ".join(low[i:])
+    return low[-1]
+
+
+def body_citations(text, known=()):
+    """(family, year) pairs cited in text. known: lower-case family names of the references, used to pick a
+    multi-word narrative surname."""
+    known = set(known)
     found = set()
     for group in PAREN.findall(text):
         for part in group.split(";"):
@@ -28,7 +51,7 @@ def body_citations(text):
             if m:
                 found.add((first_family(m.group(1)).lower(), m.group(2)))
     for fam, yr in NARR.findall(text):
-        found.add((fam.lower(), yr))
+        found.add((_narrative_family(fam.split(), known), yr))
     return found
 
 
@@ -87,7 +110,7 @@ def verify_file(path, lib, matrix=None, refs_only=False, suffix_dois=None):
     for r in ref_recs:
         keys[author_key(r)[0], year_of(r) + sfx.get(r["doi"], "")] = r
     if not refs_only:
-        cited = body_citations(body)
+        cited = body_citations(body, {k[0] for k in keys})
         hit = set()
         for fam, yr in sorted(cited):
             if (fam, yr) in keys:

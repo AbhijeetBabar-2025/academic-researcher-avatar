@@ -3,7 +3,8 @@
 #   --require-library    the library holds at least one verified paper and the search log names saved raw data
 #   --require-report     at least one literature brief exists in workspace/runs/*/brief.md
 #   --require-feedback   at least one feedback file exists in workspace/feedback/
-# Every brief: As of date, fixed sections, saved raw search data, a matrix, and references that pass `python3 -m ara verify`.
+# A run with run.json is judged by its research gate (`python3 -m ara gate research <slug>`). A legacy brief (no
+# run.json): As of date, fixed sections, saved raw search data, a matrix, and references that pass `python3 -m ara verify`.
 # The workspace is ARA_WORKSPACE (default <repo>/workspace). Paths in logs and briefs are relative to the repo root.
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -43,6 +44,11 @@ count=0
 for r in "$WS"/runs/*/brief.md; do
   [ -f "$r" ] || continue
   count=$((count + 1))
+  run="$(dirname "$r")"
+  if [ -f "$run/run.json" ]; then
+    out="$(ARA_WORKSPACE="$WS" $ARA gate research "$(basename "$run")" 2>&1)" || { printf '%s\n' "$out"; fail=1; }
+    continue
+  fi
   grep -Eq '^As of: [0-9]{4}-[0-9]{2}-[0-9]{2}' "$r" ||
     problem "$r: no 'As of: YYYY-MM-DD' line" "literature changes; readers need the search date" "add 'As of: <search date>'"
   for s in Question "Search log" Themes Convergences Disagreements Gaps References; do

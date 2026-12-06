@@ -59,8 +59,11 @@ def normalise_marked(text):
 
 
 def normalise(text):
-    """Make quote and source comparable: superscripts dropped, NFKC, ligatures, straight quotes, dashes to '-',
-    soft hyphens removed, a hyphen at a line end before a lowercase letter joined, whitespace collapsed, casefolded."""
+    """Make quote and source comparable: digit-thin-space-digit to ',', superscripts and subscripts placed by what
+    precedes them (R22: after a letter the plain digit, after a digit or sign ^N / _N, elsewhere a space), NFKC,
+    ligatures, straight quotes, hyphen variants / en dash / minus to '-', em dash to a space, soft hyphens removed,
+    a line-end hyphen joined (before a digit it stays '-'; before a lowercase letter it may be a syllable break),
+    whitespace collapsed, casefolded."""
     return normalise_marked(text).replace(MARK, "")
 
 

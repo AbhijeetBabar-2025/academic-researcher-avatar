@@ -38,6 +38,7 @@ class GateResearchTest(unittest.TestCase):
         p = mock.patch.dict(os.environ, {"ARA_WORKSPACE": self.tmp.name})
         p.start()
         self.addCleanup(p.stop)
+        os.environ.pop("ARA_FIXTURES", None)  # production behaviour unless a test sets it (make test sets a default)
         run.new("my-paper", {"topic": "remote work", "year_from": 2015, "year_to": 2024})
         self.d = paths.run_dir("my-paper")
         library.save(RECS)
@@ -315,6 +316,20 @@ class GateResearchTest(unittest.TestCase):
         self.assertEqual(len(hist), 1)
         self.assertTrue(hist[0].startswith("research-"))
 
+    # I3: the avatar's verify.sh judges a new-format run by its research gate, not by the legacy brief sections
+    @unittest.skipUnless(shutil.which("jq"), "verify.sh needs jq")
+    def test_avatar_verify_sh_uses_the_research_gate(self):
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        env = dict(os.environ, ARA_WORKSPACE=self.tmp.name)
+        sh = [os.path.join(root, "avatars", "academic", "verify.sh"), "--require-report"]
+        done = subprocess.run(["bash"] + sh, capture_output=True, universal_newlines=True, env=env)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.brief(findings="Workers were satisfied (Smith, 2020) [Q1].\n\nIsolation hurt (Jones, 2021).")
+        done = subprocess.run(["bash"] + sh, capture_output=True, universal_newlines=True, env=env)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("cites no quote id", done.stdout + done.stderr)
+        self.assertNotIn("Search log", done.stdout + done.stderr)
+
     # R25: same author and year get APA suffixes
     def twin(self):
         rec = dict(RECS[0], doi="10.1234/ccc", title="Another paper on remote work")
@@ -383,6 +398,54 @@ class GateResearchTest(unittest.TestCase):
         refs = "\n".join(apa.reference(r) for r in sorted(library.load(), key=apa.sort_key))
         self.twin_brief(refs=refs)
         self.assertIn("python3 -m ara refs my-paper", self.text())
+
+    # N2: the exact output of `ara cite --run` passes the gate, narrative and parenthetical, for multi-word surnames
+    def test_cite_output_for_particle_surname_passes_the_gate(self):
+        vs = [{"given": "Craig", "family": "Van Slyke"}, {"given": "A", "family": "Lee"}, {"given": "B", "family": "Kim"}]
+        recs = [dict(RECS[0], doi="10.1234/vs1", title="Alpha study of telework", year=2022, authors=vs),
+                dict(RECS[0], doi="10.1234/vs2", title="Beta study of telework", year=2022, authors=vs)]
+        library.save(RECS + recs)
+        texts = {"10.1234/vs1": "Telework adoption grew fastest among firms with strong digital infrastructure",
+                 "10.1234/vs2": "Managers trusted remote staff more after a year of regular video check ins"}
+        for doi, t in texts.items():
+            with open(os.path.join(paths.abstracts_dir(), doi.replace("/", "-").replace(".", "-") + ".txt"), "w",
+                      encoding="utf-8") as f:
+                f.write(t + "\n")
+        rows = screening.load("my-paper")
+        for r in recs:
+            rows.append({"doi": r["doi"], "title": r["title"], "year": "2022", "origin": "search", "query_id": "Q1",
+                         "decision": "include", "reason_code": "", "note": ""})
+        screening.save("my-paper", rows)
+        screening.prisma("my-paper")
+        with open(os.path.join(self.d, "matrix.csv"), encoding="utf-8", newline="") as f:
+            m = list(csv.DictReader(f))
+        write_csv(os.path.join(self.d, "matrix.csv"), citecheck.MATRIX_COLUMNS, m + [dict(m[0], doi=r["doi"]) for r in recs])
+        with open(os.path.join(self.d, "quotes.csv"), "a", encoding="utf-8", newline="") as f:
+            w = csv.writer(f, lineterminator="\n")
+            w.writerow(["Q3", "10.1234/vs1", "", texts["10.1234/vs1"], "findings"])
+            w.writerow(["Q4", "10.1234/vs2", "", texts["10.1234/vs2"], "findings"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.main(["cite", "--run", "my-paper", "10.1234/vs1", "10.1234/vs2"])
+        cites = {line.split("  |  ")[2]: line.split("  |  ")[:2] for line in out.getvalue().splitlines()}
+        (p1, n1), (p2, n2) = cites["10.1234/vs1"], cites["10.1234/vs2"]
+        self.assertEqual(n1, "Van Slyke et al. (2022a)")
+        refs = io.StringIO()
+        with contextlib.redirect_stdout(refs):
+            cli.main(["refs", "my-paper"])
+        base = "Workers with flexible schedules were more satisfied (Smith, 2020) [Q1].\n\nIsolation lowered wellbeing (Jones, 2021) [Q2]."
+        method = "Searched OpenAlex; 5 records were screened and 4 included."
+        for f3, f4 in (("As %s found, adoption grew [Q3]." % n1, "%s add that trust grew [Q4]." % n2),
+                       ("Adoption grew %s [Q3]." % p1, "Trust grew %s [Q4]." % p2)):
+            self.brief(findings="%s\n\n%s\n\n%s" % (base, f3, f4), method=method, refs=refs.getvalue().strip())
+            self.assertEqual([p.what for p in self.gate()], [], f3)
+
+    def test_narrative_surnames_with_particles(self):
+        known = {"van slyke", "de la cruz", "von neumann", "garcia-lopez", "garcia marquez", "smith"}
+        got = citecheck.body_citations("In Van Slyke et al. (2022a), de la Cruz and Smith (2019), von Neumann & Morgenstern "
+                                       "(1944), Garcia-Lopez et al. (2021), Garcia Marquez (2018), As Smith (2020)", known)
+        self.assertEqual(got, {("van slyke", "2022a"), ("de la cruz", "2019"), ("von neumann", "1944"),
+                               ("garcia-lopez", "2021"), ("garcia marquez", "2018"), ("smith", "2020")})
 
     # R27: claims tied to their quotes
     def test_p2_findings_only_a_qid_and_unknown_qid_elsewhere_fails(self):
