@@ -130,8 +130,15 @@
       "behavior": "Step 1.4: Corpus first: PDF extraction (pypdf adapter, limits), corpus screening with same criteria. Done when: Fixture PDFs; no silent drops test.",
       "depends_on": "1.3",
       "verification": "bash tests/steps/ara-14.sh && make check",
-      "state": "not_started",
-      "evidence": []
+      "state": "passing",
+      "evidence": [
+        {
+          "at": "2026-12-06T22:09:30Z",
+          "commit": "d6c1f7b",
+          "command": "bash tests/steps/ara-14.sh && make check",
+          "output": "COST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 3,500 tokens (90%). Finish the current step or checkpoint progress.\nCOST: 3,165 / 3,000 tokens (105%). Cap reached: checkpoint progress and stop."
+        }
+      ]
     },
     {
       "id": "ara-15",
