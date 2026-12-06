@@ -68,13 +68,17 @@ def record_from_crossref(m):
 
 
 def write_abstract(doi, text):
-    """Store an abstract at workspace/library/abstracts/<doi-slug>.txt (tags removed)."""
+    """Store an abstract at workspace/library/abstracts/<doi-slug>.txt (tags removed).
+    Never writes an empty abstract and never replaces an existing file: the first source wins."""
     text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", text))).strip()
     if not text:
         return
     d = paths.abstracts_dir()
+    path = os.path.join(d, re.sub(r"[^a-z0-9]+", "-", doi).strip("-") + ".txt")
+    if os.path.exists(path):
+        return
     os.makedirs(d, exist_ok=True)
-    with open(os.path.join(d, re.sub(r"[^a-z0-9]+", "-", doi).strip("-") + ".txt"), "w", encoding="utf-8") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write(text + "\n")
 
 

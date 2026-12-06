@@ -25,6 +25,13 @@ DOI=10.1108/apjie-05-2018-0028
 jq -n --slurpfile oa "$FXDIR/openalex-search.json" --slurpfile cr "$FXDIR/crossref-work.json" '{
   "openalex:search:entrepreneurial orientation": $oa[0],
   "openalex:search:x": $oa[0],
+  "openalex:search:abstracts": {meta: {count: 2}, results: [
+    {doi: "https://doi.org/10.5555/OA-1", title: "With abstract", publication_year: 2020,
+     abstract_inverted_index: {world: [1], Hello: [0], again: [2]}},
+    {doi: "https://doi.org/10.5555/oa-2", title: "No abstract", publication_year: 2020, abstract_inverted_index: null}]},
+  "crossref:10.5555/jats-1": {message: {DOI: "10.5555/JATS-1", type: "journal-article", title: ["Jats"],
+     author: [{given: "Ann", family: "Author"}], issued: {"date-parts": [[2020]]},
+     abstract: "<jats:title>Abstract</jats:title><jats:p>Plain   <jats:italic>text</jats:italic> here.</jats:p>"}},
   "crossref:10.1108/apjie-05-2018-0028": $cr[0],
   "crossref:10.9999/invented-2021": null,
   "crossref:10.5555/online-first": {message: {DOI: "10.5555/online-first", type: "journal-article",
@@ -113,6 +120,18 @@ check "search is logged with its raw file" jq -e -s '.[-1].raw | test("reports/r
 jq 'del(."openalex:search:x")' "$H/fixtures.json" > "$H/nofx.json"
 out="$(ARA_FIXTURES="$H/nofx.json" sc search x 2>&1)"
 expect_out "tests can never reach the network" "no fixture for openalex:search" "$out"
+
+echo "abstracts (library/abstracts/<doi-slug>.txt)"
+AB="$A/library/abstracts"
+sc add 10.5555/jats-1 >/dev/null 2>&1
+check "Crossref abstract is stored under the doi slug" test -s "$AB/10-5555-jats-1.txt"
+check "JATS tags are stripped" test "$(cat "$AB/10-5555-jats-1.txt")" = "Abstract Plain text here."
+sc search abstracts >/dev/null 2>&1
+check "OpenAlex abstract is rebuilt in word order" test "$(cat "$AB/10-5555-oa-1.txt")" = "Hello world again"
+check "a result without an abstract writes no file" test ! -e "$AB/10-5555-oa-2.txt"
+printf 'kept\n' > "$AB/10-5555-oa-1.txt"
+sc search abstracts >/dev/null 2>&1
+check "an existing abstract is never overwritten" test "$(cat "$AB/10-5555-oa-1.txt")" = "kept"
 
 echo "verify (citations against the library)"
 R="$A/reports/eo-performance-2026-12-06.md"; M="${R%.md}.matrix.csv"

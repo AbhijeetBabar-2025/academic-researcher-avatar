@@ -21,6 +21,9 @@ from ara.util import Problem, report
 def cmd_search(args):
     filters, data = openalex.search(args.query, args.year_from, args.year_to, args.limit)
     results = openalex.results(data)
+    for r in results:
+        if r["doi"] and r["abstract"]:
+            library.write_abstract(r["doi"], r["abstract"])
     today = datetime.date.today().isoformat()
     slug = re.sub(r"[^a-z0-9]+", "-", args.query.lower()).strip("-")[:50]
     out = args.out or os.path.join(paths.raw_dir(), "%s-search-%s.json" % (slug, today))
