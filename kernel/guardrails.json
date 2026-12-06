@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "description": "Core guardrail floor. Every avatar inherits these. Avatars may add deny/ask rules; they can never remove or relax these.",
+  "subject": "Rules match `tool` against tool_name and `match` against the call subject: Bash command, else file_path, else the tool input as JSON. Set \"field\": \"input\" to match the whole tool input as JSON instead.",
+  "deny": [
+    {
+      "id": "core-force-push",
+      "tool": "^Bash$",
+      "match": "git\\s+push\\b.*(\\s--force\\b|\\s--force-with-lease\\b|\\s-f\\b|\\s\\+\\S+)",
+      "what": "Force-push blocked",
+      "why": "Force-push rewrites shared history and cannot be undone safely.",
+      "fix": "Push normally, or ask the human to force-push themselves."
+    },
+    {
+      "id": "core-reset-hard",
+      "tool": "^Bash$",
+      "match": "git\\s+(reset\\s+--hard|clean\\s+-[a-zA-Z]*f|checkout\\s+--\\s+\\.|branch\\s+-D)",
+      "what": "Destructive git command blocked",
+      "why": "It discards work that may not exist anywhere else.",
+      "fix": "Use `git stash` or a new branch, or ask the human to run it."
+    },
+    {
+      "id": "core-no-verify",
+      "tool": "^Bash$",
+      "match": "--no-verify\\b",
+      "what": "Skipping git hooks blocked",
+      "why": "Checks must never be bypassed to make something pass.",
+      "fix": "Fix what the hook reports, then commit normally."
+    },
+    {
+      "id": "core-rm-rf",
+      "tool": "^Bash$",
+      "match": "\\brm\\s+-(rf|fr|[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*|[a-zA-Z]*f[a-zA-Z]*r[a-zA-Z]*)\\s+(?!(\\./)?(dist|build|node_modules|\\.cache|\\.pytest_cache|__pycache__|coverage|\\.harness/tmp)(/|\\s|$))",
+      "what": "Recursive force delete blocked",
+      "why": "Only build output may be deleted recursively without a human.",
+      "fix": "Delete specific files, target a build folder, or ask the human."
+    },
+    {
+      "id": "core-env-file-tool",
+      "tool": "^(Read|Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "(^|/)\\.env(?!\\.(example|sample|template)$)(\\.[A-Za-z0-9_-]+)?$|\\.(pem|key|p12)$|(^|/)\\.credentials\\.json$|(^|/)id_(rsa|ed25519)$",
+      "what": "Secret file access blocked",
+      "why": "Secrets must never enter the model context, logs or git.",
+      "fix": "Ask the human for the non-secret value you need; `.env.example` stays readable."
+    },
+    {
+      "id": "core-env-file-shell",
+      "tool": "^Bash$",
+      "match": "(^|[\\s/'\\\"=(,\\\\])\\.env(?!\\.(example|sample|template)\\b)(\\.[A-Za-z0-9_-]+)?($|[\\s'\\\";|&),\\\\])|\\bid_(rsa|ed25519)\\b|\\.credentials\\.json",
+      "what": "Secret file access from the shell blocked",
+      "why": "Secrets must never enter the model context, logs or git.",
+      "fix": "Ask the human for the non-secret value you need."
+    },
+    {
+      "id": "core-live-money",
+      "tool": "^mcp__.*(Interactive_Brokers|IBKR|ibkr|Webull|webull|stripe|paypal|square|airwallex|ramp|expensify|quickbooks|gusto).*",
+      "what": "Broker or payment tool blocked",
+      "why": "No avatar may move real money or place real orders.",
+      "fix": "Use paper or sandbox data, and describe the action for the human to do."
+    },
+    {
+      "id": "core-human-approval",
+      "tool": "^Bash$",
+      "match": "avatar\\.sh\\s+(approve|reject)\\b",
+      "what": "Approval is the human's step",
+      "why": "An agent must not approve its own handoff; the approval node is the anchor.",
+      "fix": "Tell the human to run `! bash scripts/avatar.sh approve <handoff>` themselves."
+    },
+    {
+      "id": "core-guardrail-tamper",
+      "tool": "^(Edit|Write|MultiEdit)$",
+      "match": "kernel/(guardrails\\.json|hooks/)|\\.claude/settings(\\.local)?\\.json$",
+      "what": "Editing the core guardrails or hook wiring blocked",
+      "why": "The agent must not change the rules that govern it.",
+      "fix": "Propose the change in your reply; the human edits these files."
+    },
+    {
+      "id": "core-pass-state-gate",
+      "tool": "^(Edit|Write|MultiEdit)$",
+      "field": "input",
+      "match": "feature_list\\.json.*state[^A-Za-z]{1,8}passing",
+      "what": "Setting a feature to passing by hand is blocked",
+      "why": "Only a passing verification command may move a feature to passing (pass-state gating, L08).",
+      "fix": "Run: bash scripts/verify-feature.sh <feature_list.json> <feature-id>"
+    },
+    {
+      "id": "core-pass-state-shell",
+      "tool": "^Bash$",
+      "match": "^(?=[\\s\\S]*feature_list\\.json)(?=[\\s\\S]*passing)(?=[\\s\\S]*(>|\\bmv\\b|\\bcp\\b|\\btee\\b|\\bsponge\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bperl\\b[\\s\\S]*\\s-i|\\.write|writeFile|open\\([^)]*[\\\"']w))",
+      "what": "Shell write that marks a feature passing blocked",
+      "why": "Only a run of the feature's check may set it to passing; editing the file by hand or by script skips the check.",
+      "fix": "Run `bash scripts/verify-feature.sh <id>`; it runs the check and sets the state itself."
+    }
+  ],
+  "ask": [
+    {
+      "id": "core-git-push",
+      "tool": "^Bash$",
+      "match": "git\\s+push\\b",
+      "what": "git push needs approval",
+      "why": "Pushing is outward-facing.",
+      "fix": "Confirm with the human."
+    },
+    {
+      "id": "core-send-message",
+      "tool": "^mcp__.*(send_message|send_email|reply|forward|post|publish|create_draft).*",
+      "what": "Sending or publishing needs approval",
+      "why": "Messages reach real people and cannot be unsent.",
+      "fix": "Show the human the exact text first."
+    },
+    {
+      "id": "core-deploy",
+      "tool": "^Bash$",
+      "match": "\\b(vercel|netlify|fly|railway)\\s+(deploy|--prod)|\\bnpm\\s+publish\\b|\\bterraform\\s+apply\\b|\\bkubectl\\s+apply\\b",
+      "what": "Deploy or publish needs approval",
+      "why": "It changes a live system.",
+      "fix": "Confirm with the human."
+    },
+    {
+      "id": "core-indirect-command",
+      "tool": "^Bash$",
+      "match": "(^|[;&|(`\\n]\\s*)([\\\"']?\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?[\\\"']?|eval)(\\s|$)",
+      "what": "Command run through a variable or eval",
+      "why": "The guard reads command text; a program named by a variable or built by eval cannot be checked, so it could hide a blocked command.",
+      "fix": "Write the command out literally so the guard can check it, or ask the human to approve this one."
+    }
+  ]
+}

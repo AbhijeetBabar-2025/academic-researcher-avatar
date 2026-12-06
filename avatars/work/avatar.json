@@ -1,0 +1,14 @@
+{
+  "name": "work",
+  "description": "Software engineering: one feature at a time, tests and lint as evidence, careful git.",
+  "extends": "kernel",
+  "version": 1,
+  "skills": ["superpowers:test-driven-development", "superpowers:systematic-debugging"],
+  "tools": {
+    "use": ["Read", "Grep", "Glob", "Bash", "Edit", "Write", "LSP"],
+    "notes": "No MCP connectors needed. New runtime dependencies need human approval (guardrails ask)."
+  },
+  "verify": "bash avatars/work/verify.sh",
+  "owner": "",
+  "rule_review": "Monthly: drop rules whose expiry has passed."
+}

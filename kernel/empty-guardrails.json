@@ -1,0 +1,5 @@
+{
+  "description": "Used by guard.sh when no avatar is active or the avatar has no guardrails file.",
+  "deny": [],
+  "ask": []
+}

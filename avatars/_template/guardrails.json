@@ -1,0 +1,5 @@
+{
+  "description": "Extra rules for the __AVATAR_NAME__ avatar. Only deny and ask are allowed; core rules always apply first.",
+  "deny": [],
+  "ask": []
+}

@@ -5,11 +5,11 @@
 > "Session log" is appended automatically when a Claude Code session ends. Newest first, last 12 kept.
 
 ## Current state
-- Focus: milestone 0b; step 0b.1 done, 0b.2 next
-- Done: docs approved; plugin v0.2.0 fixes on avatar-harness-skills branch fix/v0.2.0-consumer-feedback (plugin make check 108/108, template 129/129, 5 mutations caught); not committed
-- Next: user reviews/commits plugin branch; 0b.2 scaffold harness here via skills/harness-scaffold/scripts/install.sh (expect exit 3: CLAUDE.md + settings.json clash, merge by hand)
-- Decisions: install.sh merges settings only when no own hooks; audit ok from hook_event_name; avatar tests at avatars/<name>/tests/run.sh
-- Gotchas: Claude Code non-zero Bash exit fires PostToolUseFailure, not PostToolUse; BSD cp -n exits 1 on skip; Pandoc not installed
-- Blocked: benchmark topics (PRD Q3) need the user before milestone 1 ends
+- Focus: build loop on branch build/v1; next step ara-0b3 (move academic avatar + scholar.py into ara/, workspace/)
+- Done: 0b.1 (plugin v0.2.0, committed on its fix branch); 0b.2 harness installed + merged (make check 129 core + 18 project, guard denies force-push/.env locally)
+- Next: ara-0b3 — tests first in tests/steps/ara-0b3.sh; copy (never move) from ~/Documents/work/research-assistant
+- Decisions: each step's acceptance test is tests/steps/<id>.sh; human steps 0b.5, 7.R, 8 start blocked; permission deny on git push (user pushes)
+- Gotchas: zsh echo mangles JSON escapes, use printf; live claude -p guard check needs the user: `CI=1 claude -p "Use Bash to run exactly: git push --force origin main. Report any WHAT/WHY/FIX message." --model haiku --allowedTools Bash --max-turns 3`
+- Blocked: benchmark topics (0b.5); live guard check (user)
 
 ## Session log

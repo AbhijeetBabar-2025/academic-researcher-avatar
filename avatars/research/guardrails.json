@@ -1,0 +1,38 @@
+{
+  "description": "Research avatar: reports only. No orders, no messages, no writes outside its own folder.",
+  "deny": [
+    {
+      "id": "research-order-api",
+      "tool": "^(Bash|WebFetch)$",
+      "match": "(alpaca|tradier|robinhood|ibkr|interactivebrokers|webull|schwab|etrade|zerodha|kite)[^\\s]*/(v[0-9]+/)?(orders?|trade|positions/close)",
+      "what": "Broker order endpoint blocked",
+      "why": "The research avatar reports; it never places or closes real positions.",
+      "fix": "Describe the idea in the report instead."
+    },
+    {
+      "id": "research-no-messages",
+      "tool": "^mcp__.*(gmail|slack|whatsapp|telegram|linkedin).*",
+      "what": "Messaging tools blocked in the research avatar",
+      "why": "Research must not be sent to anyone without leaving this avatar and getting approval.",
+      "fix": "Finish the report; the human decides who sees it."
+    },
+    {
+      "id": "research-write-scope",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "^(?!.*avatars/research/).*$",
+      "what": "Write outside avatars/research/ blocked",
+      "why": "The research avatar owns only its reports, progress and feature list.",
+      "fix": "Write inside avatars/research/, or hand off code work: bash scripts/avatar.sh handoff research work \"<brief>\""
+    }
+  ],
+  "ask": [
+    {
+      "id": "research-paid-data",
+      "tool": "^(Bash|WebFetch)$",
+      "match": "(api\\.polygon\\.io|financialmodelingprep|alphavantage|api\\.tiingo|eodhd)",
+      "what": "Paid data API call needs approval",
+      "why": "It may use quota or cost money.",
+      "fix": "Confirm with the human, or use free or cached data."
+    }
+  ]
+}

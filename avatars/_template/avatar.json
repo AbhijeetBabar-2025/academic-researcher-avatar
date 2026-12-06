@@ -1,0 +1,14 @@
+{
+  "name": "__AVATAR_NAME__",
+  "description": "__AVATAR_DESCRIPTION__",
+  "extends": "kernel",
+  "version": 1,
+  "skills": [],
+  "tools": {
+    "use": ["Read", "Grep", "Glob", "Bash", "Edit", "Write"],
+    "notes": "List the MCP connectors this avatar needs. Anything risky belongs in guardrails.json as deny or ask."
+  },
+  "verify": "bash avatars/__AVATAR_NAME__/verify.sh",
+  "owner": "",
+  "rule_review": "Review guardrails and instructions monthly; delete rules whose expiry has passed."
+}

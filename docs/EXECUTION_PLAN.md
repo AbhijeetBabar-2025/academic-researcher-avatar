@@ -44,7 +44,12 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
   `scripts/install.sh` (no-overwrite copy, safe settings merge, exit 3 lists manual merges), avatar tests run by
   `make test`, audit log `ok` via PostToolUseFailure. Plugin `make check` 108/108; template suite 129/129 (was 117);
   5 mutation checks each made a test fail
-- [ ] Step 0b.2 next: scaffold the harness here with `install.sh`
+- [x] Step 0b.2: harness installed with `install.sh` (exit 3 as expected: CLAUDE.md and settings.json merged by
+  hand). `make check` = 129 core + 18 project wiring tests (`tests/project.sh`) passing. Guard checked
+  locally: force-push and `cat .env` denied, ordinary commands allowed. Work avatar's feature list tracks
+  every step (`ara-<step>`); ara-0b1 and ara-0b2 passed via `verify-feature.sh`
+- [ ] Live headless guard check not run: the auto-mode classifier refused a `claude -p` session told to read
+  `.env`; the user runs it (command in docs/SESSION_NOTES.md)
 
 ## 4. Stage gates
 | Before | Must be true |

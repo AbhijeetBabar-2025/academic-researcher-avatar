@@ -1,0 +1,14 @@
+{
+  "name": "research",
+  "description": "Research on any topic (markets, competitors, technology, literature): dated, sourced reports; never acts on them.",
+  "extends": "kernel",
+  "version": 1,
+  "skills": [],
+  "tools": {
+    "use": ["Read", "Grep", "Glob", "Bash", "Write", "WebSearch", "WebFetch", "Skill"],
+    "notes": "Add your own research skills to `skills`. Broker and payment connectors are denied by the core. Messaging connectors are denied here. Writes stay inside avatars/research/."
+  },
+  "verify": "bash avatars/research/verify.sh",
+  "owner": "",
+  "rule_review": "Monthly: drop rules whose expiry has passed."
+}

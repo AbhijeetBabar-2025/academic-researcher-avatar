@@ -1,0 +1,17 @@
+{
+  "avatar": "__AVATAR_NAME__",
+  "rules": {
+    "single_active_feature": true,
+    "passing_requires_evidence": true,
+    "states": ["not_started", "active", "blocked", "passing"]
+  },
+  "features": [
+    {
+      "id": "__AVATAR_NAME__-001",
+      "behavior": "Describe one user-visible behaviour that fits in one session.",
+      "verification": "bash avatars/__AVATAR_NAME__/verify.sh",
+      "state": "not_started",
+      "evidence": []
+    }
+  ]
+}

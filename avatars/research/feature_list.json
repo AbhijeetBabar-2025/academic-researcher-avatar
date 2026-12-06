@@ -1,0 +1,29 @@
+{
+  "avatar": "research",
+  "rules": {
+    "single_active_feature": true,
+    "passing_requires_evidence": true,
+    "states": [
+      "not_started",
+      "active",
+      "blocked",
+      "passing"
+    ]
+  },
+  "features": [
+    {
+      "id": "research-001",
+      "behavior": "One research report on a chosen topic exists in avatars/research/reports/ with an as-of date, a disclaimer and sources.",
+      "verification": "bash avatars/research/verify.sh --require-report",
+      "state": "not_started",
+      "evidence": []
+    },
+    {
+      "id": "research-002",
+      "behavior": "Every report points to saved raw data with a 'Raw data:' line, and the file exists.",
+      "verification": "bash avatars/research/verify.sh --require-report --require-raw",
+      "state": "not_started",
+      "evidence": []
+    }
+  ]
+}

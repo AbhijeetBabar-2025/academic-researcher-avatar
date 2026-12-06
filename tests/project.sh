@@ -1,0 +1,32 @@
+#!/bin/bash
+# Project wiring tests for academic-researcher-avatar (zero tokens, no network).
+# Checks that the harness and the blueprint session-notes setup are merged, not one overwriting the other.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PASS=0; FAIL=0
+ok()  { PASS=$((PASS + 1)); printf '  ok   %s\n' "$1"; }
+bad() { FAIL=$((FAIL + 1)); printf '  FAIL %s\n' "$1"; }
+check() { local n="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$n"; else bad "$n"; fi; }
+S="$ROOT/.claude/settings.json"
+hook_cmd() { jq -e --arg e "$1" --arg c "$2" '[.hooks[$e][]?.hooks[]?.command] | any(contains($c))' "$S"; }
+
+echo "project wiring"
+check "CLAUDE.md imports AGENTS.md" grep -qx '@AGENTS.md' "$ROOT/CLAUDE.md"
+check "CLAUDE.md imports the active avatar" grep -qx '@.harness/active/INSTRUCTIONS.md' "$ROOT/CLAUDE.md"
+check "session notes load at start" hook_cmd SessionStart 'session-notes.mjs" start'
+check "session notes saved at end" hook_cmd SessionEnd 'session-notes.mjs" end'
+check "harness session start kept" hook_cmd SessionStart 'session-start.sh'
+check "guard on every tool call" hook_cmd PreToolUse 'guard.sh'
+check "audit log on success" hook_cmd PostToolUse 'audit-log.sh'
+check "audit log on failure" hook_cmd PostToolUseFailure 'audit-log.sh'
+check "Stop gate registered" hook_cmd Stop 'verify-gate.sh'
+check "sandbox on" jq -e '.sandbox.enabled == true' "$S"
+for r in 'Bash(git push:*)' 'Bash(git reset --hard:*)' 'Bash(git rebase:*)' 'Edit(~/Documents/work/research-assistant/**)' 'Write(~/Documents/work/research-assistant/**)'; do
+  check "permission deny: $r" jq -e --arg r "$r" '.permissions.deny | index($r)' "$S"
+done
+check "workspace/ is gitignored" sh -c "cd '$ROOT' && git check-ignore -q workspace/x"
+check "no workspace files tracked" test -z "$(cd "$ROOT" && git ls-files workspace)"
+check "make test runs project tests" grep -q 'tests/project.sh' "$ROOT/Makefile"
+
+echo; echo "project: passed: $PASS  failed: $FAIL"
+[ $FAIL -eq 0 ]

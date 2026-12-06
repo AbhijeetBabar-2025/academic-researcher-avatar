@@ -1,0 +1,31 @@
+{
+  "description": "Work avatar: extra review gates for code changes that leave the machine or add dependencies.",
+  "deny": [
+    {
+      "id": "work-repo-delete",
+      "tool": "^Bash$",
+      "match": "\\bgh\\s+(repo\\s+delete|release\\s+delete)\\b",
+      "what": "Deleting a repo or release is blocked",
+      "why": "It cannot be undone.",
+      "fix": "Ask the human to do it themselves."
+    }
+  ],
+  "ask": [
+    {
+      "id": "work-open-pr",
+      "tool": "^Bash$",
+      "match": "\\bgh\\s+pr\\s+(create|merge|close)\\b",
+      "what": "Opening, merging or closing a PR needs approval",
+      "why": "It is outward-facing and notifies people.",
+      "fix": "Confirm with the human, then retry."
+    },
+    {
+      "id": "work-new-dependency",
+      "tool": "^Bash$",
+      "match": "\\b(npm\\s+(install|i|add)|pnpm\\s+add|yarn\\s+add|pip3?\\s+install|uv\\s+add|poetry\\s+add|cargo\\s+add|brew\\s+install)\\s+[^-\\s]",
+      "what": "Adding a dependency needs approval",
+      "why": "New runtime dependencies are a long-term cost and a supply-chain risk.",
+      "fix": "Name the package and why it is needed; install from the existing lockfile without arguments otherwise."
+    }
+  ]
+}
