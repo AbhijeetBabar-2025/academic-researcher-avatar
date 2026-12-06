@@ -70,12 +70,17 @@ Checked by `ara quotes check <slug>`, which reports every problem together (exit
   are joined with a newline before normalising, so a line-end hyphen at the page break is joined). Full-text quotes need a page; abstract quotes must leave it empty.
   A quote found on other pages than the one given is reported with the pages where it is.
 - A quote has at least 6 words after normalising.
-- Quote and source are normalised the same way: NFKC, ligatures expanded, curly quotes made straight, dashes to `-`,
-  soft hyphens removed, a hyphen at a line end before a lowercase letter joined, whitespace collapsed, casefolded.
-  Superscript and subscript digits and signs become a space (so `5¹` is never `51`). A match must start and end on a word
-  boundary: no word character, `.`, `-` or `+` just before it and no word character just after it, so `5%` is not found in
-  `15%`, `0.3` not in `-0.3`, and `related` not in `unrelated`. A source hyphen at a line end is kept as a marker that
-  matches either a hyphen or nothing in the quote, so both `long-term` and a syllable break `organi-zation` match.
+- Quote and source are normalised the same way: NFKC, ligatures expanded, curly quotes made straight, soft hyphens
+  removed, the hyphen variants, en dash and minus sign made `-` (they mark ranges and signs), the em dash and horizontal
+  bar made a space (they separate words), a hyphen at a line end before a lowercase letter joined, whitespace collapsed,
+  casefolded. Superscripts become `^` plus the ASCII form and subscripts `_` plus it, so `10⁶` and `10^6` are the
+  same, `5¹` is `5^1` (never `51`), and `CO₂` is `co_2`; a quote must reproduce them.
+- A match must sit on boundaries. Before it: no word character, `+`, `-` or `^`, and not a digit plus `.`, `,`, `/` or the
+  fraction slash. After it: no word character, `-` or `^`, and not `.`, `,`, `/` or the fraction slash plus a digit. So `5%` is
+  not found in `15%`, `0.3` not in `-0.3`, `500` not in `1,500`, `5` not in `1/5`, `12` not in `12.5`, `5` not in `5-fold`,
+  `10` not in `10^6`, and `related` not in `unrelated`. A sentence-final period before a number is fine (`2019. 500 students`).
+- A source hyphen at a line end is kept as a marker that matches either a hyphen or nothing in the quote, so both `long-term`
+  and a syllable break `organi-zation` match.
   Nothing else is forgiven: one changed word or number is a miss, and the fix shows the closest passage with its ratio.
 
 ### provenance.jsonl

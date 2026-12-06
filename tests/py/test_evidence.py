@@ -80,7 +80,7 @@ class NormaliseTest(unittest.TestCase):
         self.assertEqual(n("The  \n  Firms"), "the firms")
         self.assertEqual(n("“quoted” and ‘it’s’"), "\"quoted\" and 'it's'")
         self.assertEqual(n("eﬃcient \ufb01rms ﬂow"), "efficient firms flow")
-        self.assertEqual(n("a–b—c−d‐e"), "a-b-c-d-e")
+        self.assertEqual(n("a–b—c−d‐e"), "a-b c-d-e")
         self.assertEqual(n("inter\u00adnational"), "international")
         self.assertEqual(n("inter-\nnational"), "international")
         self.assertEqual(n("inter-  \n  national"), "international")
@@ -115,7 +115,7 @@ class QuoteCheckTest(Base):
 
     def test_curly_quotes_and_dashes_in_the_quote(self):
         self.paper(pages=['She said "it\'s a well-known, high-risk plan" in 2020.'])
-        self.quotes(["Q1", "10.1/aaa", "1", "“it’s a well–known, high—risk plan” in 2020", ""])
+        self.quotes(["Q1", "10.1/aaa", "1", "“it’s a well–known, high–risk plan” in 2020", ""])
         self.assertEqual(self.check(), [])
 
     def test_one_changed_word_fails(self):
@@ -332,6 +332,65 @@ class FixRound1Test(Base):
         self.assertIn("at most a 2-page span", t)
         self.quotes(["Q1", "10.1/aaa", "1-2", SENT, ""])
         self.assertEqual(self.check(), [])
+
+
+class FixRound2Test(Base):
+    def hit(self, source, quote):
+        return evidence.pattern(evidence.normalise_marked(quote)).search(evidence.normalise_marked(source)) is not None
+
+    def test_r21_must_reject(self):
+        cases = [
+            ("1,500 students reported higher anxiety than before", "500 students reported higher anxiety than before"),
+            ("0,3 standard deviations in the second year", "3 standard deviations in the second year"),
+            ("about 1/5 of students reported higher anxiety", "5 of students reported higher anxiety"),
+            ("the treated schools showed gains of 12.5 points", "the treated schools showed gains of 12"),
+            ("the cohort was numbering 1,500 in total", "the cohort was numbering 1"),
+            ("the gains that were 5-fold larger", "the gains that were 5"),
+            ("the treated schools showed gains of 10\u2076 points", "the treated schools showed gains of 10 points"),
+            ("the measure rose by 1\u00bd points overall", "the measure rose by 11"),
+            ("15% of students reported higher anxiety after", "5% of students reported higher anxiety after"),
+            ("the effect was -0.3 standard deviations in year two", "0.3 standard deviations in year two"),
+            ("The treated schools showed gains of 125 points", "the treated schools showed gains of 12"),
+            ("Stress was unrelated to grades in every cohort we studied", "related to grades in every cohort we studied"),
+            ("We cannot confirm that family firms outperform others", "not confirm that family firms outperform others"),
+            ("firms with un-\nrelated diversification were larger", "related diversification were larger"),
+            ("the measure was CO\u2082 levels in the second year", "co2 levels in the second year"),
+        ]
+        for src, q in cases:
+            with self.subTest(q=q):
+                self.assertFalse(self.hit(src, q), "accepted %r in %r" % (q, src))
+
+    def test_r21_must_match(self):
+        em = "the results\u2014which were robust across all specifications"
+        cases = [
+            (em, "which were robust across all specifications"),
+            (em, "the results\u2014which were robust"),
+            (em, "the results which were robust"),
+            ("the treated schools showed gains of 10\u2076 points", "showed gains of 10^6 points"),
+            ("the treated schools showed gains of 10\u2076 points", "showed gains of 10\u2076 points"),
+            ("The sample in 2019. 500 students joined later on", "500 students joined later on"),
+            ("rates rose from 10\u201320 percent over the period", "rose from 10\u201320 percent over the period"),
+            ("rates rose from 10-20 percent over the period", "rose from 10\u201320 percent over the period"),
+            ("the measure was CO\u2082 levels in the second year", "the measure was CO_2 levels in the second year"),
+            ("the effect was 0.3 standard deviations in year two.", "0.3 standard deviations in year two."),
+        ]
+        for src, q in cases:
+            with self.subTest(q=q):
+                self.assertTrue(self.hit(src, q), "rejected %r in %r" % (q, src))
+
+    def test_normalise_r21(self):
+        n = evidence.normalise
+        self.assertEqual(n("10\u2076"), "10^6")
+        self.assertEqual(n("5\u00b9"), "5^1")
+        self.assertEqual(n("CO\u2082"), "co_2")
+        self.assertEqual(n("a\u2014b\u2015c"), "a b c")
+        self.assertEqual(n("a\u2013b\u2212c"), "a-b-c")
+
+    def test_through_check_and_wrong_page(self):
+        self.paper(pages=["x", "1,500 students reported higher anxiety than before"])
+        self.quotes(["Q1", "10.1/aaa", "1", "500 students reported higher anxiety than before", ""])
+        self.assertEqual(len(self.check()), 1)
+        self.assertNotIn("page 2", self.text())
 
 
 class MatrixIncludedTest(Base):

@@ -17,14 +17,19 @@ _LIGATURES = {"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl",
               "ﬅ": "st", "ﬆ": "st"}
 _QUOTES = {"‘": "'", "’": "'", "‚": "'", "‛": "'", "′": "'",
            "“": '"', "”": '"', "„": '"', "‟": '"', "″": '"'}
-_DASHES = "‐‑‒–—―−﹘﹣－"
+_DASHES = "\u2010\u2011\u2012\u2013\u2212\ufe58\ufe63\uff0d"  # hyphen variants, en dash, minus: ranges and signs
 _TRANS = dict((ord(k), v) for k, v in dict(_LIGATURES, **_QUOTES).items())
 _TRANS.update((ord(c), "-") for c in _DASHES)
 _TRANS[0xAD] = None
+_TRANS[0x2014] = _TRANS[0x2015] = " "  # em dash and horizontal bar separate words
 _LINE_HYPHEN = re.compile(r"-[^\S\n]*\n\s*(\S)")
 MARK = "\x00"
-# Superscript and subscript digits and signs: NFKC would turn "5\u00b9" into "51", so they become a space first.
-_SUPSUB = dict((c, " ") for c in [0xB2, 0xB3, 0xB9] + list(range(0x2070, 0x208F)) if c not in (0x2071, 0x2072, 0x2073))
+# Superscripts and subscripts keep their meaning: NFKC alone would turn "10\u2076" into "106". They become "^6" / "_2".
+_SUPSUB = {}
+for _c in list(range(0x2070, 0x208F)) + [0xB2, 0xB3, 0xB9]:
+    _a = unicodedata.normalize("NFKC", chr(_c))
+    if _a != chr(_c):
+        _SUPSUB[_c] = ("_" if 0x2080 <= _c <= 0x208E else "^") + _a
 
 
 def _join(m):
@@ -46,11 +51,13 @@ def normalise(text):
 
 
 def pattern(quote_marked):
-    """A regex for a normalised quote (with MARKs) that matches normalised source text (with MARKs) on word
-    boundaries: nothing word-like, '.', '-' or '+' before it (so 15 is not 5, -0.3 is not 0.3, unrelated is not
-    related), no word character after it. A '-' in the quote matches a real hyphen or a MARK; a MARK in the quote
-    matches a hyphen, a MARK or nothing; between two letters a MARK in the source is skipped (syllable break).
-    Written 'longterm' also matches 'long-term' split at a line end (documented, harmless)."""
+    """A regex for a normalised quote (with MARKs) that matches normalised source text (with MARKs) only on
+    boundaries (R21). Before the match: no word character, MARK, '+', '-' or '^' (so 15 is not 5, -0.3 is not 0.3,
+    unrelated is not related, 10^6 is not 6), and not a digit plus '.', ',', '/' or the fraction slash (so 1,500
+    is not 500, 1/5 is not 5). After it: no word character, MARK, '-' or '^' (5-fold is not 5, 10^6 is not 10),
+    and not '.', ',', '/' or the fraction slash plus a digit (12.5 is not 12). A '-' in the quote matches a real
+    hyphen or a MARK; a MARK in the quote matches a hyphen, a MARK or nothing; between two letters a MARK in the
+    source is skipped (syllable break). Written 'longterm' also matches 'long-term' split at a line end."""
     out = []
     for i, c in enumerate(quote_marked):
         if c == MARK:
@@ -61,7 +68,8 @@ def pattern(quote_marked):
             out.append(re.escape(c))
             if c.isalpha() and quote_marked[i + 1:i + 2].isalpha():
                 out.append("\x00?")
-    return re.compile("(?<![\\w.\\-+\x00])" + "".join(out) + "(?!\\w)")
+    return re.compile("(?<![\\w\x00+\\-^])(?<!\\d[.,/\u2044])" + "".join(out)
+                      + "(?![\\w\x00\\-^])(?![.,/\u2044]\\d)")
 
 
 def closest(qwords, text):
