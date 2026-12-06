@@ -79,7 +79,13 @@ def verify_file(path, lib, matrix=None, refs_only=False):
     keys = {}
     for r in ref_recs:
         fam = (r["authors"][0].get("family") or r["authors"][0].get("name")) if r["authors"] else r["title"]
-        keys[(fam.lower(), year_of(r))] = r
+        k = (fam.lower(), year_of(r))
+        if k in keys and keys[k]["doi"] != r["doi"]:
+            problems.append(Problem("%s: %s and %s share the in-text citation (%s, %s)" % (path, keys[k]["doi"], r["doi"], fam, k[1]),
+                                    "APA-7 needs a, b suffixes (2022a, 2022b) to tell same-author same-year papers apart, "
+                                    "and ara cannot generate them yet",
+                                    "drop one of the two from the brief (and from the included papers if it is a near-duplicate)"))
+        keys[k] = r
     if not refs_only:
         cited = body_citations(body)
         for fam, yr in sorted(cited):

@@ -162,6 +162,17 @@ class GateResearchTest(unittest.TestCase):
             f.write(t)
         self.assertIn("APA-7", self.text())
 
+    def test_same_author_same_year_references_are_ambiguous(self):
+        twin = dict(RECS[0], doi="10.1234/ccc", title="Another paper")
+        library.save(RECS + [twin])
+        refs = "\n".join(apa.reference(r) for r in sorted(RECS + [twin], key=apa.sort_key))
+        path = os.path.join(self.d, "brief.md")
+        with open(path, encoding="utf-8") as f:
+            t = f.read()
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(t[:t.index("## References")] + "## References\n" + refs + "\n")
+        self.assertIn("share the in-text citation", self.text())
+
     def test_all_problems_reported_together(self):
         os.remove(os.path.join(self.d, "approvals", "research-plan.json"))
         os.remove(os.path.join(self.d, "prisma.json"))

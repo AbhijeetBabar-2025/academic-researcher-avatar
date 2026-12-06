@@ -1,0 +1,56 @@
+# Real run 1.6: intake to research gate on live OpenAlex and Crossref
+
+Date 2026-12-06. Temp workspace (`ARA_WORKSPACE=$(mktemp -d)`), never the repo's `workspace/`. No email or identity
+sent to the APIs (the adapters take no mailto; User-Agent is `academic-researcher-avatar/0.1`). No model spend beyond this session.
+Topic: "remote work and employee wellbeing", years 2015-2024, slug `remote-work-wellbeing`.
+
+## Approval (SIMULATED)
+`research-plan` was approved by the build controller running `scripts/stage.sh approve` in the temp workspace to stand in for
+the human. This is a SIMULATED approval; it proves the gate reads the file, not that a human reviewed the plan.
+The `research` approval was not given or simulated (the brief was not human-reviewed).
+
+## Commands
+1. `python3 -m ara run new remote-work-wellbeing --topic "remote work and employee wellbeing" --from 2015 --to 2024`
+2. rq-brief.md written by hand from `templates/rq-brief.md`; `ara gate research-plan` passed.
+3. `ara search "<phrase>" --run remote-work-wellbeing --qid Q1|Q2|Q3 --limit 12` with the phrases
+   "remote work employee wellbeing" (99 OpenAlex matches), "telework job satisfaction stress" (29), "working from home mental health employees" (350).
+4. Screened all 36 rows by title and abstract availability (reason codes below), then `ara add` for the 28 included DOIs, then `ara prisma`.
+5. matrix.csv: 27 rows, `evidence_from=abstract`, filled by a script that extracts verbatim abstract sentences (no full text read).
+6. quotes.csv: 7 quotes copied verbatim from stored abstracts; `ara quotes check` ok.
+7. brief.md from `templates/brief.md`; References pasted from `ara refs`; `ara verify brief.md --matrix matrix.csv` ok.
+8. `ara gate research remote-work-wellbeing` exit 0.
+
+## PRISMA (prisma.json)
+identified 36 (search 36, corpus 0); duplicates removed 0; screened 36; included 27;
+excluded 9: OFF_TOPIC 3, NO_ACCESS 4 (no abstract in OpenAlex), NOT_IN_CROSSREF 1, OTHER 1.
+
+## Included DOIs (27)
+10.1002/1348-9585.12410, 10.1080/13678868.2024.2351335, 10.1108/ijoa-03-2021-2685, 10.1108/ijwhm-08-2020-0152,
+10.1108/joepp-08-2020-0156, 10.1108/pr-07-2013-0116, 10.1136/bmjopen-2021-052733, 10.1177/00207640231196741,
+10.1186/s12889-022-14349-5, 10.15662/ijaesit.2024.0704006, 10.18203/2394-6040.ijcmph20234126, 10.21009/jrmsi.014.1.05,
+10.22543/1948-0733.1515, 10.24083/apjhm.v16i3.977, 10.3233/wor-210691, 10.33545/26633213.2023.v5.i1a.132,
+10.3390/economies9030096, 10.3390/ijerph182212095, 10.3390/ijerph20010048, 10.3390/ijerph20136318, 10.4018/irmj.291526,
+10.4103/ipj.ipj_72_21, 10.47119/ijrp1001051720223650, 10.47153/jbmr41.5922023, 10.48205/gbr.v19.11,
+10.5539/ibr.v14n3p41, 10.56442/ijble.v5i2.896.
+Excluded by hand: 10.1108/ijppm-12-2023-0662, 10.1007/s12646-022-00666-7, 10.1108/joepp-03-2024-0135 (OFF_TOPIC);
+10.1016/j.jbusres.2022.07.002, 10.1016/j.ijdrr.2022.103174, 10.1007/s10111-022-00693-4, 10.1016/j.bushor.2020.09.004 (NO_ACCESS: no abstract);
+10.19204/2021/wrkn8 (NOT_IN_CROSSREF); 10.4018/jgim.304063 (OTHER, see defect 1).
+
+## Guard and feature check
+In a temp copy of the repo with `.harness/active -> ../avatars/academic`, the guard ALLOWED
+`bash scripts/verify-feature.sh <abs-temp-ws>/runs/<slug>/feature_list.json stage-research`, the in-repo form
+`workspace/runs/<slug>/feature_list.json`, and `stage-intake` (the baseline `stage.sh approve` call was denied, so the harness was live).
+So the command `/paper` tells the agent to run is not blocked: no guard defect.
+Real `verify-feature.sh` on the temp run: `stage-intake` PASSING and `stage-research` PASSING (both verified by their `ara gate` commands).
+
+## Defects and findings
+1. Same-author, same-year papers (Van Slyke et al., 2022: two included papers) collapsed to one author-year key in citecheck, so the
+   brief could pass with an ambiguous citation. FIXED: `verify_file` now reports a Problem naming both DOIs; test
+   `test_same_author_same_year_references_are_ambiguous`. a/b suffixes are NOT generated (follow-up); the second paper was excluded (OTHER).
+2. OpenAlex lists DOIs that Crossref does not have (10.19204/2021/wrkn8). Handled by existing code: `ara add` fails cleanly, row excluded NOT_IN_CROSSREF.
+3. OpenAlex returned records without abstracts (4 of 36); they cannot support abstract-based evidence, so they were excluded NO_ACCESS.
+4. Crossref data quirk, not our code: one author is stored as family "V. Villasquez", so the reference reads "V. Villasquez, I."; `ara title` cannot fix authors.
+5. `ara prisma` with unadded included DOIs prints one very long WHAT line (one clause per DOI); usable but noisy.
+6. `ara run new` and `ara search` print paths relative to the workspace's parent folder (`tmp.XXXX/runs/...` for a temp workspace; `workspace/runs/...` in the repo). Consistent and not wrong, left as is.
+7. Matrix columns method/sample are weak when extracted mechanically from abstracts; a human or model pass is needed for a real review.
+8. Research-plan approval was SIMULATED (see above).
