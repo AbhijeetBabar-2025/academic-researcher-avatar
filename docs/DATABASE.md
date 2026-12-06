@@ -5,7 +5,7 @@ Purpose: every stored record, its schema, who may write it, and how long it live
 ## 1. Entities & relationships
 ```
 library/refs.json  (1) ◄──── doi ────  (n) runs/<slug>/screening.csv, matrix.csv, quotes.csv, paper.md
-runs/<slug>/run.json (1) ──► (n) approvals/<stage>.json, cost.jsonl lines, provenance.jsonl lines
+runs/<slug>/run.json (1) ──► (n) approvals/<name>.json, cost.jsonl lines, provenance.jsonl lines
 ```
 
 ### run.json (one per paper)
@@ -27,8 +27,11 @@ runs/<slug>/run.json (1) ──► (n) approvals/<stage>.json, cost.jsonl lines,
 
 ### feature_list.json (per run)
 One feature per stage: ids `stage-intake`, `stage-research`, `stage-plan`, `stage-draft`, `stage-integrity`,
-`stage-review`, `stage-revise`, `stage-finalize`. Each has `verification` `python3 -m ara gate <name> <slug>` and
-`state` (not_started/active/blocked/passing). Written by `ara run new`; state changes only via scripts/verify-feature.sh.
+`stage-review`, `stage-revise`, `stage-finalize`. Each has `verification`
+`ARA_WORKSPACE='<absolute workspace>' python3 -m ara gate <name> <slug>` (the workspace is pinned, so an ARA_WORKSPACE set
+around verify-feature.sh cannot redirect the gate) and `state` (not_started/active/blocked/passing). Written by
+`ara run new`; state changes only via scripts/verify-feature.sh. `ara run status` warns when a verification is not the
+pinned gate command.
 
 ### library/refs.json (shared across runs)
 | Field | Type | Notes |
@@ -37,12 +40,15 @@ One feature per stage: ids `stage-intake`, `stage-research`, `stage-plan`, `stag
 | type, title, journal, volume, issue, pages, year, authors[] | from Crossref | never edited by hand |
 | title_override | string/null | capitalisation only; set by `ara title` |
 | retracted | bool | from OpenAlex/Crossref at add time |
-| source, verified_at | string, date | provenance of the record |
+| source, verified_at | string, date | provenance of the record: `crossref`, or `fixture` when `ara add` ran with ARA_FIXTURES (refused by every gate unless ARA_FIXTURES is set, and always in strict mode) |
 
 ### screening.csv
 `doi, title, year, origin (search|corpus), query_id, decision (include|exclude|duplicate), reason_code, note`
 Reason codes: `OFF_TOPIC, OUT_OF_RANGE, NOT_PEER_REVIEWED_VENUE, NO_DOI, NOT_IN_CROSSREF, RETRACTED,
 DUPLICATE, NO_ACCESS, LANGUAGE, OTHER` (OTHER requires a note).
+`NO_ACCESS` means the user cannot obtain the full text (not through the library, the publisher or an open-access copy),
+and the paper's title and abstract cannot carry the decision. A record that only lacks an abstract is screened on its
+title, or left for the full text; it is never excluded only for lacking an abstract.
 
 ### prisma.json (generated, never hand-written)
 `identified{search, corpus}, duplicates_removed, screened, excluded_by_reason{code: n}, included`
@@ -64,7 +70,10 @@ each DOI or title). Counts are rows, so they always equal screening.csv:
 Checked by `ara quotes check <slug>`, which reports every problem together (exit 1) or exits 0:
 - The DOI must be in the library and `include`d in screening.csv, and have a matrix.csv row; that row's `evidence_from`
   picks the text searched: `abstract` searches `library/abstracts/<doi-slug>.txt`, `full-text` searches
-  `sources/<doi-slug>.txt` (missing file: put the PDF in `sources/` and run `ara corpus scan <slug>`).
+  `sources/<doi-slug>.txt` (missing file: put the PDF in `sources/` and run `ara corpus scan <slug>`). An abstract that
+  came from ARA_FIXTURES (marked by `library/abstracts/<doi-slug>.fixture`) is refused like a fixture record.
+- Full text is trusted only when `sources/manifest.json` has an entry for `<doi-slug>.txt`, its PDF is still in
+  `sources/`, and both sha-256 hashes match; in strict mode the PDF is also re-extracted and must equal the stored text.
 - `page` is the 1-based PDF page index into `sources/<doi-slug>.txt` (pages are split on `\f`): an integer, or `N-M` for a
   quote spanning two pages (R20: M must be N+1; wider spans are rejected, give the page where the quote starts; the raw pages
   are joined with a newline before normalising, so a line-end hyphen at the page break is joined). Full-text quotes need a page; abstract quotes must leave it empty.
@@ -105,12 +114,21 @@ GAPS_RESOLVED, RETRACTED_SOURCE, DISCLOSURE_PRESENT`. `checker_notes` (sub-agent
 `{round, decision: accept|minor|major|reject, ts, reviews: [{role, scores: {criterion: 1-5}, comments: [{id, location, severity: major|minor, text}]}], rationale}`
 Roles: `journal-fit, r1, r2, r3, devils-advocate`; the editor writes `decision` and `rationale`.
 
+### sources/manifest.json (generated)
+A JSON list of `{pdf, pdf_sha256, txt, txt_sha256}`, one entry per text file, sorted by `txt`. Written only by
+`ara corpus scan` when it writes `sources/<doi-slug>.txt` (or `<pdf-stem>.txt`) from a PDF, or when a re-scan finds an
+existing text equal to a fresh extraction. A text file without an entry is never used to check a quote.
+
 ### approvals/<name>.json
 Name is `research-plan`, `research`, `plan` or `finalize`; `stage` holds that name.
-`{stage, approved_by: "human", ts, note, run_sha256}` written only by `scripts/stage.sh approve`.
+`{stage, approved_by: "human", ts, note, run_sha256, inputs: {file: sha256}}` written only by `scripts/stage.sh approve`
+or `reapprove`, after the matching gate passed in strict mode (R28: `ARA_STRICT=1`, ARA_FIXTURES unset, the workspace
+pinned). `inputs` covers `run.json`, `rq-brief.md` (research-plan) and also `screening.csv`, `prisma.json`, `matrix.csv`,
+`quotes.csv`, `brief.md` (research); the gates refuse an approval whose inputs changed. `reapprove` moves the old file to
+`approvals/history/<name>-<UTC time>.json`.
 
 ### cost.jsonl
-Token meter lines from the plugin's `session_cost.py` (avatar, task = run slug, tokens, minutes).
+Token meter lines from `python3 -m ara cost` (avatar, task = run slug, tokens, minutes).
 
 ## 2. Conventions
 - IDs: DOI for sources (lowercase), `Qn` for quotes, slug for runs. Timestamps ISO 8601 UTC.
@@ -122,15 +140,17 @@ Token meter lines from the plugin's `session_cost.py` (avatar, task = run slug, 
 |---|---|---|
 | library/refs.json | `ara add`, `ara title` | Only through `ara` (guard) |
 | run.json | `ara run` commands | Only through `ara` (guard) |
-| approvals/ | `scripts/stage.sh approve` (human) | No (guard) |
-| feature_list.json (per run) | `ara run new` creates it; `scripts/verify-feature.sh` sets state | No (core pass-state guard) |
+| approvals/ | `scripts/stage.sh approve` / `reapprove` (human) | No (guard) |
+| feature_list.json (per run) | `ara run new` creates it; `scripts/verify-feature.sh` sets state | No: Edit/Write and shell writes are denied (academic-run-features-write/-shell); the agent runs verify-feature.sh |
 | sources/*.pdf (user corpus) | User | No (read-only) |
+| sources/*.txt, sources/manifest.json | `ara corpus scan` only | No: every file in sources/ is denied to Edit/Write and shell writes (guard) |
 | user drafts (`drafts/`) | User | No (read-only) |
 | all other run artifacts | Agent | Yes, inside `workspace/runs/<slug>/` only |
 Single local user in v1; no tenancy. The hosted app will add an owner column to every record (design round).
 
 ## 4. Indexes & constraints
-- DOI unique in the library; quote ids unique per run; one approval file per stage.
+- DOI unique in the library; quote ids unique per run; one approval per name (`reapprove` keeps the earlier ones
+  in `approvals/history/`).
 - Every DOI in screening (included), matrix, quotes and paper must exist in the library.
 - `prisma.json` totals must equal screening.csv counts (checked by the research gate).
 

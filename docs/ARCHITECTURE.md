@@ -37,7 +37,13 @@ Sub-agents (`.claude/agents/`) handle review and integrity judgement with fresh 
 User asks or approves → agent reads `run.json` and the stage instructions → agent runs `ara` commands
 (adapters fetch, verify, extract) and writes artifacts in the run folder (guard checks every write) → stage gate
 (`ara gate <stage>`) runs → `scripts/verify-feature.sh` marks the stage passing only if the gate exits 0 →
-Stop hook blocks "done" while the active gate fails → user approves with `scripts/stage.sh approve`.
+user approves with `scripts/stage.sh approve`, which re-runs the gate in strict mode (R28: no fixtures, workspace
+pinned, full-text PDFs re-extracted) and records the sha-256 of the approved inputs; later gates refuse a changed input
+until the user runs `stage.sh reapprove`.
+
+The Stop hook (`kernel/hooks/verify-gate.sh`) reads only the active avatar's `feature_list.json`, never a run's, so it
+does not enforce stage gates. Stage gates are enforced at approval time (the strict re-check, run by the human's own
+process) and by `verify-feature.sh`; the guard rules are a floor under both, not the trust anchor.
 
 ## 4. Folder structure
 ```
@@ -116,7 +122,7 @@ academic-researcher-avatar/
 | review | `review-1/` (`journal-fit.md`, `r1.md`, `r2.md`, `r3.md`, `devils-advocate.md`, `decision.json`), `review-2/` |
 | revise | `response-1.md`, `delta-1.md` (and `-2`) |
 | finalize | `paper.docx`, `process-record.md` |
-| all | `approvals/<stage>.json` (human-only), `cost.jsonl` |
+| all | `approvals/<name>.json` (human-only; earlier ones in `approvals/history/`), `cost.jsonl` |
 
 ## 9. AI usage
 | Where | Input | Fallback / control |

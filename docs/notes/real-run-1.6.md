@@ -61,3 +61,16 @@ Real `verify-feature.sh` on the temp run: `stage-intake` PASSING and `stage-rese
 8. Research-plan approval was SIMULATED (see above). Fix round 1 (R26) now binds the approval to this run: stage must be research-plan and run_sha256 must equal the sha-256 of the current run.json. The simulated approval still passes (run.json unchanged since it was written).
 9. Fix round 1 (R27) tightened the brief check: each Findings paragraph and list item needs a citation and a [Qn] whose paper is cited in that same paragraph, every [Qn] in brief.md must exist, and References must equal `ara refs` in set and order. The brief passes.
 10. The APA sentence-case converter lowercased "Chinese" in one title (proper noun); `ara title <doi> "<title>"` is the existing fix, not applied in this run.
+
+## Addendum (final review, R31)
+- NO_ACCESS was misused. The four records excluded `NO_ACCESS` (10.1016/j.jbusres.2022.07.002,
+  10.1016/j.ijdrr.2022.103174, 10.1007/s10111-022-00693-4, 10.1016/j.bushor.2020.09.004) were excluded because OpenAlex had
+  no abstract, not because the full text was unobtainable. That is not what NO_ACCESS means: DATABASE now defines it as
+  "the user cannot obtain the full text", and `/paper` and INSTRUCTIONS say a record without an abstract is screened on
+  its title or left for the full text, never excluded only for lacking an abstract. Defect 3 above is wrong for the
+  same reason. The PRISMA numbers of this run are therefore not a fair screening.
+- The gate was hardened after this run (final fix wave): approvals now run the gate in strict mode and record input
+  hashes, fixture data is refused, full-text quotes need a source manifest, and guard rules close the review's shell
+  and path bypasses. This run's approval predates the input hashes, so the hardened gate refuses it ("no input hashes").
+- The ara-16 evidence therefore comes from the pre-hardening gate. A replay of this run (re-screen the four records,
+  approve through `stage.sh` with a real human) is a follow-up after the user's first real approval; it was not done here.

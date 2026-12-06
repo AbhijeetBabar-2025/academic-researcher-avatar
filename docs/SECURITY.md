@@ -14,9 +14,10 @@ Purpose: what we protect, from what, and how each protection is enforced and tes
 ## 2. Threat model
 | Threat | Where | Mitigation |
 |---|---|---|
-| Fabricated or wrong reference | Draft, brief | References generated only from Crossref data; integrity gate; guard on library writes |
+| Fabricated or wrong reference | Draft, brief | References generated only from Crossref data; records loaded from ARA_FIXTURES are tagged `fixture` and refused by the gates outside tests and always in strict mode; guard denies setting ARA_FIXTURES/ARA_WORKSPACE and library writes (only a single bare `python3 -m ara` command may write) |
+| Planted source text | sources/*.txt, quotes | Only text in `sources/manifest.json` (written by `ara corpus scan`, PDF and text hashes) is used; strict mode re-extracts each quoted PDF; guard denies every write in sources/ |
 | Claim not supported by its source | Draft | Quote links checked against stored text; numbers must appear in the quote; checker sub-agent |
-| Agent approves its own stage | approvals/, run.json | Guard denies writes to approvals/ and running `stage.sh approve`; tests both ways |
+| Agent approves its own stage | approvals/, run.json, run feature_list.json | `stage.sh approve` (human) re-runs the gate in strict mode and records input hashes the gates check; guard denies writes to approvals/ (any case, no `//`, `/./`, `/../` paths), running `stage.sh approve`/`reapprove`, writes to a run's feature_list.json, and shell writes to ara/, scripts/, templates/, .claude/, kernel/; tests both ways |
 | Agent edits the library or run.json by hand | workspace | Guard allows writes only through `ara` |
 | Prompt injection in PDFs or web pages | Source text read by the agent | Source text is data (instructions say so); guard limits blast radius: write scope, no messaging, ask before push or install; reviewers have read-only tools |
 | Agent overwrites user-authored text | drafts/, user corpus | Read-only guard rules (file tools and shell) |
