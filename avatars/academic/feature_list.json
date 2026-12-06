@@ -1,0 +1,22 @@
+{
+  "avatar": "academic",
+  "rules": {
+    "single_active_feature": true,
+    "passing_requires_evidence": true,
+    "states": [
+      "not_started",
+      "active",
+      "blocked",
+      "passing"
+    ]
+  },
+  "features": [
+    {
+      "id": "academic-001",
+      "behavior": "The ara toolkit tests pass: references, search, library, citation checks and the academic guard rules.",
+      "verification": "make test-sh test-py",
+      "state": "not_started",
+      "evidence": []
+    }
+  ]
+}

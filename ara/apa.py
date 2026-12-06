@@ -64,7 +64,7 @@ def looks_title_case(title):
 def sentence_case(title):
     """APA titles are sentence case. Converts Title Case; leaves acronyms and mixed-case words.
     Always capitalises the first word and the word after a colon. Proper nouns cannot be detected:
-    fix them with `scholar.py title <doi> "<title>"`."""
+    fix them with `python3 -m ara title <doi> "<title>"`."""
     convert = looks_title_case(title)
     out, cap_next, first = [], True, True
     for tok in re.split(r"(\s+)", title):

@@ -53,11 +53,11 @@ def verify_file(path, lib, matrix=None, refs_only=False):
         if d not in lib:
             problems.append(Problem("%s: DOI %s is not in the verified library" % (path, d),
                                     "an unverified DOI may be invented or mistyped",
-                                    "run scholar.py add %s; if Crossref rejects it, remove the source" % d))
+                                    "run python3 -m ara add %s; if Crossref rejects it, remove the source" % d))
     body, refs = split_references(text)
     if refs is None:
         problems.append(Problem("%s: no '## References' section" % path, "APA work needs a reference list",
-                                "add '## References' with lines from: scholar.py apa <doi>..."))
+                                "add '## References' with lines from: python3 -m ara apa <doi>..."))
         return problems
     ref_recs = []
     for e in refs:
@@ -65,7 +65,7 @@ def verify_file(path, lib, matrix=None, refs_only=False):
         if not ds:
             problems.append(Problem("%s: reference without a DOI: %.70s" % (path, e),
                                     "every reference must trace to verified metadata",
-                                    "use a source with a DOI and paste its line from scholar.py apa"))
+                                    "use a source with a DOI and paste its line from python3 -m ara apa"))
             continue
         r = lib.get(ds[0])
         if not r:
@@ -86,7 +86,7 @@ def verify_file(path, lib, matrix=None, refs_only=False):
             if (fam, yr) not in keys:
                 problems.append(Problem("%s: in-text citation (%s, %s) has no matching reference" % (path, fam.title(), yr),
                                         "APA requires every in-text citation to appear in the reference list",
-                                        "fix the name or year, or add the source: scholar.py cite <doi>"))
+                                        "fix the name or year, or add the source: python3 -m ara cite <doi>"))
         for k, r in sorted(keys.items()):
             if k not in cited:
                 problems.append(Problem("%s: reference %s is never cited in the text" % (path, r["doi"]),
@@ -116,7 +116,7 @@ def verify_matrix(path, lib, needed):
         have.add(d)
         if d not in lib:
             problems.append(Problem("%s line %d: %s is not in the verified library" % (path, i, d),
-                                    "matrix rows must be real papers", "run scholar.py add %s" % d))
+                                    "matrix rows must be real papers", "run python3 -m ara add %s" % d))
         if row["evidence_from"] not in ("abstract", "full-text"):
             problems.append(Problem("%s line %d: evidence_from is %r" % (path, i, row["evidence_from"]),
                                     "readers must know whether a finding came from the abstract or the full text",

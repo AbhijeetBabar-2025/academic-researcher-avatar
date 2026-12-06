@@ -1,0 +1,78 @@
+{
+  "description": "Academic avatar: research, verified references, analysis, feedback and disclosed drafting. Your own drafts and the verified library are protected; ProQuest is never automated.",
+  "deny": [
+    {
+      "id": "academic-write-scope",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "^(?!.*(workspace/|avatars/academic/)).*$",
+      "what": "Write outside workspace/ and avatars/academic/ blocked",
+      "why": "The academic avatar owns only the user's workspace (runs, reports, feedback) and its own progress and feature list.",
+      "fix": "Write inside workspace/ or avatars/academic/, or hand off code work: bash scripts/avatar.sh handoff academic work \"<brief>\""
+    },
+    {
+      "id": "academic-drafts-readonly",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "workspace/(runs/[^/]+/)?drafts/",
+      "what": "Writing in drafts/ blocked",
+      "why": "drafts/ holds the user's own writing for assignments and the dissertation; the assistant reviews it and never changes it.",
+      "fix": "Put your comments in workspace/feedback/<draft-name>-feedback.md, or draft your own section in the run folder outside drafts/."
+    },
+    {
+      "id": "academic-drafts-shell",
+      "tool": "^Bash$",
+      "match": "^(?=.*(>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|sed\\s+-i|\\bperl\\b|\\bnode\\b|\\bpython3?\\b(?!.*-m\\s+ara\\s+verify\\b))).*workspace/(runs/[^/\\s]+/)?drafts/",
+      "what": "Shell write or script touching drafts/ blocked",
+      "why": "drafts/ holds the user's own writing; the assistant never changes it.",
+      "fix": "Read drafts with the Read tool; check their citations with: python3 -m ara verify <draft> --refs-only"
+    },
+    {
+      "id": "academic-library-tamper",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "workspace/library/",
+      "what": "Editing the verified library by hand blocked",
+      "why": "library/ holds only metadata that ara fetched from Crossref; a hand edit could invent a paper or change its details.",
+      "fix": "Run python3 -m ara add <doi>. To fix capitals in an APA title (proper nouns), run python3 -m ara title <doi> \"<title>\"."
+    },
+    {
+      "id": "academic-library-shell",
+      "tool": "^Bash$",
+      "match": "^(?!.*-m\\s+ara\\b)(?=.*(>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b|\\bjq\\b.*>)).*workspace/library/",
+      "what": "Shell write to the verified library blocked",
+      "why": "Only python3 -m ara may write library/; anything else could plant unverified references.",
+      "fix": "Run python3 -m ara add <doi>. Reading with cat or jq is fine."
+    },
+    {
+      "id": "academic-proquest-automation",
+      "tool": "^(Bash|WebFetch)$",
+      "match": "proquest\\.com",
+      "what": "Automated ProQuest access blocked",
+      "why": "Your college's ProQuest licence forbids automated searching and downloading; a breach can cut off access for your whole account.",
+      "fix": "Open the DOI in ProQuest yourself, or read the open-access copy that python3 -m ara search lists."
+    },
+    {
+      "id": "academic-no-messages",
+      "tool": "^mcp__.*(gmail|slack|whatsapp|telegram|linkedin|outlook).*",
+      "what": "Messaging tools blocked in the academic avatar",
+      "why": "Coursework is not sent anywhere from here; submission is the user's act.",
+      "fix": "Finish the file; the user decides where it goes."
+    }
+  ],
+  "ask": [
+    {
+      "id": "academic-new-dependency",
+      "tool": "^Bash$",
+      "match": "\\b(pip3?\\s+install|uv\\s+(add|pip\\s+install)|poetry\\s+add|conda\\s+install|brew\\s+install)\\s+[^-\\s]",
+      "what": "Installing an analysis package needs approval",
+      "why": "New packages are a long-term cost and a supply-chain risk.",
+      "fix": "Name the package and why the analysis needs it, then confirm with the user."
+    },
+    {
+      "id": "academic-git-add-workspace",
+      "tool": "^Bash$",
+      "match": "\\bgit\\s+add\\b.*\\bworkspace\\b",
+      "what": "git add of workspace/ needs approval",
+      "why": "workspace/ holds the user's papers, sources and drafts; it is gitignored and must never be committed.",
+      "fix": "Stage only files outside workspace/. If the user really wants this, confirm with them first."
+    }
+  ]
+}

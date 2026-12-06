@@ -106,7 +106,7 @@ check "title --clear removes the override" sh -c "cd '$H' && python3 -E -s -m ar
 check "DOI URLs are normalised" sh -c "cd '$H' && python3 -E -s -m ara apa https://doi.org/10.1108/APJIE-05-2018-0028 | grep -q '^Cho'"
 out="$(sc apa 10.9999/invented-2021 2>&1)"; r=$?
 check "apa refuses an unverified DOI" test $r -eq 1
-expect_out "and says how to fix it" "scholar.py add 10.9999/invented-2021" "$out"
+expect_out "and says how to fix it" "python3 -m ara add 10.9999/invented-2021" "$out"
 
 echo "search (OpenAlex)"
 out="$(sc search "entrepreneurial orientation" --from 2015 --limit 2 2>&1)"; r=$?

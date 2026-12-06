@@ -72,7 +72,7 @@ def cmd_title(args):
     else:
         if not args.text:
             raise Problem("no title given", "title needs the corrected title or --clear",
-                          'run: scholar.py title %s "<title>"' % r["doi"])
+                          'run: python3 -m ara title %s "<title>"' % r["doi"])
         new = re.sub(r"\s+", " ", args.text).strip()
         if new.lower() != r["title"].lower():
             raise Problem("the new title changes words, not only capitalisation",

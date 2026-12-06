@@ -116,6 +116,6 @@ def lookup(lib, dois):
         d = norm_doi(d)
         if d not in idx:
             raise Problem("%s is not in the verified library" % d, "references come only from verified metadata",
-                          "run: scholar.py add %s" % d)
+                          "run: python3 -m ara add %s" % d)
         out.append(idx[d])
     return sorted(out, key=sort_key)

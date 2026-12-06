@@ -5,6 +5,7 @@
 - Last verified: never
 
 ## Done
+- Step 0b.3: academic avatar ported onto the workspace layout (avatars/academic/, tests/sh/academic-*.sh).
 
 ## In progress
 
