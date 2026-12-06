@@ -9,14 +9,15 @@ from ara.util import Problem
 def search(query, year_from=None, year_to=None, limit=25):
     """Returns (filters, data) where data is the raw OpenAlex answer."""
     filters = ["type:article", "has_doi:true", "primary_location.source.type:journal", "is_retracted:false"]
+    filters.append("title_and_abstract.search:" + query.replace(",", " "))
     if year_from:
         filters.append("from_publication_date:%d-01-01" % year_from)
     if year_to:
         filters.append("to_publication_date:%d-12-31" % year_to)
     q = urllib.parse.urlencode({
-        "search": query, "filter": ",".join(filters), "per_page": str(limit),
+        "filter": ",".join(filters), "per_page": str(limit),
         "select": "doi,title,publication_year,authorships,primary_location,cited_by_count,"
-                  "abstract_inverted_index,open_access",
+                  "abstract_inverted_index,open_access,type,is_retracted",
     })
     data = get_json("https://api.openalex.org/works?" + q, "openalex:search:" + query)
     if data is None:
@@ -38,6 +39,9 @@ def results(data):
             "authors": [a["author"]["display_name"] for a in w.get("authorships") or []],
             "journal": src.get("display_name", ""),
             "cited_by": w.get("cited_by_count", 0),
+            "type": w.get("type") or "",
+            "source_type": src.get("type") or "",
+            "retracted": bool(w.get("is_retracted")),
             "is_oa": (w.get("open_access") or {}).get("is_oa", False),
             "oa_url": (w.get("open_access") or {}).get("oa_url"),
             "abstract": " ".join(word for _, word in pos),

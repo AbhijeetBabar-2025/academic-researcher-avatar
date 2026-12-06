@@ -46,6 +46,15 @@ DUPLICATE, NO_ACCESS, LANGUAGE, OTHER` (OTHER requires a note).
 
 ### prisma.json (generated, never hand-written)
 `identified{search, corpus}, duplicates_removed, screened, excluded_by_reason{code: n}, included`
+Written by `ara prisma <slug>` from screening.csv, only when every row is decided (otherwise it raises a Problem naming
+each DOI or title). Counts are rows, so they always equal screening.csv:
+- `identified.search` / `identified.corpus` = rows with that `origin`, duplicate rows included (a paper found by a second
+  query is a second identification). Re-running the same `query_id` and getting the same paper adds no row.
+- `duplicates_removed` = rows with `decision=duplicate` (reason `DUPLICATE`: same DOI after `norm_doi`, or same normalised
+  title, as an earlier row).
+- `screened = identified.search + identified.corpus - duplicates_removed`.
+- `excluded_by_reason` = rows with `decision=exclude`, counted per `reason_code`; `included` = rows with `decision=include`.
+- Invariant: `screened = included + sum(excluded_by_reason)`.
 
 ### matrix.csv
 `doi, citation, research_question, method, sample, key_findings, limitations, evidence_from (abstract|full-text), peer_review_confirmed (yes|unknown)`

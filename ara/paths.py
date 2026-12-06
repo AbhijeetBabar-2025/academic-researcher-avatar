@@ -32,7 +32,7 @@ def abstracts_dir():
 
 
 def raw_dir():
-    return os.path.join(workspace(), "reports", "raw")
+    return os.path.join(workspace(), "library", "raw")
 
 
 def run_dir(slug):

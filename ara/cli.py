@@ -1,6 +1,7 @@
 """python3 -m ara <command>: scholarly search, verified reference library, APA-7 and citation checks.
 
   search "<query>" [--from YEAR] [--to YEAR] [--limit N] [--out FILE]
+  search "<query>" --run SLUG --qid Q1 [--limit N]    prisma SLUG
   add <doi>... [--allow-type]
   apa [<doi>...]          cite <doi>...
   title <doi> "<title>" | --clear
@@ -16,12 +17,28 @@ import os
 import re
 import sys
 
-from ara import apa, citecheck, cost, gates, library, paths, run
+from ara import apa, citecheck, cost, gates, library, paths, run, screening
 from ara.adapters import openalex
 from ara.util import Problem, report
 
 
+def _next_raw(slug, qid):
+    d = os.path.join(paths.run_dir(slug), "raw")
+    os.makedirs(d, exist_ok=True)
+    n = 1
+    while os.path.exists(os.path.join(d, "%s-%d.json" % (qid, n))):
+        n += 1
+    return os.path.join(d, "%s-%d.json" % (qid, n))
+
+
 def cmd_search(args):
+    if args.run:
+        manifest = run.load(args.run)
+        if args.year_from is None:
+            args.year_from = manifest["year_from"]
+        if args.year_to is None:
+            args.year_to = manifest["year_to"]
+        args.out = args.out or _next_raw(args.run, args.qid)
     filters, data = openalex.search(args.query, args.year_from, args.year_to, args.limit)
     results = openalex.results(data)
     for r in results:
@@ -44,8 +61,18 @@ def cmd_search(args):
                             "total_matches": payload["total_matches"], "returned": len(results),
                             "raw": rel}) + "\n")
     print("%d of %s matches saved to %s" % (len(results), payload["total_matches"], rel))
+    if args.run:
+        added, skipped = screening.record(args.run, args.qid, results, args.year_from, args.year_to)
+        print("screening.csv: %d new rows, %d already recorded for %s" % (added, skipped, args.qid))
     for r in results:
         print("- %s (%s) %s. %s. doi:%s" % (", ".join(r["authors"][:3]), r["year"], r["title"], r["journal"], r["doi"]))
+    return 0
+
+
+def cmd_prisma(args):
+    d = screening.prisma(args.slug)
+    print("prisma.json written: %d identified, %d duplicates removed, %d screened, %d included" % (
+        d["identified"]["search"] + d["identified"]["corpus"], d["duplicates_removed"], d["screened"], d["included"]))
     return 0
 
 
@@ -143,6 +170,10 @@ def main(argv=None):
     s.add_argument("--to", dest="year_to", type=int)
     s.add_argument("--limit", type=int, default=25)
     s.add_argument("--out")
+    s.add_argument("--run")
+    s.add_argument("--qid")
+    pr = sub.add_parser("prisma")
+    pr.add_argument("slug")
     a = sub.add_parser("add")
     a.add_argument("dois", nargs="+")
     a.add_argument("--allow-type", action="store_true")
@@ -177,8 +208,15 @@ def main(argv=None):
     c.add_argument("slug")
     c.add_argument("transcripts", nargs="+")
     args = ap.parse_args(argv)
+    if args.cmd == "search":
+        if args.run and not re.match(r"^Q\d+$", args.qid or ""):
+            ap.error("--qid Q1 (Q followed by digits) is required with --run")
+        if args.qid and not args.run:
+            ap.error("--qid only applies with --run <slug>")
+        if args.run and args.out:
+            ap.error("--out cannot be combined with --run (raw files go to runs/<slug>/raw/)")
     try:
-        return {"search": cmd_search, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
+        return {"search": cmd_search, "prisma": cmd_prisma, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
                 "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "gate": cmd_gate, "cost": cmd_cost}[args.cmd](args)
     except Problem as p:
         report(p)
