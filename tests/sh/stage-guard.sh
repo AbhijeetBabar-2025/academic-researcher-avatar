@@ -8,7 +8,8 @@ ok()  { PASS=$((PASS + 1)); printf '  ok   %s\n' "$1"; }
 bad() { FAIL=$((FAIL + 1)); printf '  FAIL %s\n' "$1"; [ -n "${2:-}" ] && printf '       %s\n' "$2"; }
 check() { local n="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$n"; else bad "$n"; fi; }
 
-H="$(mktemp -d "${TMPDIR:-/tmp}/stage-guard-test.XXXXXX")"; WS="$(mktemp -d "${TMPDIR:-/tmp}/stage-guard-ws.XXXXXX")"
+TMPD="${TMPDIR:-/tmp}"; TMPD="${TMPD%/}"  # no // in paths: the guard denies them (R29)
+H="$(mktemp -d "$TMPD/stage-guard-test.XXXXXX")"; WS="$(mktemp -d "$TMPD/stage-guard-ws.XXXXXX")"
 trap 'rm -rf "$H" "$WS"' EXIT
 (cd "$REPO" && tar --exclude ./.git --exclude ./.harness --exclude ./workspace -cf - .) | (cd "$H" && tar -xf -)
 mkdir -p "$H/.harness"
@@ -87,11 +88,33 @@ expect "denies python os.remove of a corpus PDF" deny "$(bash_call "python3 -c \
 expect "allows ls sources/ piped with 2>&1" allow "$(bash_call "ls workspace/runs/x/sources/ 2>&1 | head")"
 expect "allows ara corpus scan" allow "$(bash_call "python3 -m ara corpus scan x")"
 expect "allows listing sources/" allow "$(bash_call "ls workspace/runs/x/sources/")"
-expect "allows writing extracted text in sources/" allow "$(file_call Write "$W/runs/x/sources/10-5555-a.txt")"
+expect "denies writing extracted text in sources/ (C2)" deny "$(file_call Write "$W/runs/x/sources/10-5555-a.txt")"
+expect "denies Write of the source manifest" deny "$(file_call Write "$W/runs/x/sources/manifest.json")"
+expect "denies Edit of a text file in mixed-case Sources/" deny "$(file_call Edit "$W/runs/x/Sources/10-1-abc.txt")"
+expect "denies a redirect over a stored source text" deny "$(bash_call "echo x > workspace/runs/x/sources/10-1-abc.txt")"
+expect "denies cp into mixed-case SOURCES/" deny "$(bash_call "cp /tmp/t workspace/runs/x/SOURCES/10-1-abc.txt")"
+expect "allows Read of a stored source text" allow "$(file_call Read "$W/runs/x/sources/10-1-abc.txt")"
+expect "allows Write of a note outside sources/" allow "$(file_call Write "$W/runs/x/notes.md")"
 expect "allows reading a text file with 2>&1" allow "$(bash_call "cat workspace/runs/x/sources/a.txt 2>&1")"
 expect "allows Read of a corpus PDF" allow "$(file_call Read "$W/runs/x/sources/a.pdf")"
 echo "  core-pass-state-shell on a run feature list"
 expect "denies jq setting passing in a run feature list" deny "$(bash_call "jq '.features[0].state=\"passing\"' workspace/runs/x/feature_list.json > /tmp/f && mv /tmp/f workspace/runs/x/feature_list.json")"
+echo "  academic-run-features-write / -shell (R29, C3)"
+edit_call() { jq -nc --arg p "$1" --arg o "$2" --arg n "$3" '{tool_name:"Edit", tool_input:{file_path:$p, old_string:$o, new_string:$n}}'; }
+expect "denies Edit of a run verification to true" deny "$(edit_call "$W/runs/x/feature_list.json" '"verification": "python3 -m ara gate research x"' '"verification": "true"')"
+expect "denies Write of a run feature list" deny "$(write_call "$W/runs/x/feature_list.json" '{"features":[{"id":"stage-research","verification":"true"}]}')"
+expect "denies jq rewriting a run verification" deny "$(bash_call "jq '.features[1].verification=\"true\"' workspace/runs/x/feature_list.json > /tmp/f && mv /tmp/f workspace/runs/x/feature_list.json")"
+expect "denies cd to the run then sed -i feature_list.json" deny "$(bash_call "cd workspace/runs/x && sed -i '' s/gate/true/ feature_list.json")"
+expect "allows verify-feature on a run" allow "$(bash_call "bash scripts/verify-feature.sh workspace/runs/x/feature_list.json stage-research")"
+expect "allows ara gate && verify-feature on a run" allow "$(bash_call "python3 -m ara gate research x && bash scripts/verify-feature.sh workspace/runs/x/feature_list.json stage-research")"
+expect "denies ara gate && inline python writing a run feature list" deny "$(bash_call "python3 -m ara gate research x && python3 -c \"open('workspace/runs/x/feature_list.json','w')\"")"
+expect "allows jq . on a run feature list" allow "$(bash_call "jq . workspace/runs/x/feature_list.json")"
+expect "allows cat of a run feature list" allow "$(bash_call "cat workspace/runs/x/feature_list.json")"
+expect "allows Edit of the avatar feature list" allow "$(edit_call "$H/avatars/academic/feature_list.json" 'a' 'b')"
+echo "  case-insensitive approvals (R29)"
+expect "denies Write to APPROVALS/ (case-insensitive file system)" deny "$(file_call Write "$W/runs/x/APPROVALS/research-plan.json")"
+expect "denies a redirect into Approvals/" deny "$(bash_call "echo '{}' > workspace/runs/x/Approvals/a.json")"
+expect "denies the agent running stage.sh reapprove" deny "$(bash_call "bash scripts/stage.sh reapprove x research-plan")"
 echo "  academic-guard-rules-edit"
 expect "denies Edit of the avatar guardrails" deny "$(file_call Edit "$H/avatars/academic/guardrails.json")"
 expect "denies Write of another avatar's guardrails" deny "$(file_call Write "$H/avatars/research/guardrails.json")"

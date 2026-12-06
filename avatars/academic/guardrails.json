@@ -20,7 +20,7 @@
     {
       "id": "academic-drafts-shell",
       "tool": "^Bash$",
-      "match": "^(?=.*(>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|sed\\s+-i|\\bperl\\b|\\bnode\\b|\\bpython3?\\b(?!.*-m\\s+ara\\s+verify\\b))).*workspace/(runs/[^/\\s]+/)?drafts/",
+      "match": "(?i)^(?!\\s*python3?\\s+-m\\s+ara\\s+verify\\s[^;&|\\n\\r`$<>()]*(?:\\s2>&1)?\\s*\\z)(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|sed\\s+-i|\\bperl\\b|\\bnode\\b|\\bpython3?\\b))[\\s\\S]*workspace/(?:runs/[^/\\s]+/)?drafts/",
       "what": "Shell write or script touching drafts/ blocked",
       "why": "drafts/ holds the user's own writing; the assistant never changes it.",
       "fix": "Read drafts with the Read tool; check their citations with: python3 -m ara verify <draft> --refs-only"
@@ -36,23 +36,23 @@
     {
       "id": "academic-library-shell",
       "tool": "^Bash$",
-      "match": "^(?!.*-m\\s+ara\\b)(?=.*(>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b|\\bjq\\b.*>)).*workspace/library/",
+      "match": "(?i)^(?!\\s*python3?\\s+-m\\s+ara\\s[^;&|\\n\\r`$<>()]*(?:\\s2>&1)?\\s*\\z)(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))[\\s\\S]*workspace/library/",
       "what": "Shell write to the verified library blocked",
-      "why": "Only python3 -m ara may write library/; anything else could plant unverified references.",
+      "why": "Only a single bare python3 -m ara command may write library/; anything else, including ara chained with a redirect, could plant unverified references.",
       "fix": "Run python3 -m ara add <doi>. Reading with cat or jq is fine."
     },
     {
       "id": "academic-approval-shell",
       "tool": "^Bash$",
-      "match": "stage\\.sh[\\\"']?\\s+[\\\"']?approve\\b",
-      "what": "Running stage.sh approve blocked",
+      "match": "stage\\.sh[\\\"']?\\s+[\\\"']?(?:re)?approve\\b",
+      "what": "Running stage.sh approve or reapprove blocked",
       "why": "Approvals are the human's decision; an agent that approves its own stage removes the checkpoint.",
       "fix": "Ask the user to run it themselves: bash scripts/stage.sh approve <slug> <name> [note]"
     },
     {
       "id": "academic-approvals-write",
       "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
-      "match": "workspace/runs/[^/]+/approvals/",
+      "match": "(?i)workspace/runs/[^/]+/approvals/",
       "what": "Writing in approvals/ blocked",
       "why": "approvals/ holds the human's sign-offs; only scripts/stage.sh approve, run by the user, may write there.",
       "fix": "Ask the user to run: bash scripts/stage.sh approve <slug> <name> [note]"
@@ -60,7 +60,7 @@
     {
       "id": "academic-approvals-shell",
       "tool": "^Bash$",
-      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))(?=[\\s\\S]*workspace/runs/)[\\s\\S]*(?<![\\w.-])approvals(?![\\w.-])",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))(?=[\\s\\S]*(?i:workspace/runs/))[\\s\\S]*(?<![\\w.-])(?i:approvals)(?![\\w.-])",
       "what": "Shell write to approvals/ blocked",
       "why": "approvals/ holds the human's sign-offs; nothing the agent runs may create or change them, including python3 -m ara.",
       "fix": "Reading is fine (cat, ls, jq). To approve, the user runs: bash scripts/stage.sh approve <slug> <name> [note]"
@@ -68,15 +68,15 @@
     {
       "id": "academic-corpus-readonly",
       "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
-      "match": "workspace/runs/[^/]+/sources/[^\\n]*\\.[pP][dD][fF]$",
-      "what": "Changing a PDF in sources/ blocked",
-      "why": "sources/ holds the user's own PDFs; they are the corpus the paper is screened against and are read-only. The extracted text (sources/<doi>.txt) is written by python3 -m ara corpus scan.",
-      "fix": "Leave the PDF as it is. Run: python3 -m ara corpus scan <slug>  to extract its text; the user adds or removes PDFs themselves."
+      "match": "(?i)workspace/runs/[^/]+/sources/",
+      "what": "Writing in sources/ blocked",
+      "why": "sources/ holds the user's own PDFs and the text that python3 -m ara corpus scan extracted from them, with sources/manifest.json binding each text to its PDF. A hand-written text file could plant a quote the paper never makes.",
+      "fix": "Leave sources/ as it is. Run: python3 -m ara corpus scan <slug>  to extract text; the user adds or removes PDFs themselves."
     },
     {
       "id": "academic-corpus-shell",
       "tool": "^Bash$",
-      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|-delete\\b|\\bfind\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))(?=[\\s\\S]*(?:workspace/|runs/))[\\s\\S]*(?<![\\w.-])sources(?![\\w.-])",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|-delete\\b|\\bfind\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))(?=[\\s\\S]*(?i:workspace/|runs/))[\\s\\S]*(?<![\\w.-])(?i:sources)(?![\\w.-])",
       "what": "Shell write, rm, mv or script touching sources/ blocked",
       "why": "sources/ holds the user's own PDFs; they are read-only for the assistant. The agent cannot track the working directory, so any write-capable command naming sources/ under workspace/ or runs/ is blocked.",
       "fix": "Reading is fine (ls, cat, python3 -m ara corpus scan <slug>). The user adds, moves or removes PDFs themselves."
@@ -92,9 +92,9 @@
     {
       "id": "academic-run-manifest-shell",
       "tool": "^Bash$",
-      "match": "^(?![\\s\\S]*-m\\s+ara\\b)(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))(?=[\\s\\S]*workspace/runs/)[\\s\\S]*(?<![\\w.-])run\\.json",
+      "match": "^(?!\\s*python3?\\s+-m\\s+ara\\s[^;&|\\n\\r`$<>()]*(?:\\s2>&1)?\\s*\\z)(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))(?=[\\s\\S]*(?i:workspace/runs/))[\\s\\S]*(?<![\\w.-])(?i:run\\.json)",
       "what": "Shell write to run.json blocked",
-      "why": "Only python3 -m ara may write run.json; a shell edit could raise the token cap or turn off disclosure.",
+      "why": "Only a single bare python3 -m ara command may write run.json; a shell edit could raise the token cap or turn off disclosure.",
       "fix": "Create runs with: python3 -m ara run new <slug> --topic <topic>. Reading with cat or jq is fine; ask the user to change settings."
     },
     {
@@ -114,12 +114,69 @@
       "fix": "Tell the user which rule in avatars/<name>/guardrails.json should change and why. Reading with cat or jq is fine."
     },
     {
+      "id": "academic-env-override",
+      "tool": "^Bash$",
+      "match": "(?<![$\\w{])ARA_(?:FIXTURES|WORKSPACE)\\b|\\$\\{ARA_(?:FIXTURES|WORKSPACE)(?!\\})",
+      "what": "Setting ARA_FIXTURES or ARA_WORKSPACE blocked",
+      "why": "ARA_FIXTURES makes ara answer from a local file instead of Crossref, and ARA_WORKSPACE points ara and verify-feature at another folder; either lets invented data pass a gate.",
+      "fix": "Run python3 -m ara <command> as it is; it uses the real APIs and the repo's workspace/. Reading \"$ARA_WORKSPACE\" is fine."
+    },
+    {
+      "id": "academic-path-normalise",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "//|/\\./|/\\.\\./|^\\.\\.?/|/\\.\\.?$",
+      "what": "File path with //, /./ or /../ blocked",
+      "why": "Guard rules match the path as written; a path spelled with //, /./ or /../ could reach a protected file under a name the rules do not recognise.",
+      "fix": "Use the plain absolute path, for example <repo>/workspace/runs/<slug>/brief.md"
+    },
+    {
+      "id": "academic-run-features-write",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "(?i)workspace/runs/[^/]+/feature_list\\.json",
+      "what": "Editing a run's feature_list.json blocked",
+      "why": "A run's stages and their gate commands live there; changing a verification command lets a stage pass without its gate. Only scripts/verify-feature.sh updates it.",
+      "fix": "Run: bash scripts/verify-feature.sh workspace/runs/<slug>/feature_list.json stage-<name>"
+    },
+    {
+      "id": "academic-run-features-shell",
+      "tool": "^Bash$",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bperl\\b|\\bpython3?\\b(?!\\s+-m\\s+ara\\b)|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b))(?=[\\s\\S]*(?i:workspace/|runs/))[\\s\\S]*(?<![\\w.-])(?i:feature_list\\.json)",
+      "what": "Shell write to a run's feature_list.json blocked",
+      "why": "Only scripts/verify-feature.sh may change a run's stages; the agent cannot track the working directory, so any write-capable command naming feature_list.json under workspace/ or runs/ is blocked.",
+      "fix": "Run: bash scripts/verify-feature.sh workspace/runs/<slug>/feature_list.json stage-<name>. Reading with cat or jq is fine."
+    },
+    {
+      "id": "academic-code-shell",
+      "tool": "^Bash$",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bperl\\b|\\bpython3?\\b(?!\\s+-m\\s+ara\\b)|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b))[\\s\\S]*(?:(?<![\\w.-])(?:ara|scripts|templates|\\.claude|kernel)/|\\b(?:cd|pushd)\\s+[\\\"']?(?:\\./)?(?:ara|scripts|templates|\\.claude|kernel)(?![\\w.-]))",
+      "what": "Shell write to the harness code blocked",
+      "why": "ara/, scripts/, templates/, .claude/ and kernel/ hold the gates, the guard and the approval script; a shell write there would let a gate pass without its checks.",
+      "fix": "Read the code with cat or git diff. Hand code changes off: bash scripts/avatar.sh handoff academic work \"<brief>\""
+    },
+    {
+      "id": "academic-avatar-switch",
+      "tool": "^Bash$",
+      "match": "\\bavatar\\.sh[\\\"']?\\s+[\\\"']?switch\\b|^(?=[\\s\\S]*(?:\\bln\\b|\\bmv\\b|\\brm\\b|\\bunlink\\b|\\bcp\\b|symlink|(?<![0-9&])>|\\btee\\b|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))[\\s\\S]*(?<![\\w-])\\.harness(?![\\w-])",
+      "what": "Switching the active avatar blocked",
+      "why": "The active avatar decides which guard rules apply; an agent that switches avatar drops the academic rules.",
+      "fix": "Ask the user to switch: bash scripts/avatar.sh switch <name>. Reading .harness/active is fine."
+    },
+    {
+      "id": "academic-no-symlink",
+      "tool": "^Bash$",
+      "match": "\\bln\\s+(?:-[A-Za-z]+\\s+)*-[A-Za-z]*s|\\bln\\b[^;&|\\n]*--symbolic|\\bsymlink",
+      "what": "Creating a symbolic link blocked",
+      "why": "A link from workspace/ to a protected folder lets Edit and Write reach files the guard protects.",
+      "fix": "Use the real path. If a link is really needed, ask the user to make it."
+    },
+    {
       "id": "academic-proquest-automation",
-      "tool": "^(Bash|WebFetch)$",
-      "match": "proquest\\.com",
+      "tool": "^(Bash|WebFetch|mcp__.*)$",
+      "match": "(?i)proquest[.-]com",
       "what": "Automated ProQuest access blocked",
       "why": "Your college's ProQuest licence forbids automated searching and downloading; a breach can cut off access for your whole account.",
-      "fix": "Open the DOI in ProQuest yourself, or read the open-access copy that python3 -m ara search lists."
+      "fix": "Open the DOI in ProQuest yourself, or read the open-access copy that python3 -m ara search lists.",
+      "field": "input"
     },
     {
       "id": "academic-no-messages",
