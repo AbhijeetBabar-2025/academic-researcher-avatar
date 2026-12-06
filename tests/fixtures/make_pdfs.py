@@ -3,7 +3,7 @@
   python3 tests/fixtures/make_pdfs.py
 
 Text PDFs come from a minimal stdlib writer (Helvetica, one BT/Tj/ET stream per page, correct xref).
-Only the encrypted fixture needs pypdf; it is skipped, with a message, when pypdf is not installed.
+Only the two encrypted fixtures need pypdf; it is skipped, with a message, when pypdf is not installed.
 Tests import build_pdf() to make throwaway PDFs, for example 301 tiny pages for the page limit.
 """
 import os
@@ -59,7 +59,7 @@ def main(outdir=None):
     try:
         from pypdf import PdfReader, PdfWriter
     except ImportError:
-        print("pypdf is not installed: encrypted.pdf not written (python3 -m venv .venv && "
+        print("pypdf is not installed: encrypted.pdf and owner-only.pdf not written (python3 -m venv .venv && "
               ".venv/bin/pip install --require-hashes -r requirements.txt)")
         return
     w = PdfWriter()
@@ -67,6 +67,12 @@ def main(outdir=None):
         w.add_page(page)
     w.encrypt("secret")
     with open(os.path.join(outdir, "encrypted.pdf"), "wb") as f:
+        w.write(f)
+    w = PdfWriter()  # owner password only: anyone can open it, so it must extract normally
+    for page in PdfReader(os.path.join(outdir, "text.pdf")).pages:
+        w.add_page(page)
+    w.encrypt(user_password="", owner_password="owner")
+    with open(os.path.join(outdir, "owner-only.pdf"), "wb") as f:
         w.write(f)
 
 

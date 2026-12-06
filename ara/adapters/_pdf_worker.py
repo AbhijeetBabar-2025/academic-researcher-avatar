@@ -19,7 +19,7 @@ def main(path, max_pages):
         return _out({"status": "error", "reason": "PYPDF_MISSING"})
     try:
         reader = PdfReader(path)
-        if reader.is_encrypted:
+        if reader.is_encrypted and not reader.decrypt(""):  # owner-password-only PDFs open with ""
             return _out({"status": "error", "reason": "ENCRYPTED"})
         n = len(reader.pages)
         if n > max_pages:

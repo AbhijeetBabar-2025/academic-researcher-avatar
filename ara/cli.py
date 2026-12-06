@@ -147,9 +147,11 @@ def cmd_run(args):
 
 
 def cmd_corpus(args):
-    new, skipped, texts = corpus.scan(args.slug)
+    new, skipped, texts, lines = corpus.scan(args.slug)
     print("corpus scan %s: %d new rows, %d PDFs already recorded, %d text files written to sources/" % (
         args.slug, new, skipped, texts))
+    for line in lines:
+        print(line)
     return 0
 
 

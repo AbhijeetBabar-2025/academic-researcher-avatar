@@ -76,9 +76,9 @@
     {
       "id": "academic-corpus-shell",
       "tool": "^Bash$",
-      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|sed\\s+-i))(?=[\\s\\S]*workspace/runs/[^/\\s]+/sources\\b)[\\s\\S]*\\.[pP][dD][fF]\\b",
-      "what": "Shell write, rm or mv of a PDF in sources/ blocked",
-      "why": "sources/ holds the user's own PDFs; they are read-only for the assistant.",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|-delete\\b|\\bfind\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))(?=[\\s\\S]*(?:workspace/|runs/))[\\s\\S]*(?<![\\w.-])sources(?![\\w.-])",
+      "what": "Shell write, rm, mv or script touching sources/ blocked",
+      "why": "sources/ holds the user's own PDFs; they are read-only for the assistant. The agent cannot track the working directory, so any write-capable command naming sources/ under workspace/ or runs/ is blocked.",
       "fix": "Reading is fine (ls, cat, python3 -m ara corpus scan <slug>). The user adds, moves or removes PDFs themselves."
     },
     {

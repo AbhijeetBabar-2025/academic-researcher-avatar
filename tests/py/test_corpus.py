@@ -119,6 +119,7 @@ class CorpusScanTest(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = cli.main(["corpus", "scan", "my-paper"])
+        self.err = err.getvalue()
         return code, out.getvalue()
 
     def rows(self):
@@ -219,14 +220,77 @@ class CorpusScanTest(unittest.TestCase):
         self.assertIn("UNSAFE_NAME", row["note"])
         self.assertEqual(sorted(os.listdir(self.src)), ["a..b.pdf"])
 
-    def test_pypdf_missing_is_recorded_not_crashed(self):
+    def test_pypdf_missing_is_one_problem_and_no_rows(self):
         self.drop("text.pdf")
+        self.drop("nodoi.pdf")
         out = '{"status": "error", "reason": "PYPDF_MISSING"}'
         with mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout=out, stderr="")):
             code, _ = self.scan()
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.rows(), [])
+        self.assertIn("python3 -m venv .venv && .venv/bin/pip install --require-hashes -r requirements.txt", self.err)
+
+    @needs_pypdf
+    def test_timeout_row_is_retried_and_replaced(self):
+        self.drop("text.pdf")
+        with mock.patch("ara.adapters.pdf.extract", side_effect=pdf.PdfProblem("TIMEOUT", "text.pdf")):
+            self.scan()
         (row,) = self.rows()
-        self.assertTrue(row["note"].startswith("PYPDF_MISSING"))
+        self.assertTrue(row["note"].startswith("TIMEOUT"))
+        _, out = self.scan()
+        (row,) = self.rows()
+        self.assertEqual((row["doi"], row["decision"]), ("10.5555/corpus-1", ""))
+        self.assertTrue(os.path.exists(os.path.join(self.src, "10-5555-corpus-1.txt")))
+
+    @needs_pypdf
+    def test_scan_prints_a_line_per_file(self):
+        self.drop("scan.pdf")
+        self.drop("encrypted.pdf")
+        self.drop("text.pdf")
+        self.drop("nodoi.pdf")
+        _, out = self.scan()
+        self.assertIn("scan.pdf: excluded (SCAN_NO_TEXT)", out)
+        self.assertIn("encrypted.pdf: excluded (ENCRYPTED)", out)
+        self.assertIn("nodoi.pdf: excluded (NO_DOI)", out)
+        self.assertIn("text.pdf: 10.5555/corpus-1", out)
+
+    @needs_pypdf
+    def test_owner_password_only_pdf_extracts(self):
+        self.drop("owner-only.pdf")
+        self.scan()
+        (row,) = self.rows()
+        self.assertEqual((row["doi"], row["decision"]), ("10.5555/corpus-1", ""))
+        self.assertEqual(len(pdf.extract(os.path.join(FIX, "owner-only.pdf"))), 2)
+
+    @needs_pypdf
+    def test_duplicate_pdf_keeps_the_first_text(self):
+        self.drop("b-text.pdf", "text.pdf")
+        with open(os.path.join(self.src, "a-other.pdf"), "wb") as f:
+            f.write(make_pdfs.build_pdf(["doi: 10.5555/corpus-1\nA different paper entirely."]))
+        self.scan()
+        with open(os.path.join(self.src, "10-5555-corpus-1.txt"), encoding="utf-8") as f:
+            self.assertIn("A different paper entirely", f.read())
+        dup = [r for r in self.rows() if r["decision"] == "duplicate"]
+        self.assertEqual([r["title"] for r in dup], ["b-text.pdf"])
+
+    @needs_pypdf
+    def test_existing_text_file_is_never_overwritten(self):
+        self.drop("notes.pdf", "nodoi.pdf")
+        mine = os.path.join(self.src, "notes.txt")
+        with open(mine, "wb") as f:
+            f.write(b"my own notes\n")
+        _, out = self.scan()
+        with open(mine, "rb") as f:
+            self.assertEqual(f.read(), b"my own notes\n")
+        self.assertIn("notes.txt already exists", out)
+        self.assertEqual(sorted(os.listdir(self.src)), ["notes.pdf", "notes.txt"])
+
+    def test_worker_runs_in_isolated_mode(self):
+        out = '{"status": "ok", "pages": ["x"]}'
+        with mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout=out, stderr="")) as m:
+            pdf.extract(os.path.join(FIX, "text.pdf"))
+        cmd = m.call_args[0][0]
+        self.assertEqual(cmd[1], "-I")
 
     def test_missing_sources_folder_is_a_problem(self):
         shutil.rmtree(self.src)

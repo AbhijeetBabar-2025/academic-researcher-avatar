@@ -55,7 +55,7 @@ def extract(path, max_pages=300, max_bytes=50 * 1024 * 1024, timeout=60):
         raise PdfProblem("TOO_LARGE", name, "%d MB, limit %d MB" % (os.path.getsize(path) // (1024 * 1024),
                                                                     max_bytes // (1024 * 1024)))
     try:
-        done = subprocess.run([python_exe(), _WORKER, path, str(max_pages)], capture_output=True, text=True,
+        done = subprocess.run([python_exe(), "-I", _WORKER, path, str(max_pages)], capture_output=True, text=True,
                               timeout=timeout)
     except subprocess.TimeoutExpired:
         raise PdfProblem("TIMEOUT", name, "over %s s" % timeout)
