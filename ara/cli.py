@@ -6,6 +6,7 @@
   title <doi> "<title>" | --clear
   verify <file.md>... [--matrix FILE] [--refs-only]
   run new <slug> --topic T [...]     run status <slug>
+  gate <name> <slug>
   cost <slug> <transcript>...
 """
 import argparse
@@ -15,7 +16,7 @@ import os
 import re
 import sys
 
-from ara import apa, citecheck, cost, library, paths, run
+from ara import apa, citecheck, cost, gates, library, paths, run
 from ara.adapters import openalex
 from ara.util import Problem, report
 
@@ -117,6 +118,18 @@ def cmd_run(args):
     return 0
 
 
+def cmd_gate(args):
+    if args.name not in gates.gate_names():
+        print("unknown gate %r; valid gates: %s" % (args.name, ", ".join(gates.gate_names())), file=sys.stderr)
+        return 2
+    problems = gates.run_gate(args.name, args.slug)
+    for p in problems:
+        report(p)
+    if not problems:
+        print("gate %s passed for %s" % (args.name, args.slug))
+    return 1 if problems else 0
+
+
 def cmd_cost(args):
     return cost.check(args.slug, args.transcripts)
 
@@ -157,13 +170,16 @@ def main(argv=None):
     rn.add_argument("--token-cap", dest="token_cap", type=int)
     rn.add_argument("--no-drafting", action="store_true")
     rsub.add_parser("status").add_argument("slug")
+    g = sub.add_parser("gate")
+    g.add_argument("name")
+    g.add_argument("slug")
     c = sub.add_parser("cost")
     c.add_argument("slug")
     c.add_argument("transcripts", nargs="+")
     args = ap.parse_args(argv)
     try:
         return {"search": cmd_search, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
-                "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "cost": cmd_cost}[args.cmd](args)
+                "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "gate": cmd_gate, "cost": cmd_cost}[args.cmd](args)
     except Problem as p:
         report(p)
         return 1
