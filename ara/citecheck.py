@@ -129,6 +129,14 @@ def verify_matrix(path, lib, needed):
             problems.append(Problem("%s line %d: peer_review_confirmed is %r" % (path, i, row["peer_review_confirmed"]),
                                     "only the user can confirm peer review (ProQuest 'Peer reviewed' filter)",
                                     "set it to unknown; the user changes it to yes after checking"))
+    shot = os.path.join(os.path.dirname(os.path.abspath(path)), "screening.csv")
+    if os.path.isfile(shot):  # legacy runs have a matrix but no screening.csv: nothing to check against
+        with open(shot, encoding="utf-8", newline="") as f:
+            included = {norm_doi(r.get("doi") or "") for r in csv.DictReader(f) if r.get("decision") == "include"}
+        for d in sorted(have - included):
+            problems.append(Problem("%s: %s is not an included paper in screening.csv" % (path, d),
+                                    "matrix rows must be papers that passed screening, so the review stays traceable",
+                                    "set its decision to include in %s, or remove the row" % shot))
     for d in sorted(needed - have):
         problems.append(Problem("%s: no matrix row for cited paper %s" % (path, d),
                                 "every cited paper needs extracted evidence", "add a row for %s" % d))

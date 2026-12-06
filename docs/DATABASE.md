@@ -60,8 +60,18 @@ each DOI or title). Counts are rows, so they always equal screening.csv:
 `doi, citation, research_question, method, sample, key_findings, limitations, evidence_from (abstract|full-text), peer_review_confirmed (yes|unknown)`
 
 ### quotes.csv
-`id (Q1..), doi, page, quote (verbatim), used_for` — `quote` must appear in `sources/<doi-slug>.txt` (or the
-abstract when evidence_from is abstract).
+`id (Q1..), doi, page, quote (verbatim), used_for` — columns exactly in this order; ids unique and `^Q\d+$`.
+Checked by `ara quotes check <slug>`, which reports every problem together (exit 1) or exits 0:
+- The DOI must be in the library and `include`d in screening.csv, and have a matrix.csv row; that row's `evidence_from`
+  picks the text searched: `abstract` searches `library/abstracts/<doi-slug>.txt`, `full-text` searches
+  `sources/<doi-slug>.txt` (missing file: put the PDF in `sources/` and run `ara corpus scan <slug>`).
+- `page` is the 1-based PDF page index into `sources/<doi-slug>.txt` (pages are split on `\f`): an integer, or `N-M` for a
+  quote spanning pages (pages N..M are searched joined). Full-text quotes need a page; abstract quotes must leave it empty.
+  A quote found on other pages than the one given is reported with the pages where it is.
+- A quote has at least 6 words after normalising.
+- Quote and source are normalised the same way: NFKC, ligatures expanded, curly quotes made straight, dashes to `-`,
+  soft hyphens removed, a hyphen at a line end before a lowercase letter joined, whitespace collapsed, casefolded.
+  Nothing else is forgiven: one changed word or number is a miss, and the fix shows the closest passage with its ratio.
 
 ### provenance.jsonl
 `{ts, section, author: ai|user, sha256, words}` one line per drafted or user-edited section.

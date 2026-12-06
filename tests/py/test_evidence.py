@@ -1,0 +1,297 @@
+import contextlib
+import csv
+import io
+import os
+import random
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+from ara import citecheck, cli, evidence, library, paths, run, screening
+
+SENT = "Family firms that plan succession early keep control across generations"
+SENT2 = "Digital adoption in small firms rose by 42 percent between 2015 and 2020"
+MATRIX_COLS = citecheck.MATRIX_COLUMNS
+
+
+def slug_of(doi):
+    return "".join(c if c.isalnum() else "-" for c in doi).strip("-")
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = mock.patch.dict(os.environ, {"ARA_WORKSPACE": self.tmp.name})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        run.new("my-paper", {"topic": "family firms"})
+        self.dir = paths.run_dir("my-paper")
+        self.recs, self.srows, self.mrows = [], [], []
+
+    def paper(self, doi="10.1/aaa", evidence_from="full-text", pages=None, abstract=None, included=True,
+              in_library=True, in_matrix=True):
+        """Register a paper. pages: list of page strings written to sources/ joined with form feeds."""
+        if in_library:
+            self.recs.append({"doi": doi, "title": "T " + doi})
+            library.save(self.recs)
+        self.srows.append({"doi": doi, "title": "T", "year": "2020", "origin": "search", "query_id": "Q1",
+                           "decision": "include" if included else "exclude",
+                           "reason_code": "" if included else "OFF_TOPIC", "note": ""})
+        screening.save("my-paper", self.srows)
+        if in_matrix:
+            row = {c: "x" for c in MATRIX_COLS}
+            row.update(doi=doi, evidence_from=evidence_from, peer_review_confirmed="unknown")
+            self.mrows.append(row)
+            with open(os.path.join(self.dir, "matrix.csv"), "w", encoding="utf-8", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=MATRIX_COLS, lineterminator="\n")
+                w.writeheader()
+                w.writerows(self.mrows)
+        if pages is not None:
+            with open(os.path.join(self.dir, "sources", slug_of(doi) + ".txt"), "w", encoding="utf-8") as f:
+                f.write("\f".join(pages))
+        if abstract is not None:
+            d = paths.abstracts_dir()
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, slug_of(doi) + ".txt"), "w", encoding="utf-8") as f:
+                f.write(abstract + "\n")
+
+    def quotes(self, *rows, header=None):
+        with open(os.path.join(self.dir, "quotes.csv"), "w", encoding="utf-8", newline="") as f:
+            w = csv.writer(f, lineterminator="\n")
+            w.writerow(header or evidence.COLUMNS)
+            for r in rows:
+                w.writerow(r)
+
+    def check(self):
+        return evidence.check_quotes("my-paper")
+
+    def whats(self):
+        return [p.what for p in self.check()]
+
+    def text(self):
+        return "\n".join("%s | %s | %s" % (p.what, p.why, p.fix) for p in self.check())
+
+
+class NormaliseTest(unittest.TestCase):
+    def test_steps(self):
+        n = evidence.normalise
+        self.assertEqual(n("The  \n  Firms"), "the firms")
+        self.assertEqual(n("“quoted” and ‘it’s’"), "\"quoted\" and 'it's'")
+        self.assertEqual(n("eﬃcient \ufb01rms ﬂow"), "efficient firms flow")
+        self.assertEqual(n("a–b—c−d‐e"), "a-b-c-d-e")
+        self.assertEqual(n("inter\u00adnational"), "international")
+        self.assertEqual(n("inter-\nnational"), "international")
+        self.assertEqual(n("inter-  \n  national"), "international")
+
+    def test_hyphens_kept_when_genuine(self):
+        n = evidence.normalise
+        self.assertEqual(n("a well-known effect"), "a well-known effect")
+        self.assertEqual(n("pre-\n1990 data"), "pre- 1990 data")      # next char is not lowercase
+        self.assertEqual(n("Smith-\nJones"), "smith- jones")          # next char is uppercase
+
+
+class QuoteCheckTest(Base):
+    def test_exact_quote_is_clean(self):
+        self.paper(pages=["intro", "He wrote: %s. Next." % SENT])
+        self.quotes(["Q1", "10.1/AAA", "2", SENT, "claim"])
+        self.assertEqual(self.check(), [])
+
+    def test_text_variants_match(self):
+        variants = [
+            "Family firms that plan succession\nearly keep control   across generations",
+            "Family \ufb01rms that plan succession early keep control across generations",
+            "Family firms that plan succes-\nsion early keep control across generations",
+            "Family firms that plan suc\u00adcession early keep control across generations",
+            "FAMILY FIRMS that plan succession early keep control across generations",
+        ]
+        for v in variants:
+            with self.subTest(v=v):
+                self.setUp()
+                self.paper(pages=["x " + v + " y"])
+                self.quotes(["Q1", "10.1/aaa", "1", SENT, ""])
+                self.assertEqual(self.check(), [])
+
+    def test_curly_quotes_and_dashes_in_the_quote(self):
+        self.paper(pages=['She said "it\'s a well-known, high-risk plan" in 2020.'])
+        self.quotes(["Q1", "10.1/aaa", "1", "“it’s a well–known, high—risk plan” in 2020", ""])
+        self.assertEqual(self.check(), [])
+
+    def test_one_changed_word_fails(self):
+        self.paper(pages=["x " + SENT + " y"])
+        self.quotes(["Q1", "10.1/aaa", "1", SENT.replace("plan", "avoid"), ""])
+        self.assertEqual(len(self.check()), 1)
+
+    def test_one_changed_number_fails(self):
+        self.paper(pages=["x " + SENT2 + " y"])
+        self.quotes(["Q1", "10.1/aaa", "1", SENT2.replace("42", "43"), ""])
+        self.assertEqual(len(self.check()), 1)
+        self.quotes(["Q1", "10.1/aaa", "1", SENT2, ""])
+        self.assertEqual(self.check(), [])
+
+    def test_miss_shows_closest_passage_and_ratio(self):
+        self.paper(pages=["noise words here. " + SENT2 + ". more noise"])
+        self.quotes(["Q1", "10.1/aaa", "1", SENT2.replace("42", "43"), ""])
+        t = self.text()
+        self.assertIn("closest passage", t)
+        self.assertIn("rose by 42 percent", t)
+        self.assertRegex(t, r"ratio 0\.\d\d")
+
+    def test_wrong_page_names_the_right_page(self):
+        self.paper(pages=["one", "two", "three " + SENT])
+        self.quotes(["Q1", "10.1/aaa", "2", SENT, ""])
+        t = self.text()
+        self.assertIn("page 3", t)
+        self.assertEqual(len(self.check()), 1)
+
+    def test_page_span(self):
+        self.paper(pages=["a", "Family firms that plan succession", "early keep control across generations", "d"])
+        self.quotes(["Q1", "10.1/aaa", "2-3", SENT, ""])
+        self.assertEqual(self.check(), [])
+        self.quotes(["Q1", "10.1/aaa", "2", SENT, ""])
+        self.assertEqual(len(self.check()), 1)
+        self.quotes(["Q1", "10.1/aaa", "3-4", SENT, ""])
+        self.assertIn("page 2-3", self.text())
+
+    def test_page_forms(self):
+        self.paper(pages=["a " + SENT, "b"])
+        for bad in ("", "p. 1", "one", "2-1", "0", "3", "1-3", "1,2", "-1"):
+            with self.subTest(page=bad):
+                self.quotes(["Q1", "10.1/aaa", bad, SENT, ""])
+                self.assertEqual(len(self.check()), 1, self.text())
+        self.quotes(["Q1", "10.1/aaa", "1-2", SENT, ""])
+        self.assertEqual(self.check(), [])
+
+    def test_short_quote_rejected(self):
+        self.paper(pages=["x family firms keep control y"])
+        self.quotes(["Q1", "10.1/aaa", "1", "family firms keep control", ""])
+        self.assertIn("6 words", self.text())
+        self.quotes(["Q1", "10.1/aaa", "1", "family firms keep control y", ""])
+        self.assertIn("6 words", self.text())   # 5 words
+        self.quotes(["Q1", "10.1/aaa", "1", "x family firms keep control y", ""])
+        self.assertEqual(self.check(), [])      # exactly 6
+
+    def test_abstract_only_source(self):
+        self.paper(evidence_from="abstract", abstract="Intro. " + SENT + ". Outro.")
+        self.quotes(["Q1", "10.1/aaa", "", SENT, ""])
+        self.assertEqual(self.check(), [])
+        self.quotes(["Q1", "10.1/aaa", "1", SENT, ""])      # abstract quotes must have no page
+        self.assertIn("page", self.text())
+        self.assertEqual(len(self.check()), 1)
+
+    def test_abstract_text_is_not_accepted_for_full_text_row(self):
+        self.paper(evidence_from="full-text", abstract=SENT)
+        self.quotes(["Q1", "10.1/aaa", "1", SENT, ""])
+        t = self.text()
+        self.assertIn("python3 -m ara corpus scan my-paper", t)
+        self.assertIn("sources/", t)
+
+    def test_full_text_text_is_not_accepted_for_abstract_row(self):
+        self.paper(evidence_from="abstract", pages=[SENT], abstract="Something else entirely here, six words plus.")
+        self.quotes(["Q1", "10.1/aaa", "", SENT, ""])
+        self.assertEqual(len(self.check()), 1)
+
+    def test_missing_abstract_file(self):
+        self.paper(evidence_from="abstract")
+        self.quotes(["Q1", "10.1/aaa", "", SENT, ""])
+        self.assertIn("abstract", self.text())
+
+    def test_no_matrix_row(self):
+        self.paper(pages=[SENT], in_matrix=False)
+        self.quotes(["Q1", "10.1/aaa", "1", SENT, ""])
+        t = self.text()
+        self.assertIn("matrix", t)
+        self.assertEqual(len(self.check()), 1)
+
+    def test_doi_must_be_in_library_and_included(self):
+        self.paper(doi="10.1/aaa", pages=[SENT], in_library=False)
+        self.paper(doi="10.1/bbb", pages=[SENT], included=False)
+        self.quotes(["Q1", "10.1/aaa", "1", SENT, ""], ["Q2", "10.1/bbb", "1", SENT, ""])
+        ws = self.whats()
+        self.assertEqual(len(ws), 2)
+        self.assertTrue(any("10.1/aaa" in w and "library" in w for w in ws))
+        self.assertTrue(any("10.1/bbb" in w and "include" in w for w in ws))
+
+    def test_doi_with_url_prefix_is_normalised(self):
+        self.paper(pages=[SENT])
+        self.quotes(["Q1", "https://doi.org/10.1/AAA", "1", SENT, ""])
+        self.assertEqual(self.check(), [])
+
+    def test_ids_unique_and_well_formed(self):
+        self.paper(pages=[SENT])
+        self.quotes(["Q1", "10.1/aaa", "1", SENT, ""], ["Q1", "10.1/aaa", "1", SENT, ""], ["x2", "10.1/aaa", "1", SENT, ""])
+        ws = self.whats()
+        self.assertEqual(len(ws), 2)
+        self.assertTrue(any("duplicate" in w.lower() for w in ws))
+        self.assertTrue(any("x2" in w for w in ws))
+
+    def test_wrong_columns_is_one_problem(self):
+        self.paper(pages=[SENT])
+        self.quotes(["Q1", "10.1/aaa", "1", SENT, ""], header=["id", "doi", "quote", "page", "used_for"])
+        self.assertEqual(len(self.check()), 1)
+        self.quotes(header=["id", "doi", "page"])
+        self.assertEqual(len(self.check()), 1)
+
+    def test_missing_quotes_file_is_a_problem(self):
+        self.assertEqual(len(self.check()), 1)
+
+    def test_all_problems_reported_together(self):
+        self.paper(pages=["a " + SENT])
+        self.quotes(["Q1", "10.1/aaa", "1", SENT + " zzz", ""], ["Q2", "10.1/aaa", "1", "too short", ""],
+                    ["Q3", "10.1/aaa", "1", SENT, ""])
+        self.assertEqual(len(self.check()), 2)
+
+    def test_cli(self):
+        self.paper(pages=[SENT])
+        self.quotes(["Q1", "10.1/aaa", "1", SENT, ""])
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(cli.main(["quotes", "check", "my-paper"]), 0)
+        self.assertIn("1 quote", out.getvalue())
+        self.quotes(["Q1", "10.1/aaa", "1", SENT + " nope", ""], ["Q2", "10.1/aaa", "1", "short", ""])
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(cli.main(["quotes", "check", "my-paper"]), 1)
+        self.assertEqual(err.getvalue().count("WHAT:"), 2)
+
+    def test_large_source_is_fast(self):
+        rnd = random.Random(7)
+        vocab = ["w%d" % i for i in range(5000)]
+        pages = [" ".join(rnd.choice(vocab) for _ in range(550)) for _ in range(300)]   # ~1 MB
+        self.assertGreater(sum(len(p) for p in pages), 900000)
+        self.paper(pages=pages)
+        near = " ".join(pages[150].split()[10:22])
+        self.quotes(["Q1", "10.1/aaa", "151", near, ""], ["Q2", "10.1/aaa", "1-300", near.replace("w", "v", 1), ""])
+        t0 = time.time()
+        probs = self.check()
+        dt = time.time() - t0
+        print("1MB check: %.2fs" % dt)
+        self.assertEqual(len(probs), 1)
+        self.assertLess(dt, 2.5)
+
+
+class MatrixIncludedTest(Base):
+    def verify(self):
+        return citecheck.verify_matrix(os.path.join(self.dir, "matrix.csv"), library.by_doi(library.load()), set())
+
+    def test_matrix_doi_must_be_included(self):
+        self.paper(doi="10.1/aaa")
+        self.paper(doi="10.1/bbb", included=False)
+        ps = self.verify()
+        self.assertEqual(len(ps), 1)
+        self.assertIn("10.1/bbb", ps[0].what)
+        self.assertIn("include", ps[0].what + ps[0].why)
+
+    def test_included_matrix_is_clean(self):
+        self.paper(doi="10.1/aaa")
+        self.assertEqual(self.verify(), [])
+
+    def test_legacy_run_without_screening_csv_is_skipped(self):
+        self.paper(doi="10.1/aaa", included=False)
+        os.remove(os.path.join(self.dir, "screening.csv"))
+        self.assertEqual(self.verify(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

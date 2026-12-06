@@ -8,17 +8,19 @@
   verify <file.md>... [--matrix FILE] [--refs-only]
   run new <slug> --topic T [...]     run status <slug>
   corpus scan <slug>
+  quotes check <slug>
   gate <name> <slug>
   cost <slug> <transcript>...
 """
 import argparse
+import csv
 import datetime
 import json
 import os
 import re
 import sys
 
-from ara import apa, citecheck, corpus, cost, gates, library, paths, run, screening
+from ara import apa, citecheck, corpus, cost, evidence, gates, library, paths, run, screening
 from ara.adapters import openalex
 from ara.util import Problem, report
 
@@ -155,6 +157,17 @@ def cmd_corpus(args):
     return 0
 
 
+def cmd_quotes(args):
+    problems = evidence.check_quotes(args.slug)
+    for p in problems:
+        report(p)
+    if not problems:
+        with open(os.path.join(paths.run_dir(args.slug), "quotes.csv"), encoding="utf-8", newline="") as f:
+            n = max(0, sum(1 for _ in csv.reader(f)) - 1)
+        print("quotes ok: %d quote%s in %s found in the stored source text" % (n, "" if n == 1 else "s", args.slug))
+    return 1 if problems else 0
+
+
 def cmd_gate(args):
     if args.name not in gates.gate_names():
         print("unknown gate %r; valid gates: %s" % (args.name, ", ".join(gates.gate_names())), file=sys.stderr)
@@ -214,6 +227,9 @@ def main(argv=None):
     co = sub.add_parser("corpus")
     csub = co.add_subparsers(dest="corpus_cmd", required=True)
     csub.add_parser("scan").add_argument("slug")
+    qu = sub.add_parser("quotes")
+    qsub = qu.add_subparsers(dest="quotes_cmd", required=True)
+    qsub.add_parser("check").add_argument("slug")
     g = sub.add_parser("gate")
     g.add_argument("name")
     g.add_argument("slug")
@@ -230,7 +246,7 @@ def main(argv=None):
             ap.error("--out cannot be combined with --run (raw files go to runs/<slug>/raw/)")
     try:
         return {"search": cmd_search, "prisma": cmd_prisma, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
-                "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "corpus": cmd_corpus, "gate": cmd_gate, "cost": cmd_cost}[args.cmd](args)
+                "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "corpus": cmd_corpus, "quotes": cmd_quotes, "gate": cmd_gate, "cost": cmd_cost}[args.cmd](args)
     except Problem as p:
         report(p)
         return 1
