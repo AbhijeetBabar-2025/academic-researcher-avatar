@@ -60,7 +60,7 @@
     {
       "id": "academic-approvals-shell",
       "tool": "^Bash$",
-      "match": "^(?=.*((?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b)).*workspace/runs/[^/\\s]+/approvals/",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))(?=[\\s\\S]*workspace/runs/)[\\s\\S]*(?<![\\w.-])approvals(?![\\w.-])",
       "what": "Shell write to approvals/ blocked",
       "why": "approvals/ holds the human's sign-offs; nothing the agent runs may create or change them, including python3 -m ara.",
       "fix": "Reading is fine (cat, ls, jq). To approve, the user runs: bash scripts/stage.sh approve <slug> <name> [note]"
@@ -72,6 +72,30 @@
       "what": "Editing run.json by hand blocked",
       "why": "run.json is the validated intake of the paper; a hand edit could break the schema or the disclosure setting.",
       "fix": "Create runs with: python3 -m ara run new <slug> --topic <topic>. Ask the user to change settings."
+    },
+    {
+      "id": "academic-run-manifest-shell",
+      "tool": "^Bash$",
+      "match": "^(?![\\s\\S]*-m\\s+ara\\b)(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))(?=[\\s\\S]*workspace/runs/)[\\s\\S]*(?<![\\w.-])run\\.json",
+      "what": "Shell write to run.json blocked",
+      "why": "Only python3 -m ara may write run.json; a shell edit could raise the token cap or turn off disclosure.",
+      "fix": "Create runs with: python3 -m ara run new <slug> --topic <topic>. Reading with cat or jq is fine; ask the user to change settings."
+    },
+    {
+      "id": "academic-guard-rules-edit",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "avatars/[^/]+/guardrails\\.json",
+      "what": "Editing guard rules blocked",
+      "why": "The agent must not loosen its own guard; rule changes are a human edit.",
+      "fix": "Tell the user which rule in avatars/<name>/guardrails.json should change and why; they edit it themselves."
+    },
+    {
+      "id": "academic-guard-rules-shell",
+      "tool": "^Bash$",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))[\\s\\S]*avatars/[^/\\s]+/guardrails\\.json",
+      "what": "Shell write to guard rules blocked",
+      "why": "The agent must not loosen its own guard; rule changes are a human edit.",
+      "fix": "Tell the user which rule in avatars/<name>/guardrails.json should change and why. Reading with cat or jq is fine."
     },
     {
       "id": "academic-proquest-automation",
