@@ -22,18 +22,46 @@ _TRANS = dict((ord(k), v) for k, v in dict(_LIGATURES, **_QUOTES).items())
 _TRANS.update((ord(c), "-") for c in _DASHES)
 _TRANS[0xAD] = None
 _LINE_HYPHEN = re.compile(r"-[^\S\n]*\n\s*(\S)")
+MARK = "\x00"
+# Superscript and subscript digits and signs: NFKC would turn "5\u00b9" into "51", so they become a space first.
+_SUPSUB = dict((c, " ") for c in [0xB2, 0xB3, 0xB9] + list(range(0x2070, 0x208F)) if c not in (0x2071, 0x2072, 0x2073))
 
 
 def _join(m):
-    return m.group(1) if m.group(1).islower() else m.group(0)
+    return MARK + m.group(1) if m.group(1).islower() else m.group(0)
+
+
+def normalise_marked(text):
+    """Normalise, but leave MARK where a line-end hyphen before a lowercase letter was joined: the hyphen may
+    have been a syllable break or part of a real compound, and only the quote can say which."""
+    text = unicodedata.normalize("NFKC", text.translate(_SUPSUB)).translate(_TRANS)
+    text = _LINE_HYPHEN.sub(_join, text)
+    return " ".join(text.split()).casefold()
 
 
 def normalise(text):
-    """Make quote and source comparable: NFKC, ligatures, straight quotes, dashes to '-', soft hyphens removed,
-    a hyphen at a line end before a lowercase letter joined, whitespace collapsed, casefolded."""
-    text = unicodedata.normalize("NFKC", text).translate(_TRANS)
-    text = _LINE_HYPHEN.sub(_join, text)
-    return " ".join(text.split()).casefold()
+    """Make quote and source comparable: superscripts dropped, NFKC, ligatures, straight quotes, dashes to '-',
+    soft hyphens removed, a hyphen at a line end before a lowercase letter joined, whitespace collapsed, casefolded."""
+    return normalise_marked(text).replace(MARK, "")
+
+
+def pattern(quote_marked):
+    """A regex for a normalised quote (with MARKs) that matches normalised source text (with MARKs) on word
+    boundaries: nothing word-like, '.', '-' or '+' before it (so 15 is not 5, -0.3 is not 0.3, unrelated is not
+    related), no word character after it. A '-' in the quote matches a real hyphen or a MARK; a MARK in the quote
+    matches a hyphen, a MARK or nothing; between two letters a MARK in the source is skipped (syllable break).
+    Written 'longterm' also matches 'long-term' split at a line end (documented, harmless)."""
+    out = []
+    for i, c in enumerate(quote_marked):
+        if c == MARK:
+            out.append("(?:-|\x00)?")
+        elif c == "-":
+            out.append("(?:-|\x00)")
+        else:
+            out.append(re.escape(c))
+            if c.isalpha() and quote_marked[i + 1:i + 2].isalpha():
+                out.append("\x00?")
+    return re.compile("(?<![\\w.\\-+\x00])" + "".join(out) + "(?!\\w)")
 
 
 def closest(qwords, text):
@@ -78,16 +106,20 @@ def _matrix_evidence(slug):
 
 
 def _page_range(page, npages):
-    """(first, last) 1-based from a page locator, or an error string."""
+    """(first, last) 1-based from a page locator, or (what, fix) strings on error. A span is two adjacent pages."""
+    fix = "use a number from 1 to %d, or N-M with M = N+1" % npages
     m = PAGE_RE.match(page)
     if not m:
-        return "page %r is not a number or a span like 4-5" % page
+        return "page %r is not a number or a span like 4-5" % page, fix
     a = int(m.group(1))
     b = int(m.group(2) or a)
     if a < 1 or b < a:
-        return "page %r is not a valid 1-based page or span" % page
+        return "page %r is not a valid 1-based page or span" % page, fix
+    if m.group(2) and b != a + 1:
+        return ("page span %r is wider than two pages" % page,
+                "give the page where the quote starts and use at most a 2-page span, like %d-%d" % (a, a + 1))
     if b > npages:
-        return "page %r is beyond the %d pages of the stored text" % (page, npages)
+        return "page %r is beyond the %d pages of the stored text" % (page, npages), fix
     return a, b
 
 
@@ -148,7 +180,9 @@ def check_quotes(slug):
                                     "the checker needs to know where to look",
                                     "set evidence_from to abstract or full-text in matrix.csv"))
             continue
-        norm_q = normalise(row["quote"] or "")
+        marked_q = normalise_marked(row["quote"] or "")
+        norm_q = marked_q.replace(MARK, "")
+        rx = pattern(marked_q)
         if len(norm_q.split()) < MIN_WORDS:
             problems.append(Problem("quote %s is shorter than %d words" % (qid, MIN_WORDS),
                                     "a very short quote matches almost any text, so it proves nothing",
@@ -167,7 +201,7 @@ def check_quotes(slug):
                                         "abstract quotes are checked against workspace/library/abstracts/",
                                         "run python3 -m ara add %s to fetch it, or use a full-text source" % doi))
                 continue
-            if norm_q not in normalise(_read(path)):
+            if not rx.search(normalise_marked(_read(path))):
                 problems.append(_miss("the abstract of %s" % doi, qid, norm_q, normalise(_read(path))))
             continue
         path = os.path.join(paths.run_dir(slug), "sources", dslug + ".txt")
@@ -177,31 +211,38 @@ def check_quotes(slug):
                                     "put the PDF in runs/%s/sources/ and run python3 -m ara corpus scan %s" % (slug, slug)))
             continue
         if path not in cache:
-            cache[path] = [normalise(p) for p in _read(path).split("\f")]
-        pages = cache[path]
+            cache[path] = (_read(path).split("\f"), {})
+        raw, marked = cache[path]
+
+        def text_of(a, b):
+            """Normalised text of pages a..b (1-based); raw pages are joined by a newline first so a line-end
+            hyphen at a page break is joined like any other."""
+            key = (a, b)
+            if key not in marked:
+                marked[key] = normalise_marked("\n".join(raw[a - 1:b]))
+            return marked[key]
+
         if not page:
             problems.append(Problem("quote %s: no page for a full-text quote" % qid,
                                     "a reader must be able to find the quote", "set page to the PDF page number, or N-M for a span"))
             continue
-        span = _page_range(page, len(pages))
-        if isinstance(span, str):
-            problems.append(Problem("quote %s: %s" % (qid, span), "page is the 1-based PDF page index into the stored text",
-                                    "use a number from 1 to %d, or N-M" % len(pages)))
+        span = _page_range(page, len(raw))
+        if isinstance(span[0], str):
+            problems.append(Problem("quote %s: %s" % (qid, span[0]),
+                                    "page is the 1-based PDF page index into the stored text", span[1]))
             continue
         a, b = span
-        searched = " ".join(pages[a - 1:b])
-        if norm_q in searched:
+        searched = text_of(a, b)
+        if rx.search(searched):
             continue
-        found = [n for n in range(1, len(pages) + 1) if norm_q in pages[n - 1]]
+        found = [str(n) for n in range(1, len(raw) + 1) if rx.search(text_of(n, n))]
         if not found:
-            found = [(x, y) for x in range(1, len(pages)) for y in (x + 1,) if norm_q in pages[x - 1] + " " + pages[x]]
-            found = ["%d-%d" % f for f in found[:3]]
+            found = ["%d-%d" % (n, n + 1) for n in range(1, len(raw)) if rx.search(text_of(n, n + 1))][:3]
         if found:
             where = ", ".join("page %s" % n for n in found[:5])
             problems.append(Problem("quote %s is not on page %s of %s" % (qid, page, doi),
                                     "the quote is in the stored text, but not where page says",
                                     "set page to the right one: found on %s" % where))
         else:
-            problems.append(_miss("pages %s of %s" % (page, doi), qid, norm_q, searched))
+            problems.append(_miss("pages %s of %s" % (page, doi), qid, norm_q, searched.replace(MARK, "")))
     return problems
-

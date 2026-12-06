@@ -262,13 +262,76 @@ class QuoteCheckTest(Base):
         self.assertGreater(sum(len(p) for p in pages), 900000)
         self.paper(pages=pages)
         near = " ".join(pages[150].split()[10:22])
-        self.quotes(["Q1", "10.1/aaa", "151", near, ""], ["Q2", "10.1/aaa", "1-300", near.replace("w", "v", 1), ""])
+        self.quotes(["Q1", "10.1/aaa", "151", near, ""], ["Q2", "10.1/aaa", "150-151", near.replace("w", "v", 1), ""])
         t0 = time.time()
         probs = self.check()
         dt = time.time() - t0
         print("1MB check: %.2fs" % dt)
         self.assertEqual(len(probs), 1)
         self.assertLess(dt, 2.5)
+
+
+class FixRound1Test(Base):
+    def rejects(self, source, quote, page="1", pages=None):
+        self.setUp()
+        self.paper(pages=pages or [source])
+        self.quotes(["Q1", "10.1/aaa", page, quote, ""])
+        self.assertEqual(len(self.check()), 1, "accepted: %r in %r" % (quote, source))
+
+    def accepts(self, source, quote, page="1", pages=None):
+        self.setUp()
+        self.paper(pages=pages or [source])
+        self.quotes(["Q1", "10.1/aaa", page, quote, ""])
+        self.assertEqual(self.check(), [], "rejected: %r in %r" % (quote, source))
+
+    def test_match_must_respect_boundaries(self):
+        self.rejects("15% of students reported higher anxiety after", "5% of students reported higher anxiety after")
+        self.rejects("the effect was -0.3 standard deviations in year two", "0.3 standard deviations in year two")
+        self.rejects("the effect was +0.3 standard deviations in year two", "0.3 standard deviations in year two")
+        self.rejects("The treated schools showed gains of 125 points", "the treated schools showed gains of 12")
+        self.rejects("Stress was unrelated to grades in every cohort we studied", "related to grades in every cohort we studied")
+        self.rejects("We cannot confirm that family firms outperform others", "not confirm that family firms outperform others")
+        self.rejects("a value of 1.5 standard deviations in year two", "5 standard deviations in year two")
+
+    def test_boundary_allows_punctuation_and_sentence_edges(self):
+        self.accepts("the effect was 0.3 standard deviations in year two.", "0.3 standard deviations in year two.")
+        self.accepts("the effect was 0.3 standard deviations in year two.", "0.3 standard deviations in year two")
+        self.accepts("(the effect was 0.3 standard deviations in year two), and", "the effect was 0.3 standard deviations in year two")
+        self.accepts("said: \"the effect was 0.3 standard deviations in year two\"", "the effect was 0.3 standard deviations in year two")
+
+    def test_wrong_page_search_respects_boundaries(self):
+        self.setUp()
+        self.paper(pages=["one", "15% of students reported higher anxiety after"])
+        self.quotes(["Q1", "10.1/aaa", "1", "5% of students reported higher anxiety after", ""])
+        self.assertNotIn("page 2", self.text())
+
+    def test_real_compound_split_at_line_end(self):
+        src = "firms with a long-\nterm orien-\ntation toward family control"
+        self.accepts(src, "a long-term orientation toward family control")
+        self.accepts(src, "with a long-term orientation toward family")
+        self.accepts("firms with a organi-\nzation toward family control", "with a organization toward family control")
+        self.accepts("firms with long-term orientation toward family control", "with long-term orientation toward family control")
+        self.accepts(src, "firms with a long-\nterm orien-\ntation toward family control")
+        self.rejects(src, "with a long-team orientation toward family control")
+
+    def test_hyphenation_across_page_break_in_span(self):
+        self.accepts("x", "a well-established result in the field", page="1-2",
+                     pages=["intro text, a well-estab-", "lished result in the field. More."])
+
+    def test_superscripts_do_not_become_digits(self):
+        self.rejects("sales increased by 5\u00b9 percent over the year", "sales increased by 51 percent over the year")
+        self.rejects("sales increased by 5\u2081 percent over the year", "sales increased by 51 percent over the year")
+        self.rejects("sales increased by 5\u207a percent over the year", "sales increased by 5+ percent over the year")
+
+    def test_span_limited_to_two_pages(self):
+        self.setUp()
+        self.paper(pages=["a " + SENT, "b", "c", "d"])
+        self.quotes(["Q1", "10.1/aaa", "1-3", SENT, ""])
+        t = self.text()
+        self.assertEqual(len(self.check()), 1)
+        self.assertIn("at most a 2-page span", t)
+        self.quotes(["Q1", "10.1/aaa", "1-2", SENT, ""])
+        self.assertEqual(self.check(), [])
 
 
 class MatrixIncludedTest(Base):

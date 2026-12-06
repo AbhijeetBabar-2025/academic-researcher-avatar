@@ -66,11 +66,16 @@ Checked by `ara quotes check <slug>`, which reports every problem together (exit
   picks the text searched: `abstract` searches `library/abstracts/<doi-slug>.txt`, `full-text` searches
   `sources/<doi-slug>.txt` (missing file: put the PDF in `sources/` and run `ara corpus scan <slug>`).
 - `page` is the 1-based PDF page index into `sources/<doi-slug>.txt` (pages are split on `\f`): an integer, or `N-M` for a
-  quote spanning pages (pages N..M are searched joined). Full-text quotes need a page; abstract quotes must leave it empty.
+  quote spanning two pages (R20: M must be N+1; wider spans are rejected, give the page where the quote starts; the raw pages
+  are joined with a newline before normalising, so a line-end hyphen at the page break is joined). Full-text quotes need a page; abstract quotes must leave it empty.
   A quote found on other pages than the one given is reported with the pages where it is.
 - A quote has at least 6 words after normalising.
 - Quote and source are normalised the same way: NFKC, ligatures expanded, curly quotes made straight, dashes to `-`,
   soft hyphens removed, a hyphen at a line end before a lowercase letter joined, whitespace collapsed, casefolded.
+  Superscript and subscript digits and signs become a space (so `5¹` is never `51`). A match must start and end on a word
+  boundary: no word character, `.`, `-` or `+` just before it and no word character just after it, so `5%` is not found in
+  `15%`, `0.3` not in `-0.3`, and `related` not in `unrelated`. A source hyphen at a line end is kept as a marker that
+  matches either a hyphen or nothing in the quote, so both `long-term` and a syllable break `organi-zation` match.
   Nothing else is forgiven: one changed word or number is a miss, and the fix shows the closest passage with its ratio.
 
 ### provenance.jsonl
