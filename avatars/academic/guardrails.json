@@ -92,9 +92,9 @@
     {
       "id": "academic-guard-rules-shell",
       "tool": "^Bash$",
-      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))(?=[\\s\\S]*avatars/)[\\s\\S]*(?<![\\w.-])guardrails\\.json",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))[\\s\\S]*(?<![\\w.-])guardrails\\.json",
       "what": "Shell write to guard rules blocked",
-      "why": "The agent must not loosen its own guard; rule changes are a human edit.",
+      "why": "The agent must not loosen its own guard; rule changes are a human edit. The agent cannot track the working directory, so every shell write to any guardrails.json is blocked; humans edit guard rules outside the agent.",
       "fix": "Tell the user which rule in avatars/<name>/guardrails.json should change and why. Reading with cat or jq is fine."
     },
     {
