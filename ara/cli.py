@@ -3,7 +3,7 @@
   search "<query>" [--from YEAR] [--to YEAR] [--limit N] [--out FILE]
   search "<query>" --run SLUG --qid Q1 [--limit N]    prisma SLUG
   add <doi>... [--allow-type]
-  apa [<doi>...]          cite <doi>...
+  apa [<doi>...] [--run SLUG]      cite <doi>... [--run SLUG]   (a/b suffixes for same author and year)
   title <doi> "<title>" | --clear
   verify <file.md>... [--matrix FILE] [--refs-only]
   run new <slug> --topic T [...]     run status <slug>
@@ -80,13 +80,20 @@ def cmd_prisma(args):
     return 0
 
 
+def _suffixes(slug):
+    """APA a/b suffixes over the run's included papers, or over the whole library without a run."""
+    lib = library.load()
+    return apa.suffixes(library.lookup(lib, screening.included_dois(slug)) if slug else lib)
+
+
 def cmd_refs(args):
     dois = screening.included_dois(args.slug)
     if not dois:
         raise Problem("run %s has no included papers" % args.slug, "references are generated from the included rows of screening.csv",
                       "screen the papers, then run: python3 -m ara prisma %s" % args.slug)
+    sfx = _suffixes(args.slug)
     for r in library.lookup(library.load(), dois):
-        print(apa.reference(r))
+        print(apa.reference(r, sfx.get(r["doi"], "")))
     return 0
 
 
@@ -103,8 +110,9 @@ def cmd_add(args):
 
 
 def cmd_apa(args):
+    sfx = _suffixes(args.run)
     for r in library.lookup(library.load(), args.dois):
-        print(apa.reference(r))
+        print(apa.reference(r, sfx.get(r["doi"], "")))
     return 0
 
 
@@ -129,8 +137,9 @@ def cmd_title(args):
 
 
 def cmd_cite(args):
+    sfx = _suffixes(args.run)
     for r in library.lookup(library.load(), args.dois):
-        p, n = apa.citations(r)
+        p, n = apa.citations(r, sfx.get(r["doi"], ""))
         print("%s  |  %s  |  %s" % (p, n, r["doi"]))
     return 0
 
@@ -217,7 +226,9 @@ def main(argv=None):
     t.add_argument("text", nargs="?")
     t.add_argument("--clear", action="store_true")
     for name in ("apa", "cite"):
-        sub.add_parser(name).add_argument("dois", nargs="*")
+        sp = sub.add_parser(name)
+        sp.add_argument("dois", nargs="*")
+        sp.add_argument("--run")
     v = sub.add_parser("verify")
     v.add_argument("files", nargs="+")
     v.add_argument("--matrix")

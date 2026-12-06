@@ -1,10 +1,11 @@
 """Stage gates: run_gate(name, slug) returns a list of Problems; an empty list means the gate passes."""
 import csv
+import hashlib
 import json
 import os
 import re
 
-from ara import citecheck, evidence, library, paths, run, screening
+from ara import apa, citecheck, evidence, library, paths, run, screening
 from ara.util import Problem
 
 BRIEF_HEADINGS = ["Question", "Sub-questions", "Inclusion criteria", "Exclusion criteria",
@@ -94,22 +95,67 @@ def _section_text(text, name):
     return None
 
 
-def gate_research(slug):
-    problems = gate_intake(slug)
-    if problems:
-        return problems
-    d = paths.run_dir(slug)
+_LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+
+
+def _units(findings):
+    """Claims in Findings: each blank-line paragraph, and each list item inside a paragraph."""
+    out = []
+    for block in _paragraphs(findings):
+        items, lead = [], []
+        for line in block.splitlines():
+            if _LIST_ITEM.match(line):
+                items.append(line.strip())
+            elif items:
+                items[-1] += " " + line.strip()
+            else:
+                lead.append(line.strip())
+        if items:
+            out += items
+            if lead and not " ".join(lead).rstrip().endswith(":"):
+                out.append(" ".join(lead))
+        else:
+            out.append(" ".join(lead))
+    return out
+
+
+def _approval_problem(slug, d):
+    """A Problem unless approvals/research-plan.json is a human approval of this exact run.json, else None."""
     approval = os.path.join(d, "approvals", "research-plan.json")
+    line = "bash scripts/stage.sh approve %s research-plan" % slug
     try:
         with open(approval, encoding="utf-8") as f:
-            ok = json.load(f).get("approved_by") == "human"
-    except (OSError, ValueError, AttributeError):
-        ok = False
-    if not ok:
-        problems.append(Problem("the research plan has no human approval for %s" % slug,
-                                "%s is missing or its approved_by is not \"human\"" % approval,
-                                "stop and ask the user to run: bash scripts/stage.sh approve %s research-plan" % slug))
-    problems += gate_research_plan(slug)
+            data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError("not an object")
+    except (OSError, ValueError):
+        return Problem("the research plan has no human approval for %s" % slug, "%s is missing or unreadable" % approval,
+                       "stop and ask the user to run: %s" % line)
+    if data.get("approved_by") != "human" or data.get("stage") != "research-plan":
+        return Problem("the research-plan approval of %s is not a human approval of this stage" % slug,
+                       "approved_by is %r and stage is %r; it must be \"human\" and \"research-plan\""
+                       % (data.get("approved_by"), data.get("stage")),
+                       "stop and ask the user to run: %s" % line)
+    try:
+        with open(os.path.join(d, "run.json"), "rb") as f:
+            now = hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None  # the missing run is reported by the intake gate
+    if data.get("run_sha256") != now:
+        return Problem("run.json changed after the research plan was approved for %s" % slug,
+                       "the approval records sha-256 %s but run.json is now %s" % (data.get("run_sha256"), now),
+                       "the user must approve again; stop and ask them to run: %s (a new slug may be needed, "
+                       "as an approval is never overwritten)" % line)
+    return None
+
+
+def gate_research(slug):
+    problems = list(gate_intake(slug))
+    d = paths.run_dir(slug)
+    p = _approval_problem(slug, d)
+    if p:
+        problems.append(p)
+    problems += [x for x in gate_research_plan(slug) if x.what not in {y.what for y in problems}]
     prisma = None
     try:
         counts = screening.counts(slug)
@@ -131,17 +177,18 @@ def gate_research(slug):
         problems.append(Problem("prisma.json of %s is not valid JSON" % slug, "it must be generated, never hand-written",
                                 "run: python3 -m ara prisma %s" % slug))
     lib = library.load()
-    included = set(screening.included_dois(slug))
+    idx = library.by_doi(lib)
+    included = screening.included_dois(slug)
     matrix = os.path.join(d, "matrix.csv")
-    seen = set()
+    seen = {x.what for x in problems}
 
     def add(ps):
-        for p in ps:
-            if p.what not in seen:
-                seen.add(p.what)
-                problems.append(p)
+        for x in ps:
+            if x.what not in seen:
+                seen.add(x.what)
+                problems.append(x)
 
-    add(citecheck.verify_matrix(matrix, library.by_doi(lib), included))
+    add(citecheck.verify_matrix(matrix, idx, set(included)))
     add(evidence.check_quotes(slug))
     brief = os.path.join(d, "brief.md")
     if not os.path.isfile(brief):
@@ -151,6 +198,7 @@ def gate_research(slug):
         return problems
     with open(brief, encoding="utf-8") as f:
         text = f.read()
+    clean = _COMMENT.sub("", text)
     for name in BRIEF_SECTIONS:
         body = _section_text(text, name)
         if body is None:
@@ -169,25 +217,45 @@ def gate_research(slug):
                                     "Method must summarise screening with the numbers from prisma.json (screened %d, included %d)"
                                     % (prisma["screened"], prisma["included"]),
                                     "write those numbers into Method"))
+    qdoi = {}
+    qpath = os.path.join(d, "quotes.csv")
+    if os.path.isfile(qpath):
+        with open(qpath, encoding="utf-8", newline="") as f:
+            qdoi = {(r.get("id") or "").strip(): library.norm_doi(r.get("doi") or "") for r in csv.DictReader(f)}
+    for q in sorted(set(_QID.findall(clean)) - set(qdoi)):
+        problems.append(Problem("brief.md cites %s, which is not in quotes.csv" % q, "quote ids must exist in quotes.csv",
+                                "add %s to quotes.csv or cite an existing id" % q))
+    recs = [idx[x] for x in included if x in idx]
+    sfx = apa.suffixes(recs)
+    keymap = {(apa.author_key(r)[0], apa.year_of(r) + sfx.get(r["doi"], "")): r["doi"] for r in recs}
     findings = _section_text(text, "Findings")
     if findings and findings.strip():
-        qids = set()
-        qpath = os.path.join(d, "quotes.csv")
-        if os.path.isfile(qpath):
-            with open(qpath, encoding="utf-8", newline="") as f:
-                qids = {(r.get("id") or "").strip() for r in csv.DictReader(f)}
-        for i, para in enumerate(_paragraphs(findings), start=1):
-            cited = _QID.findall(para)
-            if not cited:
+        for i, para in enumerate(_units(findings), start=1):
+            cites = citecheck.body_citations(para)
+            qids = _QID.findall(para)
+            if not cites:
+                problems.append(Problem("brief.md Findings paragraph %d has no in-text citation" % i,
+                                        "every claim must name its source, for example (Smith, 2020)",
+                                        "add the citation printed by: python3 -m ara cite --run %s <doi>" % slug))
+            if not qids:
                 problems.append(Problem("brief.md Findings paragraph %d cites no quote id" % i,
                                         "every finding must trace to a verbatim quote in quotes.csv",
                                         "add a quote id like [Q1] to paragraph %d, or add the quote to quotes.csv" % i))
-            for q in cited:
-                if q not in qids:
-                    problems.append(Problem("brief.md Findings paragraph %d cites %s, which is not in quotes.csv" % (i, q),
-                                            "quote ids must exist in quotes.csv",
-                                            "add %s to quotes.csv or cite an existing id" % q))
-    add(citecheck.verify_file(brief, lib, matrix))
+            dois = {keymap[c] for c in cites if c in keymap}
+            for q in qids:
+                if q in qdoi and qdoi[q] not in dois:
+                    problems.append(Problem("brief.md Findings paragraph %d cites %s, but %s is not cited in that paragraph"
+                                            % (i, q, qdoi[q]),
+                                            "a quote may only support a claim that cites the paper it came from",
+                                            "cite that paper in paragraph %d (python3 -m ara cite --run %s %s) or use another quote"
+                                            % (i, slug, qdoi[q])))
+    expected = [apa.reference(r, sfx.get(r["doi"], "")) for r in sorted(recs, key=apa.sort_key)]
+    _, refs = citecheck.split_references(text)
+    if refs is not None and [re.sub(r"\s+", " ", e) for e in refs] != expected:
+        problems.append(Problem("brief.md References differ from the included papers",
+                                "References must be exactly the output of ara refs, same papers in the same order",
+                                "replace the section with the output of: python3 -m ara refs %s" % slug))
+    add(citecheck.verify_file(brief, idx, matrix, suffix_dois=included))
     return problems
 
 

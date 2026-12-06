@@ -3,7 +3,7 @@ import csv
 import os
 import re
 
-from ara.apa import citations, reference, year_of
+from ara.apa import author_key, citations, reference, suffixes, year_of
 from ara.library import by_doi, norm_doi
 from ara.util import Problem
 
@@ -26,9 +26,9 @@ def body_citations(text):
         for part in group.split(";"):
             m = PART.match(part.strip())
             if m:
-                found.add((first_family(m.group(1)).lower(), m.group(2).rstrip("abcdefgh")))
+                found.add((first_family(m.group(1)).lower(), m.group(2)))
     for fam, yr in NARR.findall(text):
-        found.add((fam.lower(), yr.rstrip("abcdefgh")))
+        found.add((fam.lower(), yr))
     return found
 
 
@@ -44,7 +44,8 @@ def split_references(text):
     return body, [e for e in entries if e]
 
 
-def verify_file(path, lib, matrix=None, refs_only=False):
+def verify_file(path, lib, matrix=None, refs_only=False, suffix_dois=None):
+    """suffix_dois: the DOIs a/b suffixes are assigned over (default: the references listed in the file)."""
     lib = by_doi(lib)
     problems = []
     with open(path, encoding="utf-8") as f:
@@ -71,33 +72,44 @@ def verify_file(path, lib, matrix=None, refs_only=False):
         if not r:
             continue  # already reported above
         ref_recs.append(r)
-        want = reference(r)
+    sfx = suffixes([lib[d] for d in suffix_dois if d in lib] if suffix_dois is not None else ref_recs)
+    for e in refs:
+        ds = [norm_doi(x) for x in DOI_RE.findall(e)]
+        r = lib.get(ds[0]) if ds else None
+        if r is None:
+            continue
+        want = reference(r, sfx.get(r["doi"], ""))
         if re.sub(r"\s+", " ", e) != want:
             problems.append(Problem("%s: reference for %s does not match APA-7 from verified metadata" % (path, r["doi"]),
-                                    "hand-typed references drift from the real record (authors, year, pages)",
+                                    "hand-typed references drift from the real record (authors, year, suffix, pages)",
                                     "replace the line with: %s" % want))
     keys = {}
     for r in ref_recs:
-        fam = (r["authors"][0].get("family") or r["authors"][0].get("name")) if r["authors"] else r["title"]
-        k = (fam.lower(), year_of(r))
-        if k in keys and keys[k]["doi"] != r["doi"]:
-            problems.append(Problem("%s: %s and %s share the in-text citation (%s, %s)" % (path, keys[k]["doi"], r["doi"], fam, k[1]),
-                                    "APA-7 needs a, b suffixes (2022a, 2022b) to tell same-author same-year papers apart, "
-                                    "and ara cannot generate them yet",
-                                    "drop one of the two from the brief (and from the included papers if it is a near-duplicate)"))
-        keys[k] = r
+        keys[author_key(r)[0], year_of(r) + sfx.get(r["doi"], "")] = r
     if not refs_only:
         cited = body_citations(body)
+        hit = set()
         for fam, yr in sorted(cited):
-            if (fam, yr) not in keys:
+            if (fam, yr) in keys:
+                hit.add((fam, yr))
+                continue
+            twins = sorted(k for k in keys if k[0] == fam and k[1][:4] == yr[:4] and k[1] != yr and len(yr) == 4)
+            if twins:
+                hit.update(twins)
+                problems.append(Problem("%s: in-text citation (%s, %s) is ambiguous" % (path, fam.title(), yr),
+                                        "several references share this author and year, so APA-7 gives them letters: %s"
+                                        % ", ".join(k[1] for k in twins),
+                                        "use the exact in-text citation printed by: python3 -m ara cite --run <slug> <doi>"))
+            else:
                 problems.append(Problem("%s: in-text citation (%s, %s) has no matching reference" % (path, fam.title(), yr),
                                         "APA requires every in-text citation to appear in the reference list",
-                                        "fix the name or year, or add the source: python3 -m ara cite <doi>"))
+                                        "fix the name or year (a letter suffix must exist in References), or add the source: "
+                                        "python3 -m ara cite <doi>"))
         for k, r in sorted(keys.items()):
-            if k not in cited:
+            if k not in hit and k not in cited:
                 problems.append(Problem("%s: reference %s is never cited in the text" % (path, r["doi"]),
                                         "APA requires every reference to be cited",
-                                        "cite it as %s, or remove it from References" % citations(r)[0]))
+                                        "cite it as %s, or remove it from References" % citations(r, sfx.get(r["doi"], ""))[0]))
     if matrix is not None:
         problems += verify_matrix(matrix, lib, {r["doi"] for r in ref_recs})
     return problems

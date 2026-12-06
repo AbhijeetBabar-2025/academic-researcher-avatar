@@ -92,14 +92,35 @@ def year_of(r):
     return str(r["year"]) if r.get("year") else "n.d."
 
 
-def reference(r):
+def author_key(r):
+    """Lowercase first-author family name (or title when there is no author) and year: what an in-text citation names."""
+    a = r["authors"][0] if r["authors"] else None
+    fam = ((a.get("family") or a.get("name")) if a else None) or r["title"]
+    return (fam.lower(), year_of(r))
+
+
+def suffixes(records):
+    """{doi: 'a'|'b'|... } for records sharing first author and year (APA-7 2022a, 2022b), ordered by title.
+    Records with a unique author-year are absent from the result."""
+    groups = {}
+    for r in records:
+        groups.setdefault(author_key(r), {})[r["doi"]] = r
+    out = {}
+    for group in groups.values():
+        if len(group) > 1:
+            for i, r in enumerate(sorted(group.values(), key=lambda x: ((x.get("title_override") or x["title"]).lower(), x["doi"]))):
+                out[r["doi"]] = chr(ord("a") + i)
+    return out
+
+
+def reference(r, suffix=""):
     title = r.get("title_override") or sentence_case(r["title"])
     end = "" if title.endswith(("?", "!", ".")) else "."
     who = apa_authors(r["authors"])
     if who:
-        lead = "%s%s (%s). %s%s" % (who, "" if who.endswith(".") else ".", year_of(r), title, end)
+        lead = "%s%s (%s). %s%s" % (who, "" if who.endswith(".") else ".", year_of(r) + suffix, title, end)
     else:
-        lead = "%s%s (%s)." % (title, end, year_of(r))
+        lead = "%s%s (%s)." % (title, end, year_of(r) + suffix)
     src = "*%s*" % html.unescape(r["journal"]) if r.get("journal") else ""
     if r.get("volume"):
         src += ", *%s*" % r["volume"] + ("(%s)" % r["issue"] if r.get("issue") else "")
@@ -110,7 +131,7 @@ def reference(r):
 
 def sort_key(r):
     a = r["authors"][0] if r["authors"] else {"name": r["title"]}
-    return ((a.get("family") or a.get("name", "")).lower(), year_of(r))
+    return ((a.get("family") or a.get("name", "")).lower(), year_of(r), (r.get("title_override") or r["title"]).lower())
 
 
 def cite_names(r, narrative=False):
@@ -122,6 +143,7 @@ def cite_names(r, narrative=False):
     return "%s et al." % fam[0]
 
 
-def citations(r):
-    return "(%s, %s)" % (cite_names(r), year_of(r)), "%s (%s)" % (cite_names(r, True), year_of(r))
+def citations(r, suffix=""):
+    y = year_of(r) + suffix
+    return "(%s, %s)" % (cite_names(r), y), "%s (%s)" % (cite_names(r, True), y)
 

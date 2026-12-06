@@ -15,6 +15,8 @@ STEP="brief template has the five sections"; step sh -c 'for h in Question Metho
 STEP=".claude/commands/paper.md exists"; step test -s .claude/commands/paper.md
 STEP="paper.md stays under 80 lines"; step sh -c '[ "$(wc -l < .claude/commands/paper.md)" -le 80 ]'
 STEP="paper.md never runs stage.sh itself"; step sh -c 'grep -qi "never run" .claude/commands/paper.md'
+STEP="paper.md verify line uses workspace/runs paths"; step sh -c 'grep -q "ara verify workspace/runs/<slug>/brief.md" .claude/commands/paper.md && ! grep -q "verify brief.md" .claude/commands/paper.md'
+STEP="no legacy brief format in INSTRUCTIONS"; step sh -c '! grep -q "Convergences" avatars/academic/INSTRUCTIONS.md'
 STEP="no scholar.py mentions in INSTRUCTIONS"; step sh -c '! grep -q "scholar.py" avatars/academic/INSTRUCTIONS.md'
 STEP="git ls-files workspace is empty"; step test -z "$(git ls-files workspace)"
 [ $fail -eq 0 ]

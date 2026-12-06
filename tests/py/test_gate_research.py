@@ -1,8 +1,11 @@
 import contextlib
 import csv
+import hashlib
 import io
 import json
 import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -64,18 +67,24 @@ class GateResearchTest(unittest.TestCase):
             {"id": "Q2", "doi": "10.1234/bbb", "page": "", "quote": ABS_B, "used_for": "findings"}])
         self.brief()
 
-    def approve(self, name, by="human"):
-        with open(os.path.join(self.d, "approvals", name + ".json"), "w", encoding="utf-8") as f:
-            json.dump({"stage": name, "approved_by": by}, f)
+    def sha(self):
+        with open(os.path.join(self.d, "run.json"), "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
 
-    def brief(self, findings=None, method=None):
-        refs = "\n".join(apa.reference(r) for r in sorted(RECS, key=apa.sort_key))
+    def approve(self, name, by="human", **over):
+        data = {"stage": name, "approved_by": by, "ts": "2026-01-01T00:00:00Z", "note": "", "run_sha256": self.sha()}
+        data.update(over)
+        with open(os.path.join(self.d, "approvals", name + ".json"), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
+    def brief(self, findings=None, method=None, refs=None, gaps="No long-term studies."):
+        refs = refs if refs is not None else "\n".join(apa.reference(r) for r in sorted(RECS, key=apa.sort_key))
         findings = findings or ("Workers with flexible schedules were more satisfied (Smith, 2020) [Q1].\n\n"
                                 "Isolation lowered wellbeing (Jones, 2021) [Q2].")
         method = method or "Searched OpenAlex; 3 records were screened and 2 included."
         with open(os.path.join(self.d, "brief.md"), "w", encoding="utf-8") as f:
             f.write("## Question\nDoes remote work help?\n\n## Method\n%s\n\n## Findings\n%s\n\n"
-                    "## Gaps\nNo long-term studies.\n\n## References\n%s\n" % (method, findings, refs))
+                    "## Gaps\n%s\n\n## References\n%s\n" % (method, findings, gaps, refs))
 
     def gate(self):
         return gates.run_gate("research", "my-paper")
@@ -162,16 +171,150 @@ class GateResearchTest(unittest.TestCase):
             f.write(t)
         self.assertIn("APA-7", self.text())
 
-    def test_same_author_same_year_references_are_ambiguous(self):
-        twin = dict(RECS[0], doi="10.1234/ccc", title="Another paper")
-        library.save(RECS + [twin])
-        refs = "\n".join(apa.reference(r) for r in sorted(RECS + [twin], key=apa.sort_key))
-        path = os.path.join(self.d, "brief.md")
+    # R26: the approval belongs to this run
+    def test_approval_zeroed_sha_fails(self):
+        self.approve("research-plan", run_sha256="0" * 64)
+        self.assertIn("approve %s research-plan" % "my-paper", self.text())
+
+    def test_approval_with_only_approved_by_fails(self):
+        with open(os.path.join(self.d, "approvals", "research-plan.json"), "w", encoding="utf-8") as f:
+            json.dump({"approved_by": "human"}, f)
+        self.assertIn("stage.sh approve my-paper research-plan", self.text())
+
+    def test_approval_for_another_stage_fails(self):
+        self.approve("research-plan", stage="plan")
+        self.assertIn("stage.sh approve my-paper research-plan", self.text())
+
+    def test_run_json_edited_after_approval_fails(self):
+        path = os.path.join(self.d, "run.json")
         with open(path, encoding="utf-8") as f:
-            t = f.read()
+            m = json.load(f)
+        m["topic"] = "remote work, changed"
         with open(path, "w", encoding="utf-8") as f:
-            f.write(t[:t.index("## References")] + "## References\n" + refs + "\n")
-        self.assertIn("share the in-text citation", self.text())
+            json.dump(m, f, indent=2)
+            f.write("\n")
+        t = self.text()
+        self.assertIn("run.json changed after", t)
+        self.assertIn("stage.sh approve my-paper research-plan", t)
+
+    @unittest.skipUnless(shutil.which("jq"), "stage.sh needs jq")
+    def test_real_stage_sh_approval_passes(self):
+        os.remove(os.path.join(self.d, "approvals", "research-plan.json"))
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        subprocess.run(["bash", os.path.join(root, "scripts", "stage.sh"), "approve", "my-paper", "research-plan"],
+                       check=True, capture_output=True, env=dict(os.environ, ARA_WORKSPACE=self.tmp.name))
+        self.assertEqual([p.what for p in self.gate()], [])
+
+    # R25: same author and year get APA suffixes
+    def twin(self):
+        rec = dict(RECS[0], doi="10.1234/ccc", title="Another paper on remote work")
+        library.save(RECS + [rec])
+        ab = "Remote work arrangements changed how employees describe their own wellbeing at work"
+        with open(os.path.join(paths.abstracts_dir(), "10-1234-ccc.txt"), "w", encoding="utf-8") as f:
+            f.write(ab + "\n")
+        rows = screening.load("my-paper")
+        rows[-1].update(decision="include", reason_code="", doi="10.1234/ccc", title=rec["title"])
+        screening.save("my-paper", rows)
+        screening.prisma("my-paper")
+        with open(os.path.join(self.d, "matrix.csv"), encoding="utf-8", newline="") as f:
+            m = list(csv.DictReader(f))
+        m.append(dict(m[0], doi="10.1234/ccc"))
+        write_csv(os.path.join(self.d, "matrix.csv"), citecheck.MATRIX_COLUMNS, m)
+        with open(os.path.join(self.d, "quotes.csv"), "a", encoding="utf-8", newline="") as f:
+            csv.writer(f, lineterminator="\n").writerow(["Q3", "10.1234/ccc", "", ab, "findings"])
+
+    def twin_brief(self, findings=None, refs=None):
+        lines = subprocess.check_output([os.sys.executable, "-m", "ara", "refs", "my-paper"],
+                                        env=dict(os.environ), universal_newlines=True).strip()
+        findings = findings or ("Flexible schedules raised satisfaction (Smith, 2020b) [Q1]. Employees described their wellbeing "
+                                "differently under remote arrangements (Smith, 2020a) [Q3].\n\n"
+                                "Isolation lowered wellbeing (Jones, 2021) [Q2].")
+        self.brief(findings=findings, method="Searched OpenAlex; 3 records were screened and 3 included.",
+                   refs=refs if refs is not None else lines)
+
+    def test_same_author_year_get_suffixes_in_refs_and_cite(self):
+        self.twin()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.main(["refs", "my-paper"])
+        refs = out.getvalue()
+        self.assertIn("Smith, A. (2020a). Another paper on remote work", refs)
+        self.assertIn("Smith, A. (2020b). Remote work and satisfaction", refs)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.main(["cite", "--run", "my-paper", "10.1234/aaa", "10.1234/ccc"])
+        self.assertIn("(Smith, 2020b)", out.getvalue())
+        self.assertIn("(Smith, 2020a)", out.getvalue())
+
+    def test_brief_with_suffixed_citations_passes(self):
+        self.twin()
+        self.twin_brief()
+        self.assertEqual([p.what for p in self.gate()], [])
+
+    def test_bare_year_is_ambiguous_and_never_suggests_dropping_a_paper(self):
+        self.twin()
+        self.twin_brief(findings="Flexible schedules raised satisfaction (Smith, 2020) [Q1]. And more (Smith, 2020a) [Q3].\n\n"
+                                 "Isolation lowered wellbeing (Jones, 2021) [Q2].")
+        problems = self.gate()
+        t = " ".join("%s %s %s" % (p.what, p.why, p.fix) for p in problems)
+        self.assertIn("ambiguous", t)
+        self.assertIn("python3 -m ara cite", t)
+        for word in ("exclude", "drop", "remove the source"):
+            self.assertNotIn(word, " ".join(p.fix for p in problems).lower())
+
+    def test_nonexistent_suffix_fails(self):
+        self.twin()
+        self.twin_brief(findings="Flexible schedules raised satisfaction (Smith, 2020b) [Q1]. And more (Smith, 2020c) [Q3].\n\n"
+                                 "Isolation lowered wellbeing (Jones, 2021) [Q2].")
+        self.assertIn("2020c", self.text())
+
+    def test_unsuffixed_reference_for_twins_fails(self):
+        self.twin()
+        refs = "\n".join(apa.reference(r) for r in sorted(library.load(), key=apa.sort_key))
+        self.twin_brief(refs=refs)
+        self.assertIn("python3 -m ara refs my-paper", self.text())
+
+    # R27: claims tied to their quotes
+    def test_p2_findings_only_a_qid_and_unknown_qid_elsewhere_fails(self):
+        self.brief(findings="[Q1]", gaps="Smith (2020) and Jones (2021) wrote more [Q99].")
+        t = self.text()
+        self.assertIn("Q99", t)
+        self.assertIn("Findings", t)
+
+    def test_p3_quote_whose_doi_is_not_cited_in_the_paragraph_fails(self):
+        self.brief(findings="Workers were satisfied (Smith, 2020) [Q2].\n\nIsolation lowered wellbeing (Jones, 2021) [Q2].")
+        self.assertIn("Q2", self.text())
+        self.assertIn("10.1234/bbb", self.text())
+
+    def test_p4_missing_reference_fails(self):
+        self.brief(refs=apa.reference(RECS[0]))
+        self.assertIn("python3 -m ara refs my-paper", self.text())
+
+    def test_p8_reversed_references_fail(self):
+        self.brief(refs="\n".join(apa.reference(r) for r in sorted(RECS, key=apa.sort_key, reverse=True)))
+        self.assertIn("python3 -m ara refs my-paper", self.text())
+
+    def test_p9_list_item_without_qid_fails(self):
+        self.brief(findings="- Workers were satisfied (Smith, 2020) [Q1].\n- Isolation lowered wellbeing (Jones, 2021).")
+        problems = self.gate()
+        self.assertTrue(any("Findings" in p.what for p in problems))
+
+    def test_list_items_each_with_citation_and_qid_pass(self):
+        self.brief(findings="- Workers were satisfied (Smith, 2020) [Q1].\n- Isolation lowered wellbeing (Jones, 2021) [Q2].")
+        self.assertEqual([p.what for p in self.gate()], [])
+
+    def test_paragraph_without_citation_fails(self):
+        self.brief(findings="Workers were satisfied [Q1].\n\nIsolation lowered wellbeing (Jones, 2021) [Q2].")
+        self.assertIn("citation", self.text())
+
+    def test_intake_failure_does_not_hide_other_problems(self):
+        os.remove(os.path.join(self.d, "brief.md"))
+        os.remove(os.path.join(self.d, "prisma.json"))
+        with open(os.path.join(self.d, "run.json"), "w", encoding="utf-8") as f:
+            f.write("{}")
+        t = self.text()
+        self.assertIn("brief.md", t)
+        self.assertIn("prisma.json", t)
 
     def test_all_problems_reported_together(self):
         os.remove(os.path.join(self.d, "approvals", "research-plan.json"))

@@ -32,14 +32,14 @@ matrix -> quotes -> brief -> research gate -> (user approves). Approvals are fil
 ## Where things live
 - `workspace/` is the user's data (gitignored): `library/` (verified papers, search log, raw search data),
   `runs/<slug>/` (one paper: brief, matrix), `drafts/` and `feedback/`.
-- Brief format: an `As of: YYYY-MM-DD` line, a `Raw data:` line, then the sections Question, Search log, Themes,
-  Convergences, Disagreements, Gaps, References, plus a matrix CSV beside it (`verify.sh` checks them).
+- A run's research brief follows `templates/brief.md` (Question, Method, Findings, Gaps, References) beside
+  `matrix.csv` and `quotes.csv`; `python3 -m ara gate research <slug>` checks them.
 
 ## Tools for sources (never anything else)
 - `python3 -m ara search "<concept phrase>" --from <year> --limit 25`: journal articles with DOIs from OpenAlex.
   Raw JSON is saved and the search is logged. Run a few complementary phrases rather than one long sentence.
 - `python3 -m ara add <doi>...`: checks each DOI in Crossref and adds it to the verified library.
-- `python3 -m ara apa [<doi>...]` and `cite <doi>...`: the ONLY source of reference lines and in-text citations.
+- `python3 -m ara apa [<doi>...]` and `cite <doi>...` (add `--run <slug>` inside a run): the ONLY source of reference lines and in-text citations.
 - `python3 -m ara title <doi> "<title>"`: fix capitals the APA converter got wrong (proper nouns);
   it refuses any change of words.
 - `python3 -m ara run new|status <slug>`: create a run (intake) or show stages and approvals.
