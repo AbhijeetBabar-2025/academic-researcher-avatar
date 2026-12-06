@@ -85,8 +85,15 @@
       "behavior": "Step 1.1: `run.json` schema, `ara run new/status`, stage state machine, `scripts/stage.sh` + guards (approvals human-only), per-run token cap via the plugin's cost meter (F12). Done when: Unit + behaviour tests both ways; cap test stops a run.",
       "depends_on": "0b",
       "verification": "bash tests/steps/ara-11.sh && make check",
-      "state": "not_started",
-      "evidence": []
+      "state": "passing",
+      "evidence": [
+        {
+          "at": "2026-12-06T21:48:39Z",
+          "commit": "cd21fdd",
+          "command": "bash tests/steps/ara-11.sh && make check",
+          "output": "COST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 3,500 tokens (90%). Finish the current step or checkpoint progress.\nCOST: 3,165 / 3,000 tokens (105%). Cap reached: checkpoint progress and stop."
+        }
+      ]
     },
     {
       "id": "ara-12",
