@@ -9,7 +9,8 @@ from unittest import mock
 from ara import apa, cli, gates, integrity, library, paper
 from tests.fixtures.draft import record_all, write_paper
 from tests.fixtures.integrity import make_golden
-from tests.py.test_gate_research import ABS_B, RECS, write_csv
+from ara.util import Problem
+from tests.py.test_gate_research import ABS_B, RECS, approve, write_csv
 
 SLUG = "my-paper"
 IDS = ["REF_VERIFIED", "CITE_MATCHES_REF", "REF_CITED", "QUOTE_IN_SOURCE", "NUMBER_IN_QUOTE", "PARAGRAPH_CITED",
@@ -209,6 +210,30 @@ class IntegrityTest(unittest.TestCase):
         self.assertEqual(missing("About 200 staff.", ["about 1,200 staff"]), ["200"])
         self.assertEqual(missing("Ages 5–10 (n = 1200).", ["ages 5-10 with 1200 children"]), [])
 
+    def test_numbers_inside_citations_and_formulas(self):
+        missing = integrity.unquoted_numbers
+        # each number below is invented (no quote holds it), so each must be reported
+        self.assertEqual(missing("Of them n=1,200 agreed.", []), ["1,200"])
+        self.assertEqual(missing("Of them N = 900 agreed.", []), ["900"])
+        self.assertEqual(missing("Staff agreed (n = 1,500; Smith, 2020).", []), ["1,500"])
+        self.assertEqual(missing("Managers agreed (Smith, 2020, 63% of managers).", []), ["63%"])
+        self.assertEqual(missing("Smith (2020, 63% of managers) agreed.", []), ["63%"])
+        self.assertEqual(missing("The effect was significant, p<.001.", []), [".001"])
+        self.assertEqual(missing("Each laptop cost US$4,000.", []), ["4,000"])
+        self.assertEqual(missing("Most were hybrid/47% remote.", []), ["47%"])
+        # the same numbers pass when a linked quote holds them
+        self.assertEqual(missing("Of them n=1,200 agreed.", ["a sample of 1,200 staff"]), [])
+        self.assertEqual(missing("Staff agreed (n = 1,500; Smith, 2020).", ["n = 1,500 staff"]), [])
+        self.assertEqual(missing("The effect was significant, p<.001.", ["significant at p < .001"]), [])
+        # names, citation years and locators stay exempt
+        self.assertEqual(missing("Q3, H1, Study2, COVID-19 and CO2 differ.", []), [])
+        self.assertEqual(missing("As Smith (2020, p. 3) and others (Jones, 2021, pp. 4-5; Lee, 2019a) said.", []), [])
+
+    def test_invented_number_inside_a_citation_fails(self):
+        self.edit("hybrid work (Smith, 2020).", "hybrid work (Smith, 2020, 63% of managers).")
+        fails = self.only("NUMBER_IN_QUOTE")
+        self.assertIn("63%", fails[0]["what"])
+
     def test_year_in_citation_is_not_a_number(self):
         self.edit("hybrid work (Smith, 2020).", "hybrid work (see Smith, 2020, p. 3).")
         self.assertEqual(self.report()["verdict"], "PASS")
@@ -324,7 +349,39 @@ class IntegrityTest(unittest.TestCase):
         self.assertEqual(code, 1, err)
         with open(self.path("integrity-1.json"), encoding="utf-8") as f:
             data = json.load(f)
-        self.assertEqual([f["location"] for f in data["failures"] if f["check"] == "GAPS_RESOLVED"], ["Isolation ¶2"])
+        self.assertEqual([f["location"] for f in data["failures"] if f["check"] == "GAPS_RESOLVED"],
+                         ["Isolation ¶2", "draft gate"])
+
+    def test_outline_gap_silently_filled_is_not_pass(self):
+        with open(self.path("outline.md"), encoding="utf-8") as f:
+            text = f.read()
+        with open(self.path("outline.md"), "w", encoding="utf-8") as f:
+            f.write(text.replace("- Isolation at home lowered wellbeing [Q2]\n", "- Isolation at home lowered wellbeing "
+                                 "[Q2]\n- Long-term effects are unknown [MATERIAL GAP: no longitudinal studies]\n"))
+        approve(self.d, "plan")
+        whats = [p.what for p in gates.run_gate("draft", SLUG)]
+        self.assertEqual(len(whats), 1, whats)
+        self.assertIn("has 0 [MATERIAL GAP: ...] tag(s)", whats[0])
+        code, out, err = self.cli("integrity", SLUG)
+        self.assertEqual(code, 1)
+        self.assertNotIn("integrity PASS", out)
+        self.assertIn("draft gate: ", err)
+        history = self.path("integrity-1.history.jsonl")
+        if os.path.exists(history):
+            with open(history, encoding="utf-8") as f:
+                self.assertNotIn('"PASS"', f.read())
+
+    def test_draft_problems_let_through_force_fail(self):
+        report = integrity.with_draft_problems(self.report(), [
+            Problem("paper.md 'Isolation' has the gap tag [MATERIAL GAP: x], which is not a gap of its outline section",
+                    "why", "fix")])
+        self.assertEqual(report["verdict"], "FAIL")
+        self.assertEqual(report["failures"][-1]["location"], "draft gate")
+        self.assertIn("draft gate: ", report["failures"][-1]["what"])
+        self.assertEqual([c["failed"] for c in report["checks"] if c["id"] == "GAPS_RESOLVED"], [1])
+
+    def test_ts_is_utc_seconds(self):
+        self.assertRegex(self.report()["ts"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 
     def test_usage_error_exits_2(self):
         with self.assertRaises(SystemExit) as cm, contextlib.redirect_stderr(io.StringIO()):

@@ -32,7 +32,13 @@ INPUT_FILES = ["quotes.csv", "outline.md", "screening.csv"]
 INLINE_MIN_WORDS = 3
 INLINE = re.compile(r'"([^"]+)"|“([^”]+)”')
 GAP_ANY = re.compile(r"\[\s*material\s+gap", re.I)
-NARR_FULL = re.compile(citecheck.NARR.pattern + r"[^()]*\)?")
+_LOCATOR = r",\s*(?i:pp?|paras?|chaps?|ch|secs?|figs?|tables?|ll?)\.?\s*\d+(?:\s*[-\u2013]\s*\d+)?\s*"
+LOCATOR = re.compile(_LOCATOR + "$")
+NARR_FULL = re.compile(citecheck.NARR.pattern + "(?:%s)?\\)?" % _LOCATOR)
+CITE_PART = re.compile(r"^((?:(?:e\.g\.|i\.e\.|see also|see|cf\.),?\s+)?(.+?),\s*(%s))(.*)$" % citecheck._YEARS)
+OPERATORS = re.compile("[=<>\u2264\u2265\u00b1]+")
+NAME = re.compile(r"^[^\W\d_]+-?\d+(?:-[^\W\d_]+)*$")
+FIRST_NUMBER = re.compile(r"[.,]?\d")
 _STRIP = "()[]{}<>\"'*_“”‘’"
 _LETTER = re.compile(r"[^\W\d_]")
 _COMMENT = re.compile(r"<!--.*?-->", re.S)
@@ -78,14 +84,23 @@ def _quotes(slug):
                 for r in csv.DictReader(f)}
 
 
+def _cite_part(part):
+    """What is left of one ';' part of a parenthetical once its citation is removed: '' for a citation (with at most a
+    page locator after the year), the text after the year for a citation followed by more (Smith, 2020, 63% of
+    managers), the part itself when it is no citation (n = 1,500)."""
+    m = CITE_PART.match(part.strip())
+    if not m or not _LETTER.match(m.group(2).strip()[:1] or "0"):
+        return part
+    rest = m.group(4)
+    return "" if not rest.strip() or LOCATOR.match(rest) else rest
+
+
 def _strip_citations(text):
-    """text without narrative citations (Smith (2020, p. 4)), parenthetical citation groups, DOIs and gap tags."""
+    """text without narrative citations (Smith (2020, p. 4)), the citation parts of parentheticals (other parts and
+    text after a year, other than a page locator, are kept), DOIs and gap tags."""
     def paren(m):
-        for part in m.group(1).split(";"):
-            pm = citecheck.PART.match(part.strip())
-            if pm and _LETTER.match(pm.group(1).strip()[:1] or "0"):
-                return " "
-        return m.group(0)
+        kept = [k for k in (_cite_part(x) for x in m.group(1).split(";")) if k.strip()]
+        return "(%s)" % "; ".join(kept) if kept else " "
     text = outline.GAP_CASE.sub(" ", outline.GAP.sub(" ", text))
     text = NARR_FULL.sub(" ", text)
     text = citecheck.PAREN.sub(paren, text)
@@ -93,16 +108,22 @@ def _strip_citations(text):
 
 
 def number_tokens(text):
-    """Number tokens of prose (normalised as quotes are): whitespace-separated runs holding a digit, outer brackets,
-    quotation marks and end punctuation removed, a unit or percent glued to them kept (47%, 3.5-point, 1,200). A run
-    that starts with a letter is a name, not a number (COVID-19, Q3, CO2). Citations are removed first."""
+    """Number tokens of prose (normalised as quotes are): whitespace-separated runs holding a digit, split at '=', '<',
+    '>', the signs and '±', outer brackets, quotation marks and end punctuation removed, a unit or percent glued to
+    them kept (47%, 3.5-point, 1,200). A name is not a number: letters, an optional '-', digits, optional '-word's
+    (COVID-19, Q3, H1, Study2, CO2, pre-2020). Any other run with a letter before its first digit is read from that
+    digit (n=1,200 -> 1,200, p<.001 -> .001, US$4,000 -> 4,000). Citations are removed first."""
     out = []
-    for chunk in evidence.normalise(_strip_citations(text)).split():
-        prev = None
-        while chunk != prev:
-            prev = chunk
-            chunk = chunk.strip(_STRIP).rstrip(".,;:!?").lstrip("$£€~≈")
-        if chunk and any(c.isdigit() for c in chunk) and not _LETTER.match(chunk):
+    for run_ in evidence.normalise(_strip_citations(text)).split():
+        for chunk in OPERATORS.split(run_):
+            prev = None
+            while chunk != prev:
+                prev = chunk
+                chunk = chunk.strip(_STRIP).rstrip(".,;:!?").lstrip("$\u00a3\u20ac~\u2248")
+            if not chunk or not any(c.isdigit() for c in chunk) or NAME.match(chunk):
+                continue
+            if _LETTER.match(chunk):
+                chunk = chunk[FIRST_NUMBER.search(chunk).start():]
             out.append(chunk)
     return out
 
@@ -337,7 +358,7 @@ def run_checks(slug):
     order = [cid for cid, _ in CHECKS]
     failures = sorted(r.failures, key=lambda f: order.index(f["check"]))
     return {"verdict": "PASS" if not failures else "FAIL",
-            "ts": datetime.datetime.utcnow().replace(microsecond=0).isoformat() + "Z",
+            "ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "paper_sha256": _sha_file(paper.path(slug)), "inputs": inputs(slug, sorted(cited)),
             "checks": checks, "failures": failures, "checker_notes": []}
 
@@ -399,8 +420,25 @@ def stop_line(slug):
 
 
 def is_gap_problem(p):
-    """A draft gate Problem that only concerns gap tags (they still get a report, so GAPS_RESOLVED can locate them)."""
-    return not p.what.startswith("plan gate: ") and ("MATERIAL GAP" in p.what or "gap tag" in p.what)
+    """A draft gate Problem about a gap tag that is still in paper.md (malformed, repeated, or not an outline gap): it
+    still gets a report, so GAPS_RESOLVED can locate the tag. A Problem about a missing tag (an outline gap filled
+    without new evidence) is not one."""
+    return not p.what.startswith("plan gate: ") and " has the gap tag " in p.what
+
+
+def with_draft_problems(report, problems):
+    """report with every draft gate Problem let through (is_gap_problem) added as a GAPS_RESOLVED failure at
+    'draft gate', so the verdict is never PASS while the draft gate has Problems."""
+    for p in problems:
+        report["failures"].append({"check": "GAPS_RESOLVED", "location": "draft gate", "what": "draft gate: " + p.what,
+                                   "why": p.why, "fix": p.fix})
+        for c in report["checks"]:
+            if c["id"] == "GAPS_RESOLVED":
+                c["failed"] += 1
+    order = [cid for cid, _ in CHECKS]
+    report["failures"].sort(key=lambda f: order.index(f["check"]))
+    report["verdict"] = "PASS" if not report["failures"] else "FAIL"
+    return report
 
 
 def gate(slug):

@@ -266,14 +266,15 @@ def cmd_gate(args):
 
 
 def cmd_integrity(args):
-    blocking = [p for p in gates.gate_draft(args.slug) if not integrity.is_gap_problem(p)]
+    draft = gates.gate_draft(args.slug)
+    blocking = [p for p in draft if not integrity.is_gap_problem(p)]
     if blocking:
         for p in blocking:
             report(Problem("draft gate: " + p.what, p.why, p.fix))
         print("no integrity report for %s: the draft gate has %d Problem(s) (above); fix them first"
               % (args.slug, len(blocking)), file=sys.stderr)
         return 1
-    rep = integrity.run_checks(args.slug)
+    rep = integrity.with_draft_problems(integrity.run_checks(args.slug), draft)
     integrity.write(args.slug, rep)
     print("integrity %s for %s" % (rep["verdict"], args.slug))
     for c in rep["checks"]:
