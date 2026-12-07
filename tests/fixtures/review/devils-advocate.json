@@ -1,0 +1,9 @@
+{
+  "role": "devils-advocate",
+  "scores": {"counterarguments": 3, "overreach": 3, "alternative_explanations": 3},
+  "summary": "The conclusion that schedule choice drives the gains rests on two studies and ignores selection effects.",
+  "comments": [
+    {"location": "Conclusion ¶1", "severity": "major", "text": "Workers who chose remote schedules may already have been more satisfied; address selection."},
+    {"location": "Satisfaction ¶1", "severity": "minor", "text": "Self-reported satisfaction may not reflect wellbeing."}
+  ]
+}

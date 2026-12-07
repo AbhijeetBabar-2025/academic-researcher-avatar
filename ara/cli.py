@@ -19,6 +19,9 @@
   integrity <slug>        the nine integrity checks of paper.md; writes integrity-1.json/.md (exit 1 on FAIL)
   integrity pairs <slug>  JSON of each linked paragraph and its quotes (what the integrity-checker reads)
   integrity notes <slug> <file>   store the checker's [{location, judgement, note}]; the verdict never changes
+  review packet <slug>    JSON of everything a reviewer may read (intake, paper paragraphs, outline, matrix, notes)
+  review record <slug> <role> <file>   validate a reviewer's JSON and store review-1/<role>.json/.md
+  review status <slug> [--json]        which roles are recorded, and the stored decision and floor
   recheck <slug>          included references against live Crossref (run by stage.sh approve)
   cost <slug> <transcript>...
 """
@@ -31,7 +34,7 @@ import re
 import shlex
 import sys
 
-from ara import apa, citecheck, corpus, cost, evidence, gates, integrity, library, outline, paper, paths, provenance, run, screening, verify_live
+from ara import apa, citecheck, corpus, cost, evidence, gates, integrity, library, outline, paper, paths, provenance, review, run, screening, verify_live
 from ara.adapters import http, openalex
 from ara.util import Problem, report
 
@@ -353,6 +356,33 @@ def cmd_integrity(args):
     return 1
 
 
+def cmd_review(args):
+    if args.review_cmd == "packet":
+        print(json.dumps(review.packet(args.slug), ensure_ascii=False, indent=2))
+        return 0
+    if args.review_cmd == "record":
+        try:
+            stored = review.record(args.slug, args.role, args.file)
+        except review.Refused as p:
+            report(p)
+            if review.rejects(args.slug, args.role) >= review.STOP_AFTER:
+                print(review.stop_line(args.role), file=sys.stderr)
+            return 1
+        print("recorded %s review of %s: %d comment(s) (%s), in %s" % (
+            args.role, args.slug, len(stored["comments"]),
+            ", ".join(c["id"] for c in stored["comments"]) or "none",
+            os.path.join(review.review_dir(args.slug), args.role + ".md")))
+        return 0
+    st = review.status(args.slug)
+    if args.json:
+        print(json.dumps(st, ensure_ascii=False))
+        return 0
+    for role in review.ROLES:
+        print("%-16s %s" % (role, st["roles"][role]))
+    print("decision: %s (floor: %s)" % (st["decision"] or "none", st["floor"] or "none"))
+    return 0
+
+
 def cmd_recheck(args):
     problems = verify_live.recheck(args.slug)
     for p in problems:
@@ -451,6 +481,16 @@ def main(argv=None):
     g.add_argument("slug")
     it = sub.add_parser("integrity", usage="ara integrity <slug> | pairs <slug> | notes <slug> <file>")
     it.add_argument("words", nargs="+", metavar="args")
+    rv = sub.add_parser("review")
+    rvsub = rv.add_subparsers(dest="review_cmd", required=True)
+    rvsub.add_parser("packet").add_argument("slug")
+    rr = rvsub.add_parser("record")
+    rr.add_argument("slug")
+    rr.add_argument("role", choices=review.ROLES)
+    rr.add_argument("file")
+    rs = rvsub.add_parser("status")
+    rs.add_argument("slug")
+    rs.add_argument("--json", action="store_true")
     sub.add_parser("recheck").add_argument("slug")
     c = sub.add_parser("cost")
     c.add_argument("slug")
@@ -470,7 +510,7 @@ def main(argv=None):
     try:
         return {"search": cmd_search, "prisma": cmd_prisma, "refs": cmd_refs, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
                 "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "template": cmd_template, "draft": cmd_draft, "corpus": cmd_corpus, "screen": cmd_screen, "quotes": cmd_quotes, "gate": cmd_gate,
-                "integrity": cmd_integrity, "recheck": cmd_recheck, "cost": cmd_cost}[args.cmd](args)
+                "integrity": cmd_integrity, "review": cmd_review, "recheck": cmd_recheck, "cost": cmd_cost}[args.cmd](args)
     except Problem as p:
         report(p)
         return 1

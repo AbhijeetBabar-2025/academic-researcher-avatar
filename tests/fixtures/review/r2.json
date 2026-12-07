@@ -1,0 +1,8 @@
+{
+  "role": "r2",
+  "scores": {"accuracy": 5, "coverage": 3, "synthesis": 4},
+  "summary": "The findings are reported accurately; coverage is narrow for the question asked.",
+  "comments": [
+    {"location": "Isolation ¶1", "severity": "minor", "text": "Compare the isolation finding with studies of established employees."}
+  ]
+}

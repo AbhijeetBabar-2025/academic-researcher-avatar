@@ -290,6 +290,36 @@ integrity-1.json is missing or not valid JSON, when its `paper_sha256` differs f
 from the current files and records (the report is stale: run `ara integrity` again), when the nine checks, run again by
 the gate, fail (each failure is then a Problem; the stored failures are not trusted), or when its verdict is not PASS.
 
+### inbox/
+A plain folder under the run where /paper saves each sub-agent's JSON (`inbox/<role>.json`) before
+`ara review record` reads it. `record` takes any file path: the file holds only one JSON object (a leading UTF-8 BOM is
+accepted; any other text after the object is refused).
+
+### review-N/<role>.json and review-N/<role>.md (written only by `ara review record`)
+Roles and their criteria (each an int 1-5; `ara/review.py` `ROLES`, `CRITERIA`): `journal-fit` (fit, contribution,
+audience), `r1` (search_method, evidence_use, limitations), `r2` (accuracy, coverage, synthesis), `r3` (clarity,
+structure, apa_style), `devils-advocate` (counterarguments, overreach, alternative_explanations).
+
+A reviewer returns `{role, scores: {criterion: int}, summary, comments: [{location, severity: major|minor, text}]}` with
+exactly these keys. `role` equals the recorded role; `scores` has exactly the role's criteria, each an int 1-5 (a bool is
+not an int); `summary` is non-empty and at most 1500 characters after whitespace is collapsed; 0-30 comments, each with
+non-empty `text` of at most 1000 characters and a `location` from `ara review packet`: a body paragraph
+(`"<Section> ¶<n>"`, the integrity locations), a section heading, `Title`, `References`, `AI Use Disclosure` or `General`.
+
+The stored `<role>.json` is `{role, round: 1, paper_sha256, ts, scores, summary (collapsed), comments: [{id, location,
+severity, text}]}`, with `id` = `<role>-<n>` from 1 (`r1-3`); comment text is stored verbatim. `<role>.md` is a heading,
+a scores table, the summary and one line per comment, `- **<id>** (<severity>) <location>: <text>`. `record` refuses
+while `ara gate integrity` has Problems (prefixed `integrity gate: `). Recording a role again replaces both files and
+deletes `decision.json` and `decision.md`.
+
+### review-N/rejects.jsonl (append-only)
+One line `{ts, role, what}` per review that `ara review record` refused (unreadable file, not JSON, text after the JSON,
+or a schema Problem). A refusal because the integrity gate fails is not logged: the reviewer's output was not at fault.
+At 2 lines for a role, `record` prints `STOP: <role> review was refused twice; ask the user` after the Problem.
+
+`ara review status <slug> [--json]` gives `{round, roles: {role: recorded|missing}, decision, floor}`; `decision` and
+`floor` are read from a stored `decision.json` (null without one).
+
 ### review-N/decision.json
 `{round, decision: accept|minor|major|reject, ts, reviews: [{role, scores: {criterion: 1-5}, comments: [{id, location, severity: major|minor, text}]}], rationale}`
 Roles: `journal-fit, r1, r2, r3, devils-advocate`; the editor writes `decision` and `rationale`.
