@@ -98,7 +98,8 @@ class RunTest(unittest.TestCase):
         for t in ("empirical-review", "literature-review", "argumentative", "report"):
             self.assertIn(t, err.getvalue())
         self.assertFalse(os.path.exists(paths.run_dir("my-paper")))
-        self.assertEqual(run.PAPER_TYPES, ["empirical-review", "literature-review", "argumentative", "report"])
+        with open(run.SCHEMA_PATH, encoding="utf-8") as f:
+            self.assertEqual(run.PAPER_TYPES, json.load(f)["properties"]["paper_type"]["enum"])
 
     def test_approved_false_until_file(self):
         d = run.new("my-paper", self.intake())
