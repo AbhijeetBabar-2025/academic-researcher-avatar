@@ -1,6 +1,9 @@
+import os
 import unittest
 
 from ara import outline
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 TEXT = """# Remote work and wellbeing
 <!-- a hint that is ignored -->
@@ -176,6 +179,32 @@ class OutlineParseTest(unittest.TestCase):
 
     def test_utf8_bom_is_not_part_of_the_title(self):
         self.assertEqual(outline.parse(b"\xef\xbb\xbf# T\n".decode("utf-8-sig")).titles, ["T"])
+
+
+    # final review I1: a visible line in a section that is not a heading, field, claim or rule is recorded
+    def test_unrecognised_lines_in_a_section_are_recorded(self):
+        o = outline.parse("# T\nprose before any section\n## A\nPurpose: p\nWords: 5\n### Sub\n1. numbered [Q1]\n"
+                          "plain prose [Q2]\n-\tTab claim [Q3]\n---\n* * *\n- real [Q1]\n\n## B\n2) other\n")
+        self.assertEqual(o.stray, [(7, "1. numbered [Q1]", "A"), (8, "plain prose [Q2]", "A"),
+                                   (9, "-\tTab claim [Q3]", "A"), (15, "2) other", "B")])
+        self.assertEqual([c.text for c in o.sections[0].claims], ["real [Q1]"])
+
+    def test_prose_line_of_the_sample_is_recorded(self):
+        self.assertEqual(self.o.stray, [(15, "Some prose that is neither a field nor a claim.", "Isolation")])
+
+    def test_every_fence_is_recorded_closed_or_not(self):
+        o = outline.parse("# T\n## A\n```\n- hidden [Q9]\n```\n~~~\nx\n~~~\n- real [Q1]\n````\n")
+        self.assertEqual(o.fences, [3, 6, 10])
+        self.assertEqual(o.unclosed_fence, 10)
+        self.assertEqual(o.stray, [])
+
+    def test_template_and_real_run_outline_have_no_unrecognised_lines(self):
+        for name in ("templates/outline.md", "tests/fixtures/real-run-2-outline.md"):
+            with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+                o = outline.parse(f.read())
+            self.assertEqual((o.stray, o.fences, o.bad_headings), ([], [], []), name)
+        self.assertEqual(len(o.sections), 7)
+        self.assertEqual(sum(len(s.claims) for s in o.sections), 26)
 
 
 if __name__ == "__main__":

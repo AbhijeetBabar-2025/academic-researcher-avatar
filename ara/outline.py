@@ -11,6 +11,7 @@ GAP_CASE = re.compile(r"\[(?!MATERIAL GAP\b)(?i:material\s+gap)\b[^\]]*\]")
 _BULLET = re.compile(r"^[-*+] ")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")  # CommonMark: at most 3 spaces of indent
 _NO_SPACE = re.compile(r"^#{1,2}(?:\t|[^#\s])")
+_SUBHEADING = re.compile(r"^#{3,6}[ \t]")
 _LETTER = re.compile(r"[^\W\d_]")
 
 
@@ -45,6 +46,8 @@ class Outline(object):
         self.bad_headings = []  # (line number, line) of '#x' / '##x' with no space after the hashes
         self.unclosed_comment = False
         self.unclosed_fence = None  # line number where a code fence was opened and never closed
+        self.fences = []  # line number of every code fence opener, closed or not
+        self.stray = []  # (line number, line, section name) of section lines that are no heading, field, claim or rule
 
     def quote_ids(self):
         """Every distinct [Qn] in the outline, sorted by number."""
@@ -56,7 +59,7 @@ def _visible_lines(text, out):
     with 3 or more backticks or tildes, indented at most 3 spaces, and closes only on a line (also indented at most
     3 spaces) made of the same character, at least as long as the opener, with nothing else on it (CommonMark); '<!--' inside a fence or inline backticks does not open a
     comment, and a fence marker inside a comment does not open a fence. Sets out.unclosed_comment and
-    out.unclosed_fence."""
+    out.unclosed_fence, and appends every fence opener's line number to out.fences."""
     lines, fence, fence_line, in_comment = [], None, 0, False
     for n, raw in enumerate(text.splitlines(), start=1):
         if fence:
@@ -68,6 +71,7 @@ def _visible_lines(text, out):
         m = None if in_comment else _FENCE.match(raw)
         if m:
             fence, fence_line = m.group(1), n
+            out.fences.append(n)
             continue
         scan = _INLINE_CODE.sub(lambda m: "_" * len(m.group(0)), raw)
         kept, pos = "", 0
@@ -92,8 +96,10 @@ def _visible_lines(text, out):
 
 def parse(text):
     """An Outline from outline.md text. HTML comments and fenced code blocks are ignored (an unclosed '<!--' hides
-    the rest and sets unclosed_comment; an unclosed fence hides the rest and sets unclosed_fence to its line); lines
-    that are not a title, heading, field or claim carry no evidence. A heading with no space (or a tab) after the
+    the rest and sets unclosed_comment; an unclosed fence hides the rest and sets unclosed_fence to its line; every
+    fence is listed in fences). A non-blank line inside a section that is not a heading, field, claim or horizontal
+    rule (a numbered item, prose, '-<TAB>claim') is listed in stray: the gate would not read it. A heading with no
+    space (or a tab) after the
     hashes is recorded in bad_headings and still read as a heading, so its lines are not merged into the previous
     section."""
     out, current = Outline(), None
@@ -114,6 +120,10 @@ def parse(text):
             current.purposes.append(line[len("Purpose:"):].strip())
         elif line.startswith("Words:"):
             current.words.append(line[len("Words:"):].strip())
-        elif _BULLET.match(line) and not _RULE.match(line):
+        elif _RULE.match(line):
+            continue
+        elif _BULLET.match(line):
             current.claims.append(Claim(line[2:].strip()))
+        elif line and not _SUBHEADING.match(raw):
+            out.stray.append((n, raw.rstrip(), current.name))
     return out

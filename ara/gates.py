@@ -370,10 +370,28 @@ def _outline_problems(slug, o):
         problems.append(Problem("outline.md has an unclosed '<!--' comment",
                                 "everything after an unclosed '<!--' is hidden, so its sections would not be checked",
                                 "close the comment with '-->' or remove the '<!--'"))
-    if o.unclosed_fence:
-        problems.append(Problem("outline.md has an unclosed code fence opened at line %d" % o.unclosed_fence,
-                                "everything after an unclosed fence is hidden, so its sections would not be checked",
-                                "close the fence with the same ``` or ~~~ marker, or remove the marker on line %d" % o.unclosed_fence))
+    for n in o.fences:
+        if n == o.unclosed_fence:
+            problems.append(Problem("outline.md has an unclosed code fence opened at line %d" % n,
+                                    "everything after an unclosed fence is hidden, so its sections would not be checked",
+                                    "an outline has no code; remove the ``` or ~~~ marker on line %d" % n))
+        else:
+            problems.append(Problem("outline.md has a code fence at line %d" % n,
+                                    "the gate does not read text inside a fence, so a claim there would not be checked",
+                                    "an outline has no code; remove the fence (line %d and its closing marker)" % n))
+    for n, line, name in o.stray:
+        text = line.strip()
+        m = re.match(r"^(?:\d+[.)]|[-*+])\s*(.*)$", text)
+        if m and m.group(1):
+            fix = 'make it a claim line starting with "- " (a dash and a space): - %s' % m.group(1)
+        else:
+            fix = ("make it a claim line '- <claim> [Qn]' (or with [MATERIAL GAP: ...]), fold it into the Purpose: "
+                   "line, or delete it; notes go in <!-- comments -->")
+        problems.append(Problem("outline.md line %d %r in section '%s' is not a heading, field, claim or rule"
+                                % (n, text, name),
+                                "the gate reads only 'Purpose:', 'Words:', claim lines starting with '- ', '* ' or "
+                                "'+ ', headings and rules, so text on any other line is never checked",
+                                fix))
     tpl = "see templates/outline.md (python3 -m ara template outline <slug> writes it into a new run)"
     if len(o.titles) != 1:
         problems.append(Problem("outline.md has %d '# ' titles, need exactly 1" % len(o.titles),

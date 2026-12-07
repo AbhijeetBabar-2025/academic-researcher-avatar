@@ -282,9 +282,47 @@ class GatePlanTest(unittest.TestCase):
     def test_fenced_code_is_not_evidence(self):
         self.edit("- Workers who chose their schedules were more satisfied [Q1]\n",
                   "```\n- Workers who chose their schedules were more satisfied [Q1]\n```\n")
+        whats = self.whats()
+        self.assertEqual(len(whats), 2, whats)
+        self.assertTrue(any("Satisfaction" in w and "no claim" in w for w in whats), whats)
+        self.assertTrue(any("code fence" in w for w in whats), whats)
+
+    # final review I1: lines the gate cannot read, and closed fences, are Problems
+    def test_closed_fence_is_a_problem(self):
+        self.outline(OUTLINE + "```\n- hidden claim\n```\n")
         t = self.one()
-        self.assertIn("Satisfaction", t)
-        self.assertIn("no claim", t)
+        self.assertIn("code fence at line %d" % (OUTLINE.count("\n") + 1), t)
+        self.assertIn("an outline has no code; remove the fence", t)
+
+    def test_numbered_claim_is_a_problem(self):
+        self.edit("- Isolation at home lowered wellbeing [Q2]\n",
+                  "- Isolation at home lowered wellbeing [Q2]\n1. Remote work cures burnout\n")
+        p = self.gate()
+        self.assertEqual(len(p), 1, [x.what for x in p])
+        self.assertIn("'1. Remote work cures burnout'", p[0].what)
+        self.assertIn("Isolation", p[0].what)
+        self.assertIn("- Remote work cures burnout", p[0].fix)
+        self.assertIn('"- "', p[0].fix)
+
+    def test_prose_line_is_a_problem(self):
+        self.edit("- Isolation at home lowered wellbeing [Q2]\n",
+                  "- Isolation at home lowered wellbeing [Q2]\nRemote work cures burnout.\n")
+        p = self.gate()
+        self.assertEqual(len(p), 1, [x.what for x in p])
+        self.assertIn("'Remote work cures burnout.'", p[0].what)
+        self.assertIn("never checked", p[0].why)
+
+    def test_tab_bullet_is_a_problem(self):
+        self.edit("- Isolation at home lowered wellbeing [Q2]\n",
+                  "- Isolation at home lowered wellbeing [Q2]\n-\tRemote work cures burnout\n")
+        p = self.gate()
+        self.assertEqual(len(p), 1, [x.what for x in p])
+        self.assertIn("- Remote work cures burnout", p[0].fix)
+
+    def test_subheading_and_rule_in_a_section_pass(self):
+        self.edit("- Isolation at home lowered wellbeing [Q2]\n",
+                  "### Newcomers\n- Isolation at home lowered wellbeing [Q2]\n\n---\n")
+        self.assertEqual(self.whats(), [])
 
     def test_gap_text_needs_a_letter(self):
         self.edit("[MATERIAL GAP: no longitudinal studies of remote newcomers]", "[MATERIAL GAP: : ]")

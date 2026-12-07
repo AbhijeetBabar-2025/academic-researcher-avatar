@@ -115,9 +115,14 @@ Words: <integer>
 - <claim the section will make> [Q3] [Q7]
 - <claim> [MATERIAL GAP: <what evidence is missing>]
 ```
-Parsed by `ara/outline.py`: the file is read as UTF-8 (a BOM is allowed; other bytes are a Problem); HTML comments and
-fenced code blocks are ignored, and an unclosed `<!--` is a Problem; claim lines start with `- `, `* ` or `+ `; a
-`#Title` or `##Heading` with no space is a Problem naming the line; other prose lines carry no evidence.
+Parsed by `ara/outline.py`: the file is read as UTF-8 (a BOM is allowed; other bytes are a Problem); HTML comments are
+ignored, and an unclosed `<!--` is a Problem; claim lines start with `- `, `* ` or `+ `; a `#Title` or `##Heading` with
+no space is a Problem naming the line. An outline has no code: every code fence (``` or ~~~, indented at most 3
+spaces) is a Problem naming its line, closed or not, because the gate does not read the text inside it; an unclosed
+fence is reported as unclosed. Inside a section, every non-blank line must be a heading (`### ` subheadings are
+allowed), a `Purpose:` line, a `Words:` line, a claim line or a horizontal rule (`---`, `* * *`); any other line (a
+numbered `1. claim`, plain prose, `-<TAB>claim`) is a Problem naming the line, and for a numbered or tab bullet the FIX
+says to start it with `- `.
 `ara gate plan <slug>` checks:
 1. Exactly one `# ` title.
 2. At least 3 `## ` sections; the first is `Introduction`, the last `Conclusion` (or `Conclusions`), compared
