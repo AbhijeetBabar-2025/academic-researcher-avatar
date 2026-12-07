@@ -491,6 +491,17 @@ class GateResearchTest(unittest.TestCase):
         self.assertEqual(got, {("van slyke", "2022a"), ("de la cruz", "2019"), ("von neumann", "1944"),
                                ("garcia-lopez", "2021"), ("garcia marquez", "2018"), ("smith", "2020")})
 
+    # real run 2: APA-7 lists works of the same author after one name: (Van Slyke et al., 2022a, 2022b)
+    def test_one_author_several_years(self):
+        got = citecheck.body_citations("Both held (Van Slyke et al., 2022a, 2022b; Smith, 2020, p. 4). "
+                                       "Van Slyke et al. (2022a, 2022b) agree.", {"van slyke", "smith"})
+        self.assertEqual(got, {("van slyke", "2022a"), ("van slyke", "2022b"), ("smith", "2020")})
+
+    # real run 2: a DOI with parentheses, 10.9770/jesi.2024.11.4(6), was cut at the '(' group
+    def test_doi_with_parentheses(self):
+        self.assertEqual(citecheck.DOI_RE.findall("https://doi.org/10.9770/jesi.2024.11.4(6) and (see 10.1234/abc)"),
+                         ["10.9770/jesi.2024.11.4(6)", "10.1234/abc"])
+
     # R27: claims tied to their quotes
     def test_p2_findings_only_a_qid_and_unknown_qid_elsewhere_fails(self):
         self.brief(findings="[Q1]", gaps="Smith (2020) and Jones (2021) wrote more [Q99].")

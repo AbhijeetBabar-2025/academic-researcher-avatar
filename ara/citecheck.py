@@ -7,20 +7,23 @@ from ara.apa import author_key, citations, reference, suffixes, year_of
 from ara.library import by_doi, norm_doi
 from ara.util import Problem
 
-DOI_RE = re.compile(r"10\.\d{4,9}/[^\s<>\"')\]]+")
+# a DOI may hold balanced parentheses, 10.9770/jesi.2024.11.4(6); an unbalanced ')' ends it, as in "(see 10.1234/x)"
+DOI_RE = re.compile(r"10\.\d{4,9}/(?:[^\s<>\"'()\]]|\([^\s<>\"'()\]]*\))+")
 MATRIX_COLUMNS = ["doi", "citation", "research_question", "method", "sample", "key_findings",
                   "limitations", "evidence_from", "peer_review_confirmed"]
 EVIDENCE_FROM = ("abstract", "full-text", "none")  # none: included on its title, no text read, cannot be quoted
 
 PAREN = re.compile(r"\(([^()]*?(?:\d{4}[a-z]?|n\.d\.)[^()]*)\)")
-PART = re.compile(r"^(?:(?:e\.g\.|i\.e\.|see also|see|cf\.),?\s+)?(.+?),\s*(\d{4}[a-z]?|n\.d\.)(?:,\s*.*)?$")
+_YEAR = r"(?:\d{4}[a-z]?|n\.d\.)"
+_YEARS = r"%s(?:,\s*%s)*" % (_YEAR, _YEAR)  # APA-7: one author, several works, (Smith, 2020a, 2020b)
+PART = re.compile(r"^(?:(?:e\.g\.|i\.e\.|see also|see|cf\.),?\s+)?(.+?),\s*(%s)(?:,\s*.*)?$" % _YEARS)
 # Surname particles (van, von, de, del, da, le, la, ...): "Van Slyke", "de la Cruz", "von Neumann" (N2).
 _PARTICLE = r"(?:[Vv][ao]n|[Dd]e[lnr]?|[Dd][aiu]|[Dd][oa]s|[Ll][ae]|[Tt]er)"
 _SURNAME = r"(?:%s\s+)*[A-Z][\w'’-]+" % _PARTICLE
 # Up to two capitalised words before the surname are captured too, so a multi-word surname ("Garcia Marquez") can
 # be resolved against the references; body_citations picks the longest known form.
-NARR = re.compile(r"\b((?:[A-Z][\w'’-]+\s+){0,2}%s)(?: et al\.| (?:and|&) %s)? \((\d{4}[a-z]?|n\.d\.)"
-                  % (_SURNAME, _SURNAME))
+NARR = re.compile(r"\b((?:[A-Z][\w'’-]+\s+){0,2}%s)(?: et al\.| (?:and|&) %s)? \((%s)"
+                  % (_SURNAME, _SURNAME, _YEARS))
 _PARTICLE_RE = re.compile(_PARTICLE + r"$")
 
 
@@ -49,10 +52,12 @@ def body_citations(text, known=()):
     for group in PAREN.findall(text):
         for part in group.split(";"):
             m = PART.match(part.strip())
-            if m:
-                found.add((first_family(m.group(1)).lower(), m.group(2)))
-    for fam, yr in NARR.findall(text):
-        found.add((_narrative_family(fam.split(), known), yr))
+            if m and not re.match(r"^%s$" % _YEARS, m.group(1)):  # "(2022a, 2022b)" after a narrative name
+                for yr in re.split(r",\s*", m.group(2)):
+                    found.add((first_family(m.group(1)).lower(), yr))
+    for fam, yrs in NARR.findall(text):
+        for yr in re.split(r",\s*", yrs):
+            found.add((_narrative_family(fam.split(), known), yr))
     return found
 
 
