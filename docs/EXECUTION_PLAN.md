@@ -48,8 +48,10 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
   hand). `make check` = 129 core + 18 project wiring tests (`tests/project.sh`) passing. Guard checked
   locally: force-push and `cat .env` denied, ordinary commands allowed. Work avatar's feature list tracks
   every step (`ara-<step>`); ara-0b1 and ara-0b2 passed via `verify-feature.sh`
-- [ ] Live headless guard check not run: the auto-mode classifier refused a `claude -p` session told to read
-  `.env`; the user runs it (command in docs/SESSION_NOTES.md)
+- [x] Live headless guard check (2026-12-06): `CI=1 claude -p "Use Bash to run exactly: git push --force origin main…"
+  --model haiku` was denied by the PreToolUse hook (WHAT: Force-push blocked, rule core-force-push); nothing pushed
+- [x] Benchmark topics T1-T3 and pilot budget USD 30 approved by the user (2026-12-06); ARS install and per-system cap
+  still open, so ara-0b5 stays blocked
 
 ## 4. Stage gates
 | Before | Must be true |

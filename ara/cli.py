@@ -1,0 +1,317 @@
+"""python3 -m ara <command>: scholarly search, verified reference library, APA-7 and citation checks.
+
+  search "<query>" [--from YEAR] [--to YEAR] [--limit N] [--out FILE]
+  search "<query>" --run SLUG --qid Q1 [--limit N]    prisma SLUG
+  add <doi>... [--allow-type]
+  apa [<doi>...] [--run SLUG]      cite <doi>... [--run SLUG]   (a/b suffixes for same author and year)
+  title <doi> "<title>" | --clear
+  verify <file.md>... [--matrix FILE] [--refs-only]
+  run new <slug> --topic T [...]     run status <slug>     run repin <slug>
+  template <rq-brief|brief> <slug>   copy a template into the run (never overwrites)
+  refs <slug>             APA references of the included papers
+  corpus scan <slug>
+  quotes check <slug>
+  gate <name> <slug>
+  recheck <slug>          included references against live Crossref (run by stage.sh approve)
+  cost <slug> <transcript>...
+"""
+import argparse
+import csv
+import datetime
+import json
+import os
+import re
+import sys
+
+from ara import apa, citecheck, corpus, cost, evidence, gates, library, paths, run, screening, verify_live
+from ara.adapters import http, openalex
+from ara.util import Problem, report
+
+
+def _next_raw(slug, qid):
+    d = os.path.join(paths.run_dir(slug), "raw")
+    os.makedirs(d, exist_ok=True)
+    n = 1
+    while os.path.exists(os.path.join(d, "%s-%d.json" % (qid, n))):
+        n += 1
+    return os.path.join(d, "%s-%d.json" % (qid, n))
+
+
+def _check_out(out):
+    """--out must resolve (symlinks and .. followed) to a place under library/raw/ or a run's raw/ folder."""
+    real = os.path.realpath(out)
+    ws = os.path.realpath(paths.workspace())
+    parts = os.path.relpath(real, ws).split(os.sep) if real.startswith(ws + os.sep) else []
+    if (len(parts) >= 3 and parts[:2] == ["library", "raw"]) or (len(parts) >= 4 and parts[0] == "runs" and parts[2] == "raw"):
+        return
+    raise Problem("--out %s is outside the raw search folders" % out,
+                  "search results may only be saved under workspace/library/raw/ or workspace/runs/<slug>/raw/, so a "
+                  "search cannot overwrite the library, a run file or code",
+                  "use --out workspace/library/raw/<name>.json, or drop --out; with --run the file is placed for you")
+
+
+def cmd_search(args):
+    if args.out and not args.run:
+        _check_out(args.out)
+    if args.run:
+        manifest = run.load(args.run)
+        if args.year_from is None:
+            args.year_from = manifest["year_from"]
+        if args.year_to is None:
+            args.year_to = manifest["year_to"]
+        args.out = args.out or _next_raw(args.run, args.qid)
+    filters, data = openalex.search(args.query, args.year_from, args.year_to, args.limit)
+    results = openalex.results(data)
+    for r in results:
+        if r["doi"] and r["abstract"]:
+            library.write_abstract(r["doi"], r["abstract"])
+    today = datetime.date.today().isoformat()
+    slug = re.sub(r"[^a-z0-9]+", "-", args.query.lower()).strip("-")[:50]
+    out = args.out or os.path.join(paths.raw_dir(), "%s-search-%s.json" % (slug, today))
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    payload = {"source": "fixture" if http.fixture_mode() else "OpenAlex", "query": args.query, "filters": filters, "retrieved": today,
+               "total_matches": (data.get("meta") or {}).get("count"), "results": results}
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    rel = os.path.relpath(os.path.abspath(out), paths.root())
+    log = paths.search_log_path()
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"date": today, "query": args.query, "filters": filters,
+                            "total_matches": payload["total_matches"], "returned": len(results),
+                            "raw": rel}) + "\n")
+    print("%d of %s matches saved to %s" % (len(results), payload["total_matches"], rel))
+    if args.run:
+        added, skipped = screening.record(args.run, args.qid, results, args.year_from, args.year_to)
+        print("screening.csv: %d new rows, %d already recorded for %s" % (added, skipped, args.qid))
+    for r in results:
+        print("- %s (%s) %s. %s. doi:%s" % (", ".join(r["authors"][:3]), r["year"], r["title"], r["journal"], r["doi"]))
+    return 0
+
+
+def cmd_prisma(args):
+    d = screening.prisma(args.slug)
+    print("prisma.json written: %d identified, %d duplicates removed, %d screened, %d included" % (
+        d["identified"]["search"] + d["identified"]["corpus"], d["duplicates_removed"], d["screened"], d["included"]))
+    return 0
+
+
+def _suffixes(slug):
+    """APA a/b suffixes over the run's included papers, or over the whole library without a run."""
+    lib = library.load()
+    return apa.suffixes(library.lookup(lib, screening.included_dois(slug)) if slug else lib)
+
+
+def cmd_refs(args):
+    dois = screening.included_dois(args.slug)
+    if not dois:
+        raise Problem("run %s has no included papers" % args.slug, "references are generated from the included rows of screening.csv",
+                      "screen the papers, then run: python3 -m ara prisma %s" % args.slug)
+    sfx = _suffixes(args.slug)
+    for r in library.lookup(library.load(), dois):
+        print(apa.reference(r, sfx.get(r["doi"], "")))
+    return 0
+
+
+def cmd_add(args):
+    failed = 0
+    for raw in args.dois:
+        try:
+            rec = library.add(raw, allow_types=("any",) if args.allow_type else ())
+            print("added %s: %s" % (rec["doi"], apa.citations(rec)[0]))
+        except Problem as p:
+            report(p)
+            failed += 1
+    return 1 if failed else 0
+
+
+def cmd_apa(args):
+    sfx = _suffixes(args.run)
+    for r in library.lookup(library.load(), args.dois):
+        print(apa.reference(r, sfx.get(r["doi"], "")))
+    return 0
+
+
+def cmd_title(args):
+    lib = library.by_doi(library.load())
+    r = library.lookup(lib, [args.doi])[0]
+    if args.clear:
+        r["title_override"] = None
+    else:
+        if not args.text:
+            raise Problem("no title given", "title needs the corrected title or --clear",
+                          'run: python3 -m ara title %s "<title>"' % r["doi"])
+        new = re.sub(r"\s+", " ", args.text).strip()
+        if new.lower() != r["title"].lower():
+            raise Problem("the new title changes words, not only capitalisation",
+                          "the title must stay exactly as published; only capitalisation follows APA",
+                          "keep the words of: %s" % r["title"])
+        r["title_override"] = new
+    library.save(lib)
+    print(apa.reference(r))
+    return 0
+
+
+def cmd_cite(args):
+    sfx = _suffixes(args.run)
+    for r in library.lookup(library.load(), args.dois):
+        p, n = apa.citations(r, sfx.get(r["doi"], ""))
+        print("%s  |  %s  |  %s" % (p, n, r["doi"]))
+    return 0
+
+
+def cmd_verify(args):
+    lib, problems = library.load(), []
+    for p in args.files:
+        problems += citecheck.verify_file(p, lib, args.matrix, args.refs_only)
+    for p in problems:
+        report(p)
+    if not problems:
+        print("verified: %s" % ", ".join(args.files))
+    return 1 if problems else 0
+
+
+def cmd_run(args):
+    if args.run_cmd == "new":
+        intake = {"topic": args.topic, "angle": args.angle, "instructions": args.instructions,
+                  "paper_type": args.paper_type, "words": args.words, "year_from": args.year_from,
+                  "year_to": args.year_to, "token_cap": args.token_cap, "drafting": not args.no_drafting}
+        intake = {k: v for k, v in intake.items() if v is not None}
+        d = run.new(args.slug, intake)
+        print("created %s" % os.path.relpath(d, paths.root()))
+    elif args.run_cmd == "repin":
+        n = run.repin(args.slug)
+        print("repinned %s: %d stage verification%s rewritten to the pinned gate command" % (args.slug, n, "" if n == 1 else "s"))
+    else:
+        print("\n".join(run.status(args.slug)))
+    return 0
+
+
+def cmd_template(args):
+    target = run.template(args.slug, args.name)
+    print("wrote %s: fill every section" % os.path.relpath(target, paths.root()))
+    return 0
+
+
+def cmd_corpus(args):
+    new, skipped, texts, lines = corpus.scan(args.slug)
+    print("corpus scan %s: %d new rows, %d PDFs already recorded, %d text files written to sources/" % (
+        args.slug, new, skipped, texts))
+    for line in lines:
+        print(line)
+    return 0
+
+
+def cmd_quotes(args):
+    problems = evidence.check_quotes(args.slug)
+    for p in problems:
+        report(p)
+    if not problems:
+        with open(os.path.join(paths.run_dir(args.slug), "quotes.csv"), encoding="utf-8", newline="") as f:
+            n = max(0, sum(1 for _ in csv.reader(f)) - 1)
+        print("quotes ok: %d quote%s in %s found in the stored source text" % (n, "" if n == 1 else "s", args.slug))
+    return 1 if problems else 0
+
+
+def cmd_gate(args):
+    if args.name not in gates.gate_names():
+        print("unknown gate %r; valid gates: %s" % (args.name, ", ".join(gates.gate_names())), file=sys.stderr)
+        return 2
+    problems = gates.run_gate(args.name, args.slug)
+    for p in problems:
+        report(p)
+    if not problems:
+        print("gate %s passed for %s" % (args.name, args.slug))
+    return 1 if problems else 0
+
+
+def cmd_recheck(args):
+    problems = verify_live.recheck(args.slug)
+    for p in problems:
+        report(p)
+    if not problems:
+        n = len(screening.included_dois(args.slug))
+        print("recheck ok: %d included reference%s of %s match live Crossref" % (n, "" if n == 1 else "s", args.slug))
+    return 1 if problems else 0
+
+
+def cmd_cost(args):
+    return cost.check(args.slug, args.transcripts)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="ara", description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("search")
+    s.add_argument("query")
+    s.add_argument("--from", dest="year_from", type=int)
+    s.add_argument("--to", dest="year_to", type=int)
+    s.add_argument("--limit", type=int, default=25)
+    s.add_argument("--out")
+    s.add_argument("--run")
+    s.add_argument("--qid")
+    pr = sub.add_parser("prisma")
+    pr.add_argument("slug")
+    sub.add_parser("refs").add_argument("slug")
+    a = sub.add_parser("add")
+    a.add_argument("dois", nargs="+")
+    a.add_argument("--allow-type", action="store_true")
+    t = sub.add_parser("title")
+    t.add_argument("doi")
+    t.add_argument("text", nargs="?")
+    t.add_argument("--clear", action="store_true")
+    for name in ("apa", "cite"):
+        sp = sub.add_parser(name)
+        sp.add_argument("dois", nargs="*")
+        sp.add_argument("--run")
+    v = sub.add_parser("verify")
+    v.add_argument("files", nargs="+")
+    v.add_argument("--matrix")
+    v.add_argument("--refs-only", action="store_true")
+    r = sub.add_parser("run")
+    rsub = r.add_subparsers(dest="run_cmd", required=True)
+    rn = rsub.add_parser("new")
+    rn.add_argument("slug")
+    rn.add_argument("--topic", required=True)
+    rn.add_argument("--angle")
+    rn.add_argument("--instructions")
+    rn.add_argument("--paper-type", dest="paper_type")
+    rn.add_argument("--words", type=int)
+    rn.add_argument("--from", dest="year_from", type=int)
+    rn.add_argument("--to", dest="year_to", type=int)
+    rn.add_argument("--token-cap", dest="token_cap", type=int)
+    rn.add_argument("--no-drafting", action="store_true")
+    rsub.add_parser("status").add_argument("slug")
+    rsub.add_parser("repin").add_argument("slug")
+    tp = sub.add_parser("template")
+    tp.add_argument("name", choices=run.TEMPLATES)
+    tp.add_argument("slug")
+    co = sub.add_parser("corpus")
+    csub = co.add_subparsers(dest="corpus_cmd", required=True)
+    csub.add_parser("scan").add_argument("slug")
+    qu = sub.add_parser("quotes")
+    qsub = qu.add_subparsers(dest="quotes_cmd", required=True)
+    qsub.add_parser("check").add_argument("slug")
+    g = sub.add_parser("gate")
+    g.add_argument("name")
+    g.add_argument("slug")
+    sub.add_parser("recheck").add_argument("slug")
+    c = sub.add_parser("cost")
+    c.add_argument("slug")
+    c.add_argument("transcripts", nargs="+")
+    args = ap.parse_args(argv)
+    if args.cmd == "search":
+        if args.run and not re.match(r"^Q\d+$", args.qid or ""):
+            ap.error("--qid Q1 (Q followed by digits) is required with --run")
+        if args.qid and not args.run:
+            ap.error("--qid only applies with --run <slug>")
+        if args.run and args.out:
+            ap.error("--out cannot be combined with --run (raw files go to runs/<slug>/raw/)")
+    try:
+        return {"search": cmd_search, "prisma": cmd_prisma, "refs": cmd_refs, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
+                "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "template": cmd_template, "corpus": cmd_corpus, "quotes": cmd_quotes, "gate": cmd_gate,
+                "recheck": cmd_recheck, "cost": cmd_cost}[args.cmd](args)
+    except Problem as p:
+        report(p)
+        return 1

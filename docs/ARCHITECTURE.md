@@ -37,7 +37,26 @@ Sub-agents (`.claude/agents/`) handle review and integrity judgement with fresh 
 User asks or approves → agent reads `run.json` and the stage instructions → agent runs `ara` commands
 (adapters fetch, verify, extract) and writes artifacts in the run folder (guard checks every write) → stage gate
 (`ara gate <stage>`) runs → `scripts/verify-feature.sh` marks the stage passing only if the gate exits 0 →
-Stop hook blocks "done" while the active gate fails → user approves with `scripts/stage.sh approve`.
+user approves with `scripts/stage.sh approve`, which, in order: (1) in a git checkout copies `ara/` and `templates/`
+from HEAD's blobs into a temp folder (no index, attributes, filters or replace refs) and refuses unless `scripts/`
+and `kernel/` equal HEAD byte for byte; other uncommitted, untracked or ignored files are listed as warnings because
+they cannot reach that copy (H5); `.git` must be a plain folder at the repo root, grafts are refused, and every
+commit, tree and blob used is re-hashed against its id after `git fsck --full` passes (H6, H8); a `.git` git cannot
+read is refused, and with no `.git` at all the human must confirm at the terminal (`--yes` ignored); the approval records the commit as `head_sha`; (2) lists every earlier approval of the run with the code commits since
+the latest approval's `head_sha` (`head_sha..HEAD`, so a backdated commit still shows; commits behind `head_sha` are skipped, and past 5000 commits
+the list comes from `git log` and the terminal answer is required) and asks the human to confirm
+them on the terminal; (3) re-runs the gate in strict mode (R28: no fixtures, workspace pinned, full-text PDFs
+re-extracted) from that copy under a probed system python3 3.9+ that is not inside the repo, isolated from the repo
+root and `.venv` (H3; only the PDF worker uses `.venv`, found through `ARA_ROOT`); (4) for `research` and `finalize`, runs `ara recheck` the same way,
+re-fetching every included reference from Crossref and abstract evidence from OpenAlex (N-C1); and only then writes the
+approval with the sha-256 of the approved inputs and `rechecked`. Later gates refuse a changed input until the user
+runs `stage.sh reapprove`.
+
+The Stop hook (`kernel/hooks/verify-gate.sh`) reads only the active avatar's `feature_list.json`, never a run's, so it
+does not enforce stage gates. Stage gates are enforced at approval time (the strict re-check, run by the human's own
+process) and by `verify-feature.sh`; the guard rules are a floor under both, not the trust anchor.
+A `passing` state set by an agent-run `verify-feature.sh` is advisory (N-I1): approvals are the trust point, and later
+gates check approvals and their input hashes, not feature states.
 
 ## 4. Folder structure
 ```
@@ -116,7 +135,7 @@ academic-researcher-avatar/
 | review | `review-1/` (`journal-fit.md`, `r1.md`, `r2.md`, `r3.md`, `devils-advocate.md`, `decision.json`), `review-2/` |
 | revise | `response-1.md`, `delta-1.md` (and `-2`) |
 | finalize | `paper.docx`, `process-record.md` |
-| all | `approvals/<stage>.json` (human-only), `cost.jsonl` |
+| all | `approvals/<name>.json` (human-only; earlier ones in `approvals/history/`), `cost.jsonl` |
 
 ## 9. AI usage
 | Where | Input | Fallback / control |

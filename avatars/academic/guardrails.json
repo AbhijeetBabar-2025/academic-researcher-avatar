@@ -1,0 +1,231 @@
+{
+  "description": "Academic avatar: research, verified references, analysis, feedback and disclosed drafting. Your own drafts and the verified library are protected; ProQuest is never automated.",
+  "deny": [
+    {
+      "id": "academic-write-scope",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "^(?!.*(workspace/|avatars/academic/)).*$",
+      "what": "Write outside workspace/ and avatars/academic/ blocked",
+      "why": "The academic avatar owns only the user's workspace (runs, reports, feedback) and its own progress and feature list.",
+      "fix": "Write inside workspace/ or avatars/academic/, or hand off code work: bash scripts/avatar.sh handoff academic work \"<brief>\""
+    },
+    {
+      "id": "academic-drafts-readonly",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "(?i)workspace/(runs/[^/]+/)?drafts/",
+      "what": "Writing in drafts/ blocked",
+      "why": "drafts/ holds the user's own writing for assignments and the dissertation; the assistant reviews it and never changes it.",
+      "fix": "Put your comments in workspace/feedback/<draft-name>-feedback.md, or draft your own section in the run folder outside drafts/."
+    },
+    {
+      "id": "academic-drafts-shell",
+      "tool": "^Bash$",
+      "match": "(?i)^(?!\\s*python3?\\s+-m\\s+ara\\s+verify\\s[^;&|\\n\\r`$<>()]*(?:\\s2>&1)?\\s*\\z)(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|sed\\s+-i|\\bperl\\b|\\bnode\\b|\\bpython3?\\b))[\\s\\S]*workspace/(?:runs/[^/\\s]+/)?drafts/",
+      "what": "Shell write or script touching drafts/ blocked",
+      "why": "drafts/ holds the user's own writing; the assistant never changes it.",
+      "fix": "Read drafts with the Read tool; check their citations with: python3 -m ara verify <draft> --refs-only"
+    },
+    {
+      "id": "academic-library-tamper",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "workspace/library/",
+      "what": "Editing the verified library by hand blocked",
+      "why": "library/ holds only metadata that ara fetched from Crossref; a hand edit could invent a paper or change its details.",
+      "fix": "Run python3 -m ara add <doi>. To fix capitals in an APA title (proper nouns), run python3 -m ara title <doi> \"<title>\"."
+    },
+    {
+      "id": "academic-library-shell",
+      "tool": "^Bash$",
+      "match": "(?i)^(?!\\s*python3?\\s+-m\\s+ara\\s[^;&|\\n\\r`$<>()]*(?:\\s2>&1)?\\s*\\z)(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))[\\s\\S]*workspace/library/",
+      "what": "Shell write to the verified library blocked",
+      "why": "Only a single bare python3 -m ara command may write library/; anything else, including ara chained with a redirect, could plant unverified references.",
+      "fix": "Run python3 -m ara add <doi>. Reading with cat or jq is fine."
+    },
+    {
+      "id": "academic-approval-shell",
+      "tool": "^Bash$",
+      "match": "stage\\.sh[\\\"']?\\s+[\\\"']?(?:re)?approve\\b",
+      "what": "Running stage.sh approve or reapprove blocked",
+      "why": "Approvals are the human's decision; an agent that approves its own stage removes the checkpoint.",
+      "fix": "Ask the user to run it themselves: bash scripts/stage.sh approve <slug> <name> [note]"
+    },
+    {
+      "id": "academic-approvals-write",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "(?i)workspace/runs/[^/]+/approvals/",
+      "what": "Writing in approvals/ blocked",
+      "why": "approvals/ holds the human's sign-offs; only scripts/stage.sh approve, run by the user, may write there.",
+      "fix": "Ask the user to run: bash scripts/stage.sh approve <slug> <name> [note]"
+    },
+    {
+      "id": "academic-approvals-shell",
+      "tool": "^Bash$",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))(?=[\\s\\S]*(?i:workspace/runs/))[\\s\\S]*(?<![\\w.-])(?i:approvals)(?![\\w.-])",
+      "what": "Shell write to approvals/ blocked",
+      "why": "approvals/ holds the human's sign-offs; nothing the agent runs may create or change them, including python3 -m ara.",
+      "fix": "Reading is fine (cat, ls, jq). To approve, the user runs: bash scripts/stage.sh approve <slug> <name> [note]"
+    },
+    {
+      "id": "academic-corpus-readonly",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "(?i)workspace/runs/[^/]+/sources/",
+      "what": "Writing in sources/ blocked",
+      "why": "sources/ holds the user's own PDFs and the text that python3 -m ara corpus scan extracted from them, with sources/manifest.json binding each text to its PDF. A hand-written text file could plant a quote the paper never makes.",
+      "fix": "Leave sources/ as it is. Run: python3 -m ara corpus scan <slug>  to extract text; the user adds or removes PDFs themselves."
+    },
+    {
+      "id": "academic-corpus-shell",
+      "tool": "^Bash$",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|-delete\\b|\\bfind\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))(?=[\\s\\S]*(?i:workspace/|runs/))[\\s\\S]*(?<![\\w.-])(?i:sources)(?![\\w.-])",
+      "what": "Shell write, rm, mv or script touching sources/ blocked",
+      "why": "sources/ holds the user's own PDFs; they are read-only for the assistant. The agent cannot track the working directory, so any write-capable command naming sources/ under workspace/ or runs/ is blocked.",
+      "fix": "Reading is fine (ls, cat, python3 -m ara corpus scan <slug>). The user adds, moves or removes PDFs themselves."
+    },
+    {
+      "id": "academic-run-manifest-write",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "workspace/runs/[^/]+/run\\.json",
+      "what": "Editing run.json by hand blocked",
+      "why": "run.json is the validated intake of the paper; a hand edit could break the schema or the disclosure setting.",
+      "fix": "Create runs with: python3 -m ara run new <slug> --topic <topic>. Ask the user to change settings."
+    },
+    {
+      "id": "academic-run-manifest-shell",
+      "tool": "^Bash$",
+      "match": "^(?!\\s*python3?\\s+-m\\s+ara\\s[^;&|\\n\\r`$<>()]*(?:\\s2>&1)?\\s*\\z)(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))(?=[\\s\\S]*(?i:workspace/runs/))[\\s\\S]*(?<![\\w.-])(?i:run\\.json)",
+      "what": "Shell write to run.json blocked",
+      "why": "Only a single bare python3 -m ara command may write run.json; a shell edit could raise the token cap or turn off disclosure.",
+      "fix": "Create runs with: python3 -m ara run new <slug> --topic <topic>. Reading with cat or jq is fine; ask the user to change settings."
+    },
+    {
+      "id": "academic-guard-rules-edit",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "avatars/[^/]+/guardrails\\.json",
+      "what": "Editing guard rules blocked",
+      "why": "The agent must not loosen its own guard; rule changes are a human edit.",
+      "fix": "Tell the user which rule in avatars/<name>/guardrails.json should change and why; they edit it themselves."
+    },
+    {
+      "id": "academic-guard-rules-shell",
+      "tool": "^Bash$",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))[\\s\\S]*(?<![\\w.-])guardrails\\.json",
+      "what": "Shell write to guard rules blocked",
+      "why": "The agent must not loosen its own guard; rule changes are a human edit. The agent cannot track the working directory, so every shell write to any guardrails.json is blocked; humans edit guard rules outside the agent.",
+      "fix": "Tell the user which rule in avatars/<name>/guardrails.json should change and why. Reading with cat or jq is fine."
+    },
+    {
+      "id": "academic-env-override",
+      "tool": "^Bash$",
+      "match": "(?<![$\\w{])ARA_(?:FIXTURES|WORKSPACE|TEST_MODE|RECHECK_CMD|RECHECK_FIXTURES|TTY|ROOT|PY_CANDIDATES|WALK_LIMIT)\\b|\\$\\{ARA_(?:FIXTURES|WORKSPACE|TEST_MODE|RECHECK_CMD|RECHECK_FIXTURES|TTY|ROOT|PY_CANDIDATES|WALK_LIMIT)(?!\\})",
+      "what": "Setting ARA_FIXTURES, ARA_WORKSPACE or a stage.sh test variable blocked",
+      "why": "ARA_FIXTURES makes ara answer from a local file instead of Crossref, and ARA_WORKSPACE points ara and verify-feature at another folder; either lets invented data pass a gate. ARA_TEST_MODE, ARA_RECHECK_CMD, ARA_RECHECK_FIXTURES, ARA_TTY and ARA_PY_CANDIDATES are test-only seams in scripts/stage.sh that replace the live Crossref recheck, the human's confirmation and the python3 search; ARA_ROOT tells the approval's copy of ara where the repo is.",
+      "fix": "Run python3 -m ara <command> as it is; it uses the real APIs and the repo's workspace/. Reading \"$ARA_WORKSPACE\" is fine."
+    },
+    {
+      "id": "academic-path-normalise",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "//|/\\./|/\\.\\./|^\\.\\.?/|/\\.\\.?$",
+      "what": "File path with //, /./ or /../ blocked",
+      "why": "Guard rules match the path as written; a path spelled with //, /./ or /../ could reach a protected file under a name the rules do not recognise.",
+      "fix": "Use the plain absolute path, for example <repo>/workspace/runs/<slug>/brief.md"
+    },
+    {
+      "id": "academic-run-features-write",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "(?i)workspace/runs/[^/]+/feature_list\\.json",
+      "what": "Editing a run's feature_list.json blocked",
+      "why": "A run's stages and their gate commands live there; changing a verification command lets a stage pass without its gate. Only scripts/verify-feature.sh updates it.",
+      "fix": "Run: bash scripts/verify-feature.sh workspace/runs/<slug>/feature_list.json stage-<name>"
+    },
+    {
+      "id": "academic-run-features-shell",
+      "tool": "^Bash$",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bperl\\b|\\bpython3?\\b(?!\\s+-m\\s+ara\\b)|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b))(?=[\\s\\S]*(?i:workspace/|runs/))[\\s\\S]*(?<![\\w.-])(?i:feature_list\\.json)",
+      "what": "Shell write to a run's feature_list.json blocked",
+      "why": "Only scripts/verify-feature.sh may change a run's stages; the agent cannot track the working directory, so any write-capable command naming feature_list.json under workspace/ or runs/ is blocked.",
+      "fix": "Run: bash scripts/verify-feature.sh workspace/runs/<slug>/feature_list.json stage-<name>. Reading with cat or jq is fine."
+    },
+    {
+      "id": "academic-code-shell",
+      "tool": "^Bash$",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bperl\\b|\\bpython3?\\b(?!\\s+-m\\s+ara\\b)|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b|\\b(?:cc|gcc|clang)\\b[^;&|\\n]*\\s-o\\b))[\\s\\S]*(?:(?<![\\w.-])(?i:ara|scripts|templates|\\.claude|kernel)/|\\b(?:cd|pushd)\\s+[\\\"']?(?:[^\\s;&|\\\"']*/)?(?i:ara|scripts|templates|\\.claude|kernel)(?![\\w.-]))",
+      "what": "Shell write to the harness code blocked",
+      "why": "ara/, scripts/, templates/, .claude/ and kernel/ hold the gates, the guard and the approval script; a shell write there would let a gate pass without its checks.",
+      "fix": "Read the code with cat or git diff. Hand code changes off: bash scripts/avatar.sh handoff academic work \"<brief>\""
+    },
+    {
+      "id": "academic-venv-shell",
+      "tool": "^Bash$",
+      "match": "^(?!\\s*python3\\s+-m\\s+venv\\s+\\.venv\\s+&&\\s+\\.venv/bin/pip\\s+install\\s+--require-hashes\\s+-r\\s+requirements\\.txt\\s*\\z)(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bperl\\b|\\bpython3?\\b(?!\\s+-m\\s+ara\\b)|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b|\\bpip3?\\b(?!\\s+(?:list|show|freeze|check)\\b)))[\\s\\S]*(?<![\\w.-])\\.venv(?![\\w-])",
+      "what": "Shell write to .venv/ blocked",
+      "why": "The PDF worker runs .venv/bin/python with pypdf; a planted interpreter, .pth file or edited package there could fake what a PDF says (H3). Only the documented install command may write it.",
+      "fix": "To install, run exactly: python3 -m venv .venv && .venv/bin/pip install --require-hashes -r requirements.txt. Anything else in .venv/ is a change the user makes."
+    },
+    {
+      "id": "academic-root-py-shell",
+      "tool": "^Bash$",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bperl\\b|\\bpython3?\\b(?!\\s+-m\\s+ara\\b)|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b))[\\s\\S]*(?<![\\w./~$-])(?:\\./)?[\\w-]+\\.(?:py|pth)(?![\\w.-])",
+      "what": "Shell write to a top-level .py or .pth file blocked",
+      "why": "A json.py or sitecustomize.py next to where Python starts can shadow the standard library and fake a gate or recheck result (H3). The agent cannot track the working directory, so a bare name like json.py counts as the repo root.",
+      "fix": "Run scripts by path instead of from their folder (for example python3 tests/fixtures/make_pdfs.py), and write scratch Python inside workspace/ (for example workspace/runs/<slug>/notes/x.py); code changes in the repo are the user's."
+    },
+    {
+      "id": "academic-git-internals",
+      "tool": "^Bash$",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bperl\\b|\\bpython3?\\b(?!\\s+-m\\s+ara\\b)|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b))[\\s\\S]*(?:(?<![\\w.-])\\.git(?![\\w.-])|\\b(?:cd|pushd)\\s+[\\\"']?(?:\\./)?\\.git(?![\\w.-]))|\\bgit\\b[^;&|\\n]*\\sconfig\\b(?![^;&|\\n]*\\s--(?:get|get-all|get-regexp|list|show-origin)\\b)[^;&|\\n]*\\s(?i:filter\\.|core\\.(?:checkstat|trustctime|fsmonitor|hookspath|ignorestat|untrackedcache|attributesfile|excludesfile)\\b|include(?:if)?\\.)|\\bgit\\b[^;&|\\n]*\\sreplace\\b",
+      "what": "Change to git internals blocked",
+      "why": "Moving, replacing or writing .git (a gitdir file, a copied object store, rewritten objects), git config, info/attributes, info/exclude, hooks and replace refs can hide a changed file from git status or change what git returns; the human's approval relies on git to read the committed code (H5).",
+      "fix": "Read-only git is fine (git status, git diff, git log, git config --get). Ask the user for any change to git configuration."
+    },
+    {
+      "id": "academic-avatar-switch",
+      "tool": "^Bash$",
+      "match": "\\bavatar\\.sh[\\\"']?\\s+[\\\"']?switch\\b|^(?=[\\s\\S]*(?:\\bln\\b|\\bmv\\b|\\brm\\b|\\bunlink\\b|\\bcp\\b|symlink|(?<![0-9&])>|\\btee\\b|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))[\\s\\S]*(?<![\\w-])\\.harness(?![\\w-])",
+      "what": "Switching the active avatar blocked",
+      "why": "The active avatar decides which guard rules apply; an agent that switches avatar drops the academic rules.",
+      "fix": "Ask the user to switch: bash scripts/avatar.sh switch <name>. Reading .harness/active is fine."
+    },
+    {
+      "id": "academic-no-symlink",
+      "tool": "^Bash$",
+      "match": "\\bln\\s+(?:-[A-Za-z]+\\s+)*-[A-Za-z]*s|\\bln\\b[^;&|\\n]*--symbolic|\\bsymlink",
+      "what": "Creating a symbolic link blocked",
+      "why": "A link from workspace/ to a protected folder lets Edit and Write reach files the guard protects.",
+      "fix": "Use the real path. If a link is really needed, ask the user to make it."
+    },
+    {
+      "id": "academic-proquest-automation",
+      "tool": "^(Bash|WebFetch|mcp__.*)$",
+      "match": "(?i)proquest[.-]com",
+      "what": "Automated ProQuest access blocked",
+      "why": "Your college's ProQuest licence forbids automated searching and downloading; a breach can cut off access for your whole account.",
+      "fix": "Open the DOI in ProQuest yourself, or read the open-access copy that python3 -m ara search lists.",
+      "field": "input"
+    },
+    {
+      "id": "academic-no-messages",
+      "tool": "^mcp__.*(gmail|slack|whatsapp|telegram|linkedin|outlook).*",
+      "what": "Messaging tools blocked in the academic avatar",
+      "why": "Coursework is not sent anywhere from here; submission is the user's act.",
+      "fix": "Finish the file; the user decides where it goes."
+    }
+  ],
+  "ask": [
+    {
+      "id": "academic-new-dependency",
+      "tool": "^Bash$",
+      "match": "\\b(pip3?\\s+install|uv\\s+(add|pip\\s+install)|poetry\\s+add|conda\\s+install|brew\\s+install)\\s+[^-\\s]",
+      "what": "Installing an analysis package needs approval",
+      "why": "New packages are a long-term cost and a supply-chain risk.",
+      "fix": "Name the package and why the analysis needs it, then confirm with the user."
+    },
+    {
+      "id": "academic-git-add-workspace",
+      "tool": "^Bash$",
+      "match": "\\bgit\\s+add\\b.*\\bworkspace\\b",
+      "what": "git add of workspace/ needs approval",
+      "why": "workspace/ holds the user's papers, sources and drafts; it is gitignored and must never be committed.",
+      "fix": "Stage only files outside workspace/. If the user really wants this, confirm with them first."
+    }
+  ]
+}

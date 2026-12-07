@@ -1,0 +1,202 @@
+import json
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+import contextlib
+import io
+
+from ara import cli, paths, run
+from ara.util import Problem
+
+
+class RunTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        patcher = mock.patch.dict(os.environ, {"ARA_WORKSPACE": self.tmp.name})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.tmp.cleanup)
+
+    def intake(self, **kw):
+        base = {"topic": "family firms and digital adoption"}
+        base.update(kw)
+        return base
+
+    def test_new_creates_manifest_and_stage_features(self):
+        d = run.new("my-paper", self.intake())
+        self.assertEqual(d, paths.run_dir("my-paper"))
+        for sub in ("approvals", "sources", "raw"):
+            self.assertTrue(os.path.isdir(os.path.join(d, sub)), sub)
+        with open(os.path.join(d, "feature_list.json"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertTrue(text.endswith("}\n"))
+        feats = json.loads(text)["features"]
+        self.assertEqual([x["id"] for x in feats], ["stage-" + s for s in run.STAGES])
+        self.assertEqual(len(feats), 8)
+        self.assertTrue(all(x["state"] == "not_started" for x in feats))
+        self.assertEqual(feats[1]["verification"],
+                         "ARA_WORKSPACE='%s' python3 -m ara gate research my-paper" % paths.workspace())
+        m = run.load("my-paper")
+        self.assertNotIn("stages", m)
+        self.assertEqual(m["slug"], "my-paper")
+        self.assertEqual(m["topic"], "family firms and digital adoption")
+        self.assertTrue(m["drafting"])
+        self.assertTrue(m["disclosure"]["ai_drafting"])
+        self.assertIn("AI assistance", m["disclosure"]["statement"])
+        self.assertEqual(m["loops"], {"draft_retries": 0, "revisions": 0, "frozen": False})
+
+    def test_no_drafting_turns_disclosure_flag_off(self):
+        run.new("my-paper", self.intake(drafting=False))
+        m = run.load("my-paper")
+        self.assertFalse(m["drafting"])
+        self.assertFalse(m["disclosure"]["ai_drafting"])
+
+    def test_bad_slug_refused(self):
+        for slug in ("../x", "a/b", "AB", "ab", "has space"):
+            with self.assertRaises(Problem, msg=slug):
+                run.new(slug, self.intake())
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "runs")))
+        with self.assertRaises(Problem):
+            run.approved("../x", "research")
+
+    def test_existing_run_refused(self):
+        run.new("my-paper", self.intake())
+        with self.assertRaises(Problem):
+            run.new("my-paper", self.intake())
+
+    def test_load_rejects_missing_disclosure_when_drafting(self):
+        d = run.new("my-paper", self.intake())
+        p = os.path.join(d, "run.json")
+        with open(p, encoding="utf-8") as f:
+            m = json.load(f)
+        del m["disclosure"]
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(m, f)
+        with self.assertRaises(Problem):
+            run.load("my-paper")
+
+    def test_words_out_of_range(self):
+        for w in (999, 15001):
+            with self.assertRaises(Problem, msg=str(w)):
+                run.new("my-paper", self.intake(words=w))
+        self.assertFalse(os.path.exists(paths.run_dir("my-paper")))
+
+    def test_bad_paper_type_and_missing_topic(self):
+        with self.assertRaises(Problem):
+            run.new("my-paper", self.intake(paper_type="poem"))
+        with self.assertRaises(Problem):
+            run.new("my-paper", {"topic": ""})
+
+    def test_approved_false_until_file(self):
+        d = run.new("my-paper", self.intake())
+        self.assertFalse(run.approved("my-paper", "research"))
+        with open(os.path.join(d, "approvals", "research.json"), "w", encoding="utf-8") as f:
+            f.write('{"stage": "research", "approved_by": "human"}\n')
+        self.assertTrue(run.approved("my-paper", "research"))
+        self.assertFalse(run.approved("my-paper", "plan"))
+
+    # C3: run status flags a stage whose verification is not the pinned gate command
+    def test_status_flags_unpinned_verification(self):
+        d = run.new("my-paper", self.intake())
+        self.assertNotIn("WARNING", "\n".join(run.status("my-paper")))
+        p = os.path.join(d, "feature_list.json")
+        with open(p, encoding="utf-8") as f:
+            fl = json.load(f)
+        fl["features"][1]["verification"] = "true"
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(fl, f)
+        out = "\n".join(run.status("my-paper"))
+        self.assertIn("WARNING", out)
+        self.assertIn("research", out)
+
+    def test_status_flags_stale_approval(self):
+        d = run.new("my-paper", self.intake())
+        with open(os.path.join(d, "rq-brief.md"), "w", encoding="utf-8") as f:
+            f.write("x\n")
+        with open(os.path.join(d, "approvals", "research-plan.json"), "w", encoding="utf-8") as f:
+            json.dump({"stage": "research-plan", "approved_by": "human", "inputs": {"run.json": "0", "rq-brief.md": "0"}}, f)
+        out = "\n".join(run.status("my-paper"))
+        self.assertIn("stale", out)
+        self.assertIn("reapprove", out)
+
+    def test_approved_unknown_name_refused(self):
+        run.new("my-paper", self.intake())
+        for name in ("draft", "../run", "a/b"):
+            with self.assertRaises(Problem, msg=name):
+                run.approved("my-paper", name)
+
+    # N-I3: ara template copies a template into a run and never overwrites
+    def template(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["template"] + list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_template_writes_each_template_into_the_run(self):
+        d = run.new("my-paper", self.intake())
+        repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        for name in ("rq-brief", "brief"):
+            code, out, _ = self.template(name, "my-paper")
+            self.assertEqual(code, 0, name)
+            with open(os.path.join(repo, "templates", name + ".md"), encoding="utf-8") as f, \
+                    open(os.path.join(d, name + ".md"), encoding="utf-8") as g:
+                self.assertEqual(f.read(), g.read())
+            self.assertIn(name + ".md", out)
+
+    def test_template_refuses_to_overwrite(self):
+        d = run.new("my-paper", self.intake())
+        with open(os.path.join(d, "brief.md"), "w", encoding="utf-8") as f:
+            f.write("my work\n")
+        code, _, err = self.template("brief", "my-paper")
+        self.assertEqual(code, 1)
+        self.assertIn("WHAT:", err)
+        self.assertIn("edit", err)
+        with open(os.path.join(d, "brief.md"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "my work\n")
+
+    def test_template_unknown_run_is_a_problem(self):
+        code, _, err = self.template("brief", "no-such-run")
+        self.assertEqual(code, 1)
+        self.assertIn("no run no-such-run", err)
+
+    def test_template_unknown_name_is_a_usage_error(self):
+        run.new("my-paper", self.intake())
+        with self.assertRaises(SystemExit) as cm:
+            self.template("matrix", "my-paper")
+        self.assertEqual(cm.exception.code, 2)
+
+    # repin: rewrite every stage's verification to the pinned form for the current workspace
+    def test_repin_restores_every_verification(self):
+        d = run.new("my-paper", self.intake())
+        p = os.path.join(d, "feature_list.json")
+        with open(p, encoding="utf-8") as f:
+            fl = json.load(f)
+        for x in fl["features"]:
+            x["verification"] = "ARA_WORKSPACE='/old/place' python3 -m ara gate %s my-paper" % x["id"][6:]
+        fl["features"][0]["state"] = "passing"
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(fl, f)
+        self.assertIn("WARNING", "\n".join(run.status("my-paper")))
+        self.assertIn("python3 -m ara run repin my-paper", "\n".join(run.status("my-paper")))
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(cli.main(["run", "repin", "my-paper"]), 0)
+        with open(p, encoding="utf-8") as f:
+            fl = json.load(f)
+        for x in fl["features"]:
+            self.assertEqual(x["verification"], run.verification("my-paper", x["id"][6:]))
+            self.assertTrue(x["verification"].startswith("ARA_WORKSPACE='%s' python3 -m ara gate " % paths.workspace()))
+        self.assertEqual(fl["features"][0]["state"], "passing")
+        self.assertNotIn("WARNING", "\n".join(run.status("my-paper")))
+
+    def test_repin_unknown_run_is_a_problem(self):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(cli.main(["run", "repin", "no-such-run"]), 1)
+        self.assertIn("no run no-such-run", err.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

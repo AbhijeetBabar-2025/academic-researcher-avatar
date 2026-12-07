@@ -1,0 +1,46 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    timeout-minutes: 10
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: default }
+          - { os: macos-latest, python: default }
+          # Python 3.9 builds are not published for Ubuntu 26.04 (ubuntu-latest); 24.04 still has them.
+          - { os: ubuntu-24.04, python: "3.9" }
+          - { os: macos-latest, python: "3.9" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Python 3.9 (the oldest supported)
+        if: matrix.python != 'default'
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Ensure jq and python3 are present
+        run: |
+          if ! command -v jq >/dev/null 2>&1; then
+            if [ "$RUNNER_OS" = "Linux" ]; then
+              sudo apt-get update && sudo apt-get install -y jq
+            else
+              echo "jq is missing on this runner" >&2
+              exit 1
+            fi
+          fi
+          command -v python3 >/dev/null 2>&1 || { echo "python3 is missing on this runner" >&2; exit 1; }
+      - name: Install pinned Python dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --require-hashes -r requirements.txt
+      - name: Run lint and tests
+        run: make check

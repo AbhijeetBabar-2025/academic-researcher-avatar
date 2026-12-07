@@ -1,6 +1,27 @@
 {
   "sandbox": {
-    "enabled": true
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "filesystem": {
+      "denyWrite": [
+        "./workspace/runs/*/approvals",
+        "./workspace/runs/*/sources/*.pdf",
+        "./workspace/runs/*/sources/**/*.pdf",
+        "./.harness",
+        "./kernel",
+        "./scripts/stage.sh",
+        "./avatars/*/guardrails.json",
+        "./.venv",
+        "./.claude"
+      ]
+    },
+    "network": {
+      "allowedDomains": [
+        "api.openalex.org",
+        "api.crossref.org"
+      ]
+    }
   },
   "hooks": {
     "SessionStart": [
@@ -87,7 +108,15 @@
       "Read(./.env)",
       "Read(./.env.*)",
       "Edit(~/Documents/work/research-assistant/**)",
-      "Write(~/Documents/work/research-assistant/**)"
+      "Write(~/Documents/work/research-assistant/**)",
+      "Edit(/workspace/runs/*/approvals/**)",
+      "Edit(/workspace/runs/*/sources/**/*.pdf)",
+      "Edit(/.harness/**)",
+      "Edit(/kernel/**)",
+      "Edit(/scripts/stage.sh)",
+      "Edit(/avatars/*/guardrails.json)",
+      "Edit(/.claude/settings.json)",
+      "Edit(/.claude/settings.local.json)"
     ]
   }
 }

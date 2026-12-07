@@ -46,16 +46,30 @@
       "behavior": "Step 0b.3: Move academic avatar + scholar.py into `ara/` package layout; workspace paths configurable; user's coursework moved to `workspace/`. Done when: Existing 91 academic tests ported and green; `git ls-files workspace` empty.",
       "depends_on": "0b.2",
       "verification": "bash tests/steps/ara-0b3.sh && make check",
-      "state": "not_started",
-      "evidence": []
+      "state": "passing",
+      "evidence": [
+        {
+          "at": "2026-12-06T21:34:28Z",
+          "commit": "876f71a+uncommitted",
+          "command": "bash tests/steps/ara-0b3.sh && make check",
+          "output": ".....\n----------------------------------------------------------------------\nRan 5 tests in 0.000s\n\nOK"
+        }
+      ]
     },
     {
       "id": "ara-0b4",
       "behavior": "Step 0b.4: README, LICENSE (Apache-2.0), NOTICE (DeerFlow MIT, WalkingLab MIT), CONTRIBUTING, SECURITY, CI. Done when: CI green on ubuntu + macos.",
       "depends_on": "0b.3",
       "verification": "bash tests/steps/ara-0b4.sh && make check",
-      "state": "not_started",
-      "evidence": []
+      "state": "passing",
+      "evidence": [
+        {
+          "at": "2026-12-06T21:37:21Z",
+          "commit": "d4b8b0d",
+          "command": "bash tests/steps/ara-0b4.sh && make check",
+          "output": ".....\n----------------------------------------------------------------------\nRan 5 tests in 0.000s\n\nOK"
+        }
+      ]
     },
     {
       "id": "ara-0b5",
@@ -71,48 +85,90 @@
       "behavior": "Step 1.1: `run.json` schema, `ara run new/status`, stage state machine, `scripts/stage.sh` + guards (approvals human-only), per-run token cap via the plugin's cost meter (F12). Done when: Unit + behaviour tests both ways; cap test stops a run.",
       "depends_on": "0b",
       "verification": "bash tests/steps/ara-11.sh && make check",
-      "state": "not_started",
-      "evidence": []
+      "state": "passing",
+      "evidence": [
+        {
+          "at": "2026-12-06T21:48:39Z",
+          "commit": "cd21fdd",
+          "command": "bash tests/steps/ara-11.sh && make check",
+          "output": "COST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 3,500 tokens (90%). Finish the current step or checkpoint progress.\nCOST: 3,165 / 3,000 tokens (105%). Cap reached: checkpoint progress and stop."
+        }
+      ]
     },
     {
       "id": "ara-12",
       "behavior": "Step 1.2: RQ brief + search plan templates and research gate part 1. Done when: Gate fails without criteria; passes with.",
       "depends_on": "1.1",
       "verification": "bash tests/steps/ara-12.sh && make check",
-      "state": "not_started",
-      "evidence": []
+      "state": "passing",
+      "evidence": [
+        {
+          "at": "2026-12-06T21:51:24Z",
+          "commit": "87bca6e",
+          "command": "bash tests/steps/ara-12.sh && make check",
+          "output": "COST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 3,500 tokens (90%). Finish the current step or checkpoint progress.\nCOST: 3,165 / 3,000 tokens (105%). Cap reached: checkpoint progress and stop."
+        }
+      ]
     },
     {
       "id": "ara-13",
       "behavior": "Step 1.3: Search: title-and-abstract search, phrases, de-dup, `screening.csv`, reason codes, `prisma.json` generator. Done when: Unit tests; PRISMA totals match screening.",
       "depends_on": "1.1",
       "verification": "bash tests/steps/ara-13.sh && make check",
-      "state": "not_started",
-      "evidence": []
+      "state": "passing",
+      "evidence": [
+        {
+          "at": "2026-12-06T21:55:40Z",
+          "commit": "5ef9d08",
+          "command": "bash tests/steps/ara-13.sh && make check",
+          "output": "COST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 3,500 tokens (90%). Finish the current step or checkpoint progress.\nCOST: 3,165 / 3,000 tokens (105%). Cap reached: checkpoint progress and stop."
+        }
+      ]
     },
     {
       "id": "ara-14",
       "behavior": "Step 1.4: Corpus first: PDF extraction (pypdf adapter, limits), corpus screening with same criteria. Done when: Fixture PDFs; no silent drops test.",
       "depends_on": "1.3",
       "verification": "bash tests/steps/ara-14.sh && make check",
-      "state": "not_started",
-      "evidence": []
+      "state": "passing",
+      "evidence": [
+        {
+          "at": "2026-12-06T22:09:30Z",
+          "commit": "d6c1f7b",
+          "command": "bash tests/steps/ara-14.sh && make check",
+          "output": "COST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 3,500 tokens (90%). Finish the current step or checkpoint progress.\nCOST: 3,165 / 3,000 tokens (105%). Cap reached: checkpoint progress and stop."
+        }
+      ]
     },
     {
       "id": "ara-15",
       "behavior": "Step 1.5: `quotes.csv` + quote-in-source check; matrix links. Done when: Changed-word mutation fails.",
       "depends_on": "1.4",
       "verification": "bash tests/steps/ara-15.sh && make check",
-      "state": "not_started",
-      "evidence": []
+      "state": "passing",
+      "evidence": [
+        {
+          "at": "2026-12-06T22:28:41Z",
+          "commit": "f1d4631",
+          "command": "bash tests/steps/ara-15.sh && make check",
+          "output": "COST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 3,500 tokens (90%). Finish the current step or checkpoint progress.\nCOST: 3,165 / 3,000 tokens (105%). Cap reached: checkpoint progress and stop.\n1MB check: 0.11s"
+        }
+      ]
     },
     {
       "id": "ara-16",
       "behavior": "Step 1.6: Research gate complete; real run on a sample topic. Done when: Gate passes on real run; live check.",
       "depends_on": "1.5",
       "verification": "bash tests/steps/ara-16.sh && make check",
-      "state": "not_started",
-      "evidence": []
+      "state": "passing",
+      "evidence": [
+        {
+          "at": "2026-12-06T22:46:49Z",
+          "commit": "86532e7",
+          "command": "bash tests/steps/ara-16.sh && make check",
+          "output": "COST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 3,500 tokens (90%). Finish the current step or checkpoint progress.\nCOST: 3,165 / 3,000 tokens (105%). Cap reached: checkpoint progress and stop.\n1MB check: 0.11s"
+        }
+      ]
     },
     {
       "id": "ara-2",

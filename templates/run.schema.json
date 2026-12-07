@@ -1,0 +1,41 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ara run manifest (workspace/runs/<slug>/run.json)",
+  "type": "object",
+  "required": ["schema", "slug", "created", "topic", "paper_type", "target_words", "year_from", "year_to",
+               "citation_style", "drafting", "loops", "token_cap"],
+  "properties": {
+    "schema": {"type": "integer", "enum": [1]},
+    "slug": {"type": "string", "pattern": "^[a-z0-9-]{3,60}$"},
+    "created": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+    "topic": {"type": "string", "minLength": 1},
+    "angle": {"type": "string"},
+    "instructions": {"type": "string"},
+    "paper_type": {"type": "string", "enum": ["empirical-review", "literature-review", "argumentative", "report"]},
+    "audience": {"type": "string"},
+    "venue": {"type": "string"},
+    "target_words": {"type": "integer", "minimum": 1000, "maximum": 15000},
+    "year_from": {"type": "integer", "minimum": 1800, "maximum": 2200},
+    "year_to": {"type": "integer", "minimum": 1800, "maximum": 2200},
+    "citation_style": {"type": "string", "enum": ["apa7"]},
+    "drafting": {"type": "boolean"},
+    "disclosure": {
+      "type": "object",
+      "required": ["ai_drafting", "statement"],
+      "properties": {
+        "ai_drafting": {"type": "boolean"},
+        "statement": {"type": "string"}
+      }
+    },
+    "loops": {
+      "type": "object",
+      "required": ["draft_retries", "revisions", "frozen"],
+      "properties": {
+        "draft_retries": {"type": "integer", "minimum": 0, "maximum": 3},
+        "revisions": {"type": "integer", "minimum": 0, "maximum": 2},
+        "frozen": {"type": "boolean"}
+      }
+    },
+    "token_cap": {"type": "integer", "minimum": 1}
+  }
+}
