@@ -137,7 +137,9 @@ expect "denies hand-setting passing in a run feature list" deny \
 
 echo "stage.sh (human path)"
 export ARA_WORKSPACE="$WS"
-unset ARA_TEST_MODE ARA_RECHECK_CMD ARA_TTY
+unset ARA_RECHECK_CMD ARA_RECHECK_FIXTURES ARA_PY_CANDIDATES
+# outside git stage.sh always asks at the terminal (H8); the test-only ARA_TTY answers y
+printf 'y\n' > "$WS/yes"; export ARA_TEST_MODE=1 ARA_TTY="$WS/yes"
 cd "$H" || exit 1  # the copy has no .git: stage.sh warns and skips the dirty-tree check (tests/sh/stage-approve.sh covers it)
 python3 -m ara run new my-paper --topic "family firms" >/dev/null 2>&1
 check "run new made run.json" test -f "$WS/runs/my-paper/run.json"

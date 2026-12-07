@@ -90,6 +90,15 @@ def make_run(slug="my-paper"):
     return d
 
 
+def stage_env(tmp, **extra):
+    """Environment for stage.sh outside git: it always asks at the terminal there (H8), so the test-only ARA_TTY
+    (read only with ARA_TEST_MODE=1) answers y."""
+    yes = os.path.join(tmp, "tty-yes")
+    with open(yes, "w") as f:
+        f.write("y\n")
+    return dict(os.environ, ARA_WORKSPACE=tmp, ARA_TEST_MODE="1", ARA_TTY=yes, **extra)
+
+
 def stage_root(tmp):
     """A copy of ara/, scripts/ and templates/ outside git, so stage.sh runs without the dirty-tree check (which
     would refuse while the developer has uncommitted changes) and its result does not depend on the checkout."""
@@ -314,7 +323,7 @@ class GateResearchTest(unittest.TestCase):
             done = subprocess.run(["bash", os.path.join(root, "scripts", "stage.sh"), "approve", "my-paper", "research",
                                    "--yes"],
                                   capture_output=True, universal_newlines=True,
-                                  env=dict(os.environ, ARA_WORKSPACE=self.tmp.name, ARA_FIXTURES=fx))
+                                  env=stage_env(self.tmp.name, ARA_FIXTURES=fx))
             self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
             self.assertIn("fixture", done.stdout + done.stderr)
             self.assertFalse(os.path.exists(os.path.join(self.d, "approvals", "research.json")))
@@ -324,7 +333,7 @@ class GateResearchTest(unittest.TestCase):
         os.remove(os.path.join(self.d, "approvals", "research-plan.json"))
         root = stage_root(self.tmp.name)
         subprocess.run(["bash", os.path.join(root, "scripts", "stage.sh"), "approve", "my-paper", "research-plan"],
-                       check=True, capture_output=True, env=dict(os.environ, ARA_WORKSPACE=self.tmp.name))
+                       check=True, capture_output=True, env=stage_env(self.tmp.name))
         self.assertEqual([p.what for p in self.gate()], [])
         with open(os.path.join(self.d, "approvals", "research-plan.json"), encoding="utf-8") as f:
             a = json.load(f)
@@ -334,7 +343,7 @@ class GateResearchTest(unittest.TestCase):
     def test_real_stage_sh_research_approval_and_reapprove(self):
         sh = os.path.join(stage_root(self.tmp.name), "scripts", "stage.sh")
         # the live Crossref recheck is replaced through the test-only seam (tests/py/test_verify_live.py tests it)
-        env = dict(os.environ, ARA_WORKSPACE=self.tmp.name, ARA_TEST_MODE="1", ARA_RECHECK_CMD="true")
+        env = stage_env(self.tmp.name, ARA_RECHECK_CMD="true")
         done = subprocess.run(["bash", sh, "approve", "my-paper", "research", "--yes"], capture_output=True,
                               universal_newlines=True, env=env)
         self.assertEqual(done.returncode, 0, done.stderr)

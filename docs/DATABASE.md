@@ -129,7 +129,7 @@ inputs changed. `rechecked` is `true` when `python3 -m ara recheck` re-fetched e
 (and abstract evidence from OpenAlex) in the same strict environment and found no difference (research, finalize);
 `rechecked_at` is that UTC time. A research-plan approval has no included DOIs to recheck: `rechecked: false`,
 `rechecked_at: null`. `head_sha` is the commit whose code ran the approval (ara/ and templates/ are copied from it;
-`null` outside a git checkout); the next approval lists the code commits `head_sha..HEAD`, and asks at the terminal
+`null` outside a git checkout, where the human must always answer at the terminal); the next approval lists the code commits `head_sha..HEAD`, and asks at the terminal
 even with `--yes` when the last approval has no `head_sha` (made before the check existed) or that commit is
 gone or not behind HEAD (history rewritten). Before writing, stage.sh also refuses when scripts/ or kernel/ differ from HEAD (uncommitted, untracked and ignored
 files elsewhere are only listed as warnings, since they cannot reach the approval's copy of the code) and asks the human to confirm every earlier approval of the run, listed with its

@@ -41,7 +41,8 @@ user approves with `scripts/stage.sh approve`, which, in order: (1) in a git che
 from HEAD's blobs into a temp folder (no index, attributes, filters or replace refs) and refuses unless `scripts/`
 and `kernel/` equal HEAD byte for byte; other uncommitted, untracked or ignored files are listed as warnings because
 they cannot reach that copy (H5); `.git` must be a plain folder at the repo root, grafts are refused, and every
-commit, tree and blob used is re-hashed against its id (H6); the approval records the commit as `head_sha`; (2) lists every earlier approval of the run with the code commits since
+commit, tree and blob used is re-hashed against its id after `git fsck --full` passes (H6, H8); a `.git` git cannot
+read is refused, and with no `.git` at all the human must confirm at the terminal (`--yes` ignored); the approval records the commit as `head_sha`; (2) lists every earlier approval of the run with the code commits since
 the latest approval's `head_sha` (`head_sha..HEAD`, so a backdated commit still shows) and asks the human to confirm
 them on the terminal; (3) re-runs the gate in strict mode (R28: no fixtures, workspace pinned, full-text PDFs
 re-extracted) from that copy under a probed system python3 3.9+ that is not inside the repo, isolated from the repo

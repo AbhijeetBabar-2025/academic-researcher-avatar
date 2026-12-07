@@ -29,7 +29,8 @@ APPROVAL="$WS/runs/my-paper/approvals/research.json"
 echo "stage.sh outside a git checkout (a complete research run)"
 (cd "$H" && ARA_WORKSPACE="$WS" python3 -c 'from tests.py.test_gate_research import make_run; make_run()') ||
   { echo "could not build the test run"; exit 1; }
-stage() { (cd "$H" && ARA_WORKSPACE="$WS" bash scripts/stage.sh "$@"); }
+# Outside git stage.sh always asks at the terminal (H8); ARA_TTY (test mode) answers y unless a test says otherwise.
+stage() { (cd "$H" && ARA_WORKSPACE="$WS" ARA_TEST_MODE=1 ARA_TTY="${ARA_TTY:-$YES}" bash scripts/stage.sh "$@"); }
 
 ARA_TEST_MODE=1 ARA_TTY="$T/no-tty" ARA_RECHECK_CMD=true stage approve my-paper research >"$T/out" 2>&1; rc=$?
 check "no terminal and no --yes is refused (exit 1)" test "$rc" -eq 1
@@ -63,14 +64,6 @@ check "a y answer at the prompt approves" test "$rc" -eq 0
 check "reapprove lists the approval it replaces" grep -q "research " "$T/out"
 check "the earlier-approvals list shows rechecked and its time" grep -Eq "research .*rechecked: true .*[0-9]{4}-[0-9]{2}-[0-9]{2}T" "$T/out"
 
-# The seam is ignored without ARA_TEST_MODE=1: the real recheck runs and, with no network, fails closed.
-PROXY="http://127.0.0.1:9"
-ARA_RECHECK_CMD=true https_proxy="$PROXY" HTTPS_PROXY="$PROXY" http_proxy="$PROXY" HTTP_PROXY="$PROXY" no_proxy= NO_PROXY= \
-  stage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
-check "ARA_RECHECK_CMD without ARA_TEST_MODE is ignored (real recheck, fails closed offline)" test "$rc" -eq 1
-check "the offline refusal says the recheck could not run" grep -q "could not recheck" "$T/out"
-check "the earlier research approval is kept after a refused reapprove" jq -e '.note == "again"' "$APPROVAL"
-
 ARA_TEST_MODE=1 ARA_RECHECK_CMD="$FAILCMD" stage reapprove my-paper research-plan --yes >"$T/out" 2>&1; rc=$?
 check "research-plan needs no recheck (no included DOIs yet)" test "$rc" -eq 0
 check "a research-plan approval records rechecked: false" jq -e '.rechecked == false' "$WS/runs/my-paper/approvals/research-plan.json"
@@ -98,7 +91,7 @@ write_brief(paths.run_dir("my-paper"), refs="\n".join(apa.reference(r) for r in 
 ' "$1")
 }
 A3="$WS3/runs/my-paper/approvals/research.json"
-stage3() { (cd "$H" && ARA_WORKSPACE="$WS3" ARA_TEST_MODE=1 ARA_RECHECK_FIXTURES="$FX" bash scripts/stage.sh "$@"); }
+stage3() { (cd "$H" && ARA_WORKSPACE="$WS3" ARA_TEST_MODE=1 ARA_TTY="$YES" ARA_RECHECK_FIXTURES="$FX" bash scripts/stage.sh "$@"); }
 forge "Remote work and great satisfaction"
 (cd "$H" && ARA_WORKSPACE="$WS3" python3 -m ara gate research my-paper) >/dev/null 2>&1
 check "the forged run passes its own gate (the forgery is otherwise complete)" test "$?" -eq 0
@@ -136,9 +129,6 @@ stage3 reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
 check "a repo-root sitecustomize.py does not take effect" test "$rc" -eq 1
 check "the forged title is named despite sitecustomize.py" grep -q "differs from Crossref in title" "$T/out"
 rm -f "$H/sitecustomize.py"
-(cd "$H" && ARA_WORKSPACE="$WS3" ARA_RECHECK_FIXTURES="$FX" bash scripts/stage.sh reapprove my-paper research --yes) >"$T/out" 2>&1; rc=$?
-check "ARA_RECHECK_FIXTURES without ARA_TEST_MODE is ignored (live recheck, fails closed offline)" test "$rc" -eq 1
-check "that refusal is the offline one" grep -q "could not recheck" "$T/out"
 unset https_proxy HTTPS_PROXY http_proxy HTTP_PROXY no_proxy NO_PROXY
 
 echo "stage.sh python probe (H5)"
@@ -295,7 +285,7 @@ loose_put "$VID" "$T/vl.py"
 check "the forged loose object fools git cat-file" sh -c "git -C '$G' cat-file blob '$VID' | grep -q 'in ()    :'"
 gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
 check "a rewritten loose blob in .git/objects is refused" test "$rc" -eq 1
-check "the refusal says objects do not match their ids" grep -q "repository objects do not match their ids" "$T/out"
+check "the refusal says the repository is corrupt (fsck first, H8)" grep -q "git fsck failed" "$T/out"
 check "the refusal says to run git fsck" grep -q "git fsck" "$T/out"
 cp -p "$T/obj.bak" "$G/.git/objects/${VID:0:2}/${VID:2}"
 cp -R "$G/.git" "$T/evil"
@@ -311,7 +301,8 @@ mv "$G/.git" "$T/real"; printf 'gitdir: %s\n' "$T/evil" > "$G/.git"
 check "with the gitdir file, git status is clean" test -z "$(git -C "$G" status --porcelain -- ara scripts kernel)"
 gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
 check "a .git gitdir file pointing elsewhere is refused" test "$rc" -eq 1
-check "the refusal says to restore the repo's .git" grep -q "restore the repo's .git" "$T/out"
+check "the FIX says to run approve from the main clone" grep -q "^FIX: run approve from the main clone of the repository (not a worktree or submodule)" "$T/out"
+check "the FIX does not suggest deleting anything" sh -c "! grep '^FIX:' '$T/out' | grep -qi 'delete'"
 rm -f "$G/.git"; mv "$T/real" "$G/.git"
 mv "$G/.git" "$T/real"; ln -s "$T/real" "$G/.git"
 gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
@@ -331,7 +322,7 @@ open(path, "wb").write(zlib.compress(b"commit %d\0" % len(data) + data))
 PY
 gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
 check "a rewritten HEAD commit object is refused" test "$rc" -eq 1
-check "that refusal says objects do not match their ids" grep -q "repository objects do not match their ids" "$T/out"
+check "that refusal says the repository is corrupt (fsck first, H8)" grep -q "git fsck failed" "$T/out"
 cp -p "$T/cobj.bak" "$G/.git/objects/${HID:0:2}/${HID:2}"
 
 H0="$(gitq rev-parse HEAD)"
@@ -357,6 +348,81 @@ check "no CR reaches the output" sh -c "! grep -q \"\$(printf '\\r')\" '$T/out'"
 jq '.note = "x\u001b[2Ky"' "$GR" > "$T/a.json" && mv "$T/a.json" "$GR"
 TTYF="$YES" gstage reapprove my-paper research --yes >"$T/out" 2>&1
 check "control characters in an approval file are stripped too" sh -c "! grep -q \"\$(printf '\\033')\" '$T/out'"
+echo "stage.sh fsck first, broken git, no --yes outside git (H8)"
+# put_obj <id> <type> <file>: overwrite object <id> as a loose object of <type> holding <file>'s bytes (id kept)
+put_obj() {
+  python3 - "$G/.git" "$1" "$2" "$3" <<'PY'
+import os, sys, zlib
+gitdir, oid, typ, src = sys.argv[1:]
+data = open(src, "rb").read()
+d = os.path.join(gitdir, "objects", oid[:2])
+os.makedirs(d, exist_ok=True)
+path = os.path.join(d, oid[2:])
+if os.path.exists(path):
+    os.chmod(path, 0o644)
+open(path, "wb").write(zlib.compress(b"%s %d\0" % (typ.encode(), len(data)) + data))
+PY
+}
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "baseline: a clean reapprove works" test "$rc" -eq 0
+check "no grafts deprecation hints in the output" sh -c "! grep -q '^hint:' '$T/out'"
+P="$(gitq rev-parse HEAD)"
+rm -rf "$T/gitbak"; cp -R "$G/.git" "$T/gitbak"
+restore_git() { rm -rf "$G/.git"; cp -R "$T/gitbak" "$G/.git"; gitq checkout -q -- . 2>/dev/null; gitq reset -q --hard "$P"; }
+prepare_range() {  # two commits after the approval: E2 (code) and D2 (docs)
+  printf '\n# E2\n' >> "$G/ara/library.py"; gitq add ara/library.py; gitq commit -q -m "E2 evil"
+  printf '\nD2\n' >> "$G/README.md"; gitq add README.md; gitq commit -q -m "D2 docs"
+}
+attack_a() { gitq cat-file tree HEAD:ara > "$T/tree"; put_obj "$(gitq rev-parse "$P:ara")" tree "$T/tree"; }
+attack_b() {
+  PP="$(gitq rev-parse "$P^")"
+  gitq cat-file commit "$PP" | python3 -c 'import sys, re; h = sys.argv[1]; s = sys.stdin.read(); s = re.sub(r"^parent [0-9a-f]+$", "parent " + h, s, count=1, flags=re.M) if re.search(r"^parent ", s, re.M) else s.replace("\n", "\nparent " + h + "\n", 1); sys.stdout.write(s)' "$(gitq rev-parse HEAD)" > "$T/commit"
+  put_obj "$PP" commit "$T/commit"
+}
+for form in loose packed; do
+  for atk in a b; do
+    prepare_range; "attack_$atk"
+    [ "$form" = packed ] && { gitq repack -a -d -q >/dev/null 2>&1; gitq prune-packed >/dev/null 2>&1; }
+    gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+    check "finding ${atk} ($form): a tampered object behind head_sha is refused" test "$rc" -eq 1
+    check "finding ${atk} ($form): the refusal says git fsck failed" grep -q "the repository is corrupt or was tampered with (git fsck failed); nothing was approved" "$T/out"
+    check "finding ${atk} ($form): the FIX says restore from a clean clone" grep -q "^FIX: run git fsck yourself and restore from a clean clone or your remote" "$T/out"
+    restore_git
+  done
+done
+gitq config fsck.skipList "$T/skip"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "fsck.* settings in the repo config are refused" test "$rc" -eq 1
+check "that refusal names the fsck setting" grep -q "fsck.skiplist" "$T/out"
+gitq config --unset fsck.skipList
+
+# The seams are ignored without ARA_TEST_MODE=1: the real recheck runs and, with no network, fails closed.
+(cd "$G" && ARA_WORKSPACE="$WS4" ARA_RECHECK_CMD=true bash scripts/stage.sh reapprove my-paper research --yes) >"$T/out" 2>&1; rc=$?
+check "ARA_RECHECK_CMD without ARA_TEST_MODE is ignored (real recheck, fails closed offline)" test "$rc" -eq 1
+check "the offline refusal says the recheck could not run" grep -q "could not recheck" "$T/out"
+(cd "$G" && ARA_WORKSPACE="$WS4" ARA_RECHECK_FIXTURES="$FX" bash scripts/stage.sh reapprove my-paper research --yes) >"$T/out" 2>&1; rc=$?
+check "ARA_RECHECK_FIXTURES without ARA_TEST_MODE is ignored (live recheck, fails closed offline)" test "$rc" -eq 1
+check "that refusal is the offline one" grep -q "could not recheck" "$T/out"
+check "the earlier research approval is kept after a refused reapprove" jq -e --arg h "$P" '.head_sha == $h' "$GR"
+
+cp "$G/.git/HEAD" "$T/HEAD.bak"; printf 'garbage\n' > "$G/.git/HEAD"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "garbage in .git/HEAD is refused (not the non-git path)" test "$rc" -eq 1
+check "the refusal says git does not recognise the repository" grep -q "git does not recognise" "$T/out"
+check "it does not fall back to the working tree" sh -c "! grep -q 'not a git checkout' '$T/out'"
+cp "$T/HEAD.bak" "$G/.git/HEAD"
+mv "$G/.git" "$T/realgit"; ln -s "$T/nonexistent" "$G/.git"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "a broken .git symlink is refused" test "$rc" -eq 1
+check "that refusal says git does not recognise the repository" grep -q "git does not recognise" "$T/out"
+rm -f "$G/.git"; mv "$T/realgit" "$G/.git"
+mv "$G/.git" "$G/zz"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "with .git renamed, --yes is not enough (no terminal: refused)" test "$rc" -eq 1
+check "the loud not-a-git-checkout warning is shown" grep -q "this folder is not a git checkout: code changes cannot be listed; approval runs the code as it is on disk" "$T/out"
+TTYF="$YES" gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "with .git renamed, a terminal yes approves" test "$rc" -eq 0
+mv "$G/zz" "$G/.git"
 unset https_proxy HTTPS_PROXY http_proxy HTTP_PROXY no_proxy NO_PROXY
 
 echo; echo "stage approve passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]
