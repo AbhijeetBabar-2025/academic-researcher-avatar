@@ -441,12 +441,16 @@ def store_notes(slug, notes):
     for n, item in enumerate(notes, start=1):
         if not isinstance(item, dict) or sorted(item) != sorted(NOTE_KEYS):
             raise Problem("checker note %d does not have exactly the keys %s" % (n, ", ".join(NOTE_KEYS)), why, fix)
+        for k in NOTE_KEYS:
+            if not isinstance(item[k], str):
+                raise Problem("checker note %d has a %s that is not text (%s)" % (n, k, type(item[k]).__name__), why,
+                              fix)
         if item["judgement"] not in JUDGEMENTS:
             raise Problem("checker note %d has judgement %r" % (n, item["judgement"]), why, fix)
         if item["location"] not in where:
             raise Problem("checker note %d names location %r, which is not in the pairs" % (n, item["location"]),
                           why, fix)
-        note = " ".join(item["note"].split()) if isinstance(item["note"], str) else ""
+        note = " ".join(item["note"].split())
         if not note:
             raise Problem("checker note %d has an empty note" % n, why, fix)
         clean.append({"location": item["location"], "judgement": item["judgement"], "note": note})

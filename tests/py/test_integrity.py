@@ -581,9 +581,15 @@ class IntegrityTest(unittest.TestCase):
         for bad in ("{not json", {"location": "Satisfaction ¶1"},
                     [{"location": "Satisfaction ¶1", "judgement": "supported"}],
                     [{"location": "Satisfaction ¶1", "judgement": "supported", "note": "x", "verdict": "FAIL"}],
-                    [{"location": "Satisfaction ¶1", "judgement": "supported", "note": "  "}]):
+                    [{"location": "Satisfaction ¶1", "judgement": "supported", "note": "  "}],
+                    [{"location": ["Satisfaction ¶1"], "judgement": "supported", "note": "x"}],
+                    [{"location": {"section": "Satisfaction"}, "judgement": "supported", "note": "x"}],
+                    [{"location": "Satisfaction ¶1", "judgement": ["supported"], "note": "x"}],
+                    [{"location": "Satisfaction ¶1", "judgement": {"j": 1}, "note": "x"}],
+                    [{"location": "Satisfaction ¶1", "judgement": "supported", "note": ["x"]}]):
             code, out, err = self.cli("integrity", "notes", SLUG, self.notes_file(bad))
             self.assertEqual(code, 1, bad)
+            self.assertIn("WHAT:", err, bad)
         self.assertEqual(self.saved(), before)
 
     def test_notes_without_report(self):
