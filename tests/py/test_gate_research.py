@@ -177,6 +177,55 @@ class GateResearchTest(unittest.TestCase):
                    method="Searched OpenAlex; 3 records were screened and 2 included; one had no abstract (Jones, 2021).")
         self.assertEqual([p.what for p in self.gate()], [])
 
+    # final review C1: a brief.md heading outside BRIEF_SECTIONS, or a repeated one, would hide text from the checks
+    def append_brief(self, text):
+        with open(os.path.join(self.d, "brief.md"), "a", encoding="utf-8") as f:
+            f.write(text)
+
+    def test_c1_second_findings_section_fails(self):
+        self.append_brief("\n## Findings\nRemote work cures burnout in every firm.\n")
+        ps = [p for p in self.gate() if "Findings" in p.what]
+        self.assertTrue(ps, [p.what for p in self.gate()])
+        self.assertTrue(any("more than once" in p.what for p in ps), [p.what for p in ps])
+
+    def test_c1_unknown_discussion_section_fails(self):
+        self.append_brief("\n## Discussion\nRemote work cures burnout in every firm.\n")
+        ps = [p for p in self.gate() if "'## Discussion'" in p.what]
+        self.assertEqual(len(ps), 1, [p.what for p in self.gate()])
+        self.assertIn("Findings", ps[0].fix)
+
+    def test_c1_lowercase_findings_heading_fails_and_names_it(self):
+        self.append_brief("\n## findings\nRemote work cures burnout in every firm.\n")
+        ps = [p for p in self.gate() if "'## findings'" in p.what]
+        self.assertEqual(len(ps), 1, [p.what for p in self.gate()])
+        self.assertIn("'## Findings'", ps[0].fix)
+
+    def test_c1_heading_with_tab_or_spaces_is_still_a_heading(self):
+        self.append_brief("\n##\tFindings\nRemote work cures burnout in every firm.\n")
+        self.assertTrue(any("more than once" in p.what for p in self.gate()), [p.what for p in self.gate()])
+
+    def test_c1_second_gaps_section_citing_title_only_paper_fails(self):
+        self.title_only_bbb()
+        self.brief(findings="Workers with flexible schedules were more satisfied (Smith, 2020) [Q1].",
+                   method="Searched OpenAlex; 3 records were screened and 2 included; one had no abstract (Jones, 2021).")
+        self.assertEqual([p.what for p in self.gate()], [])
+        self.append_brief("\n## Gaps\nIsolation is unstudied (Jones, 2021).\n")
+        self.assertTrue(any("Gaps" in p.what and "more than once" in p.what for p in self.gate()),
+                        [p.what for p in self.gate()])
+
+    def test_c1_second_references_with_invented_entry_fails(self):
+        self.append_brief("\n## References\nFake, A. (2020). An invented paper. Made-up Journal, 1(1), 1-2.\n")
+        self.assertTrue(any("References" in p.what and "more than once" in p.what for p in self.gate()),
+                        [p.what for p in self.gate()])
+
+    def test_c1_subheadings_stay_allowed(self):
+        with open(os.path.join(self.d, "brief.md"), encoding="utf-8") as f:
+            text = f.read()
+        text = text.replace("## Findings\n", "## Findings\n### Satisfaction\n", 1)
+        with open(os.path.join(self.d, "brief.md"), "w", encoding="utf-8") as f:
+            f.write(text)
+        self.assertEqual([p.what for p in self.gate()], [])
+
     def test_missing_approval_fails(self):
         os.remove(os.path.join(self.d, "approvals", "research-plan.json"))
         self.assertIn("research-plan", self.text())

@@ -87,13 +87,45 @@ def _paragraphs(text):
     return [b.strip() for b in re.split(r"\n\s*\n", text) if b.strip()]
 
 
+_H2 = re.compile(r"^##[ \t]+(.*)$", re.M)
+
+
 def _section_text(text, name):
     """Raw text of '## name' (comments removed), or None."""
-    parts = re.split(r"^## (.*)$", _COMMENT.sub("", text), flags=re.M)
+    parts = _H2.split(_COMMENT.sub("", text))
     for head, body in zip(parts[1::2], parts[2::2]):
         if head.strip() == name:
             return body
     return None
+
+
+def _brief_heading_problems(clean):
+    """Every '## ' heading of brief.md (comments removed) must be one of BRIEF_SECTIONS, written exactly, and appear
+    once: the checks read one section per name, so any other heading would hide its text from the gate."""
+    canon = {n.lower(): n for n in BRIEF_SECTIONS}
+    problems, seen, twice = [], set(), []
+    for head in (h.strip() for h in _H2.findall(clean)):
+        key = head.lower()
+        name = canon.get(key)
+        if name is None:
+            problems.append(Problem("brief.md has a '## %s' section, which is not a brief section" % head,
+                                    "the gate checks only %s; text under any other '## ' heading is never checked"
+                                    % ", ".join(BRIEF_SECTIONS),
+                                    "move its text under one of those headings (claims go under '## Findings', each "
+                                    "with a citation and a quote id), or make it a '### ' subheading inside one"))
+            continue
+        if head != name:
+            problems.append(Problem("brief.md heading '## %s' is not written as '## %s'" % (head, name),
+                                    "headings are matched exactly, so the gate would not check this section",
+                                    "write it as '## %s'" % name))
+        if key in seen and name not in twice:
+            twice.append(name)
+        seen.add(key)
+    for name in twice:
+        problems.append(Problem("brief.md has '## %s' more than once" % name,
+                                "the gate checks one section of each name, so a second one would hide its text",
+                                "merge them into one '## %s' section" % name))
+    return problems
 
 
 _LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
@@ -225,6 +257,7 @@ def gate_research(slug):
     with open(brief, encoding="utf-8") as f:
         text = f.read()
     clean = _COMMENT.sub("", text)
+    problems += _brief_heading_problems(clean)
     for name in BRIEF_SECTIONS:
         body = _section_text(text, name)
         if body is None:
