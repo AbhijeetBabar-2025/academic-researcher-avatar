@@ -1,0 +1,336 @@
+import contextlib
+import io
+import json
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from ara import apa, cli, gates, integrity, library, paper
+from tests.fixtures.draft import record_all, write_paper
+from tests.fixtures.integrity import make_golden
+from tests.py.test_gate_research import ABS_B, RECS, write_csv
+
+SLUG = "my-paper"
+IDS = ["REF_VERIFIED", "CITE_MATCHES_REF", "REF_CITED", "QUOTE_IN_SOURCE", "NUMBER_IN_QUOTE", "PARAGRAPH_CITED",
+       "GAPS_RESOLVED", "RETRACTED_SOURCE", "DISCLOSURE_PRESENT"]
+BROWN = {"doi": "10.1234/ddd", "type": "journal-article", "title": "Hybrid teams", "journal": "Work Journal",
+         "volume": "2", "issue": "1", "pages": "5-9", "year": 2019, "authors": [{"given": "Cy", "family": "Brown"}],
+         "title_override": None, "retracted": False, "source": "crossref", "verified_at": "2026-01-01"}
+
+
+class IntegrityTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        p = mock.patch.dict(os.environ, {"ARA_WORKSPACE": self.tmp.name})
+        p.start()
+        self.addCleanup(p.stop)
+        os.environ.pop("ARA_FIXTURES", None)
+        self.d = make_golden()
+
+    # helpers
+    def path(self, name):
+        return os.path.join(self.d, name)
+
+    def read(self):
+        with open(paper.path(SLUG), encoding="utf-8") as f:
+            return f.read()
+
+    def edit(self, old, new):
+        text = self.read()
+        self.assertIn(old, text)
+        write_paper(SLUG, text.replace(old, new, 1))
+        record_all()
+
+    def report(self):
+        return integrity.run_checks(SLUG)
+
+    def failing(self, report=None):
+        report = report or self.report()
+        return {c["id"] for c in report["checks"] if c["failed"]}
+
+    def only(self, check):
+        """The report fails on exactly `check`; returns its failures."""
+        report = self.report()
+        self.assertEqual(report["verdict"], "FAIL")
+        self.assertEqual(self.failing(report), {check}, report["failures"])
+        self.assertTrue(all(f["check"] == check for f in report["failures"]))
+        return report["failures"]
+
+    def cli(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def gate(self):
+        return gates.run_gate("integrity", SLUG)
+
+    def save_library(self, change):
+        lib = library.by_doi(library.load())
+        change(lib)
+        library.save(lib)
+
+    # the golden fixture
+    def test_golden_passes(self):
+        report = self.report()
+        self.assertEqual([c["id"] for c in report["checks"]], IDS)
+        self.assertEqual(report["failures"], [])
+        self.assertEqual(report["verdict"], "PASS")
+        self.assertTrue(all(c["passed"] > 0 for c in report["checks"]), report["checks"])
+        code, out, err = self.cli("integrity", SLUG)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("PASS", out)
+        self.assertEqual(self.gate(), [])
+        code, out, err = self.cli("gate", "integrity", SLUG)
+        self.assertEqual(code, 0, err)
+        self.assertIn("gate integrity passed for my-paper", out)
+
+    def test_report_files(self):
+        self.edit("47% preferred", "48% preferred")
+        self.assertEqual(self.cli("integrity", SLUG)[0], 1)
+        with open(self.path("integrity-1.json"), encoding="utf-8") as f:
+            data = json.load(f)
+        for key in ("verdict", "ts", "paper_sha256", "inputs", "checks", "failures", "checker_notes"):
+            self.assertIn(key, data)
+        self.assertEqual(data["verdict"], "FAIL")
+        self.assertEqual(set(data["inputs"]), {"quotes.csv", "outline.md", "screening.csv", "library"})
+        self.assertEqual(sorted(data["inputs"]["library"]), ["10.1234/aaa", "10.1234/bbb"])
+        f = data["failures"][0]
+        self.assertEqual(sorted(f), ["check", "fix", "location", "what", "why"])
+        self.assertEqual(f["location"], "Satisfaction ¶2")
+        with open(self.path("integrity-1.md"), encoding="utf-8") as fh:
+            md = fh.read()
+        self.assertIn("FAIL", md.splitlines()[0])
+        self.assertIn("| NUMBER_IN_QUOTE | 1 | 1 |", md)
+        self.assertIn("- **NUMBER_IN_QUOTE** Satisfaction ¶2: ", md)
+        self.assertIn("Checker notes (advisory)", md)
+        self.assertLess(md.index("| NUMBER_IN_QUOTE"), md.index("- **NUMBER_IN_QUOTE**"))
+        self.assertLess(md.index("- **NUMBER_IN_QUOTE**"), md.index("Checker notes (advisory)"))
+
+    # mutations: each fails on exactly the named check
+    def test_changed_word_in_source_text(self):
+        with open(library.abstract_path("10.1234/bbb"), "w", encoding="utf-8") as f:
+            f.write(ABS_B.replace("linked", "tied") + "\n")
+        fails = self.only("QUOTE_IN_SOURCE")
+        self.assertEqual(fails[0]["location"], "Isolation ¶1")
+        self.assertIn("Q2", fails[0]["what"])
+
+    def test_changed_number(self):
+        self.edit("47% preferred", "48% preferred")
+        fails = self.only("NUMBER_IN_QUOTE")
+        self.assertEqual(len(fails), 1)
+        self.assertIn("48%", fails[0]["what"])
+
+    def test_hand_typed_reference(self):
+        self.edit("*Work Journal*", "*Work journal*")
+        fails = self.only("REF_VERIFIED")
+        self.assertEqual(fails[0]["location"], "References line 2")
+        self.assertIn(apa.reference(RECS[0]), fails[0]["fix"])
+
+    def test_reference_not_cited(self):
+        self.save_library(lambda lib: lib.update({BROWN["doi"]: BROWN}))
+        self.edit("## References\n", "## References\n%s\n" % apa.reference(BROWN))
+        fails = self.only("REF_CITED")
+        self.assertEqual(fails[0]["location"], "References line 1")
+        self.assertIn("10.1234/ddd", fails[0]["what"])
+
+    def test_citation_without_reference(self):
+        self.edit("hybrid work (Smith, 2020).", "hybrid work (Smith, 2020; Brown, 2019).")
+        fails = self.only("CITE_MATCHES_REF")
+        self.assertEqual(fails[0]["location"], "Satisfaction ¶2")
+        self.assertIn("Brown, 2019", fails[0]["what"])
+
+    def test_middle_paragraph_without_citation(self):
+        self.edit("## Conclusion", "Some newcomers felt alone at home.\n\n## Conclusion")
+        fails = self.only("PARAGRAPH_CITED")
+        self.assertEqual(fails[0]["location"], "Isolation ¶3")
+
+    def test_gap_tag(self):
+        self.edit("isolation visible (Jones, 2021).", "isolation visible (Jones, 2021). [Material gap: long-term data]")
+        fails = self.only("GAPS_RESOLVED")
+        self.assertEqual(fails[0]["location"], "Isolation ¶2")
+        self.assertIn("outline", fails[0]["fix"])
+        self.assertIn("reapprov", fails[0]["fix"])
+        self.assertIn("evidence", fails[0]["fix"])
+
+    def test_gap_tag_in_comment(self):
+        self.edit("## Isolation\n", "## Isolation\n<!-- [MATERIAL GAP: no longitudinal studies] -->\n")
+        fails = self.only("GAPS_RESOLVED")
+        self.assertEqual(len(fails), 1)
+        self.assertTrue(fails[0]["location"].startswith("paper.md line "), fails)
+
+    def test_retracted_source(self):
+        self.save_library(lambda lib: lib["10.1234/bbb"].update(retracted=True))
+        fails = self.only("RETRACTED_SOURCE")
+        self.assertIn("10.1234/bbb", fails[0]["what"])
+
+    def test_changed_disclosure(self):
+        self.edit("checked against the cited sources.", "checked against some sources.")
+        fails = self.only("DISCLOSURE_PRESENT")
+        self.assertEqual(fails[0]["location"], paper.DISCLOSURE)
+        self.assertTrue(any("AI Use Disclosure" in p.what for p in gates.run_gate("draft", SLUG)))
+
+    def test_inline_quotation_with_changed_word(self):
+        self.edit("higher job satisfaction", "greater job satisfaction")
+        fails = self.only("QUOTE_IN_SOURCE")
+        self.assertEqual(fails[0]["location"], "Satisfaction ¶1")
+        self.assertIn("remote workers reported greater job satisfaction", fails[0]["what"])
+        self.assertIn("closest passage (ratio 0.", fails[0]["fix"])
+        self.assertIn("remote workers reported higher job satisfaction", fails[0]["fix"])
+
+    def test_straight_quotation_marks(self):
+        self.edit("“remote workers reported\nhigher job satisfaction”",
+                  "\"remote workers reported\nhigher job satisfaction\"")
+        self.assertEqual(self.report()["verdict"], "PASS")
+        self.edit("\"remote workers reported", "\"remote staff reported")
+        self.only("QUOTE_IN_SOURCE")
+
+    def test_short_quotation_is_not_checked(self):
+        self.edit("found that", "found \"so called\" that")
+        self.assertEqual(self.report()["verdict"], "PASS")
+
+    def test_quotation_in_unlinked_paragraph_fails(self):
+        self.edit("This review asks", "This review asks \"what changed for workers\" and")
+        fails = self.only("QUOTE_IN_SOURCE")
+        self.assertEqual(fails[0]["location"], "Introduction ¶2")
+
+    # numbers
+    def test_unquoted_numbers(self):
+        missing = integrity.unquoted_numbers
+        self.assertEqual(missing("Workers were happier (Smith, 2020).", []), [])
+        self.assertEqual(missing("Smith (2020) and Brown and Lee (2019, p. 4) agree.", []), [])
+        self.assertEqual(missing("The COVID-19 period changed this.", []), [])
+        self.assertEqual(missing("Of them, 47% agreed.", ["of them 47 percent agreed in all"]), ["47%"])
+        self.assertEqual(missing("Of them, 47% agreed.", ["of them 47% agreed in all"]), [])
+        self.assertEqual(missing("A 3.5-point gain in 1,200 staff.", ["a 3.5-point gain among 1,200 staff"]), [])
+        self.assertEqual(missing("A 3.5 point gain.", ["a 3.5-point gain"]), ["3.5"])
+        self.assertEqual(missing("About 200 staff.", ["about 1,200 staff"]), ["200"])
+        self.assertEqual(missing("Ages 5–10 (n = 1200).", ["ages 5-10 with 1200 children"]), [])
+
+    def test_year_in_citation_is_not_a_number(self):
+        self.edit("hybrid work (Smith, 2020).", "hybrid work (see Smith, 2020, p. 3).")
+        self.assertEqual(self.report()["verdict"], "PASS")
+
+    def test_covid_19_is_not_a_number(self):
+        self.assertIn("COVID-19", self.read())
+        self.assertEqual(self.report()["verdict"], "PASS")
+
+    def test_number_in_paragraph_without_link(self):
+        self.edit("This review asks", "In 2019 this review asks")
+        fails = self.only("NUMBER_IN_QUOTE")
+        self.assertEqual(fails[0]["location"], "Introduction ¶2")
+        self.assertIn("2019", fails[0]["what"])
+
+    def test_numbers_outside_body_paragraphs_are_not_checked(self):
+        self.edit("## Isolation\n", "## Isolation\n### 3.1 Newcomers in 2020\n")
+        self.assertEqual(self.report()["verdict"], "PASS")
+
+    # freshness
+    def test_paper_edit_after_report_is_stale(self):
+        self.assertEqual(self.cli("integrity", SLUG)[0], 0)
+        self.edit("lowered wellbeing", "lowered the wellbeing")
+        whats = [p.what for p in self.gate()]
+        self.assertIn("paper.md changed after integrity-1.json was written (the report is stale)", whats)
+        self.assertEqual(self.cli("gate", "integrity", SLUG)[0], 1)
+
+    def test_quotes_edit_after_report_is_stale(self):
+        self.assertEqual(self.cli("integrity", SLUG)[0], 0)
+        with open(self.path("quotes.csv"), "a", encoding="utf-8") as f:
+            f.write("Q4,10.1234/bbb,,%s,findings\n" % ABS_B)
+        whats = [p.what for p in self.gate()]
+        self.assertIn("quotes.csv changed after integrity-1.json was written (the report is stale)", whats)
+
+    def test_library_record_edit_after_report_is_stale(self):
+        self.assertEqual(self.cli("integrity", SLUG)[0], 0)
+        self.save_library(lambda lib: lib["10.1234/aaa"].update(retracted=True))
+        whats = [p.what for p in self.gate()]
+        self.assertIn("the library record of 10.1234/aaa changed after integrity-1.json was written (the report is stale)",
+                      whats)
+
+    def test_gate_without_report(self):
+        whats = [p.what for p in self.gate()]
+        self.assertEqual(len(whats), 1, whats)
+        self.assertIn("integrity-1.json", whats[0])
+
+    def test_gate_with_invalid_report(self):
+        with open(self.path("integrity-1.json"), "w", encoding="utf-8") as f:
+            f.write("{not json")
+        whats = [p.what for p in self.gate()]
+        self.assertEqual(len(whats), 1, whats)
+        self.assertIn("not valid JSON", whats[0])
+
+    def test_gate_lists_each_failure(self):
+        self.edit("47% preferred", "48% preferred")
+        self.edit("higher job satisfaction", "greater job satisfaction")
+        self.assertEqual(self.cli("integrity", SLUG)[0], 1)
+        whats = [p.what for p in self.gate()]
+        self.assertEqual(len(whats), 2, whats)
+        self.assertTrue(whats[0].startswith("QUOTE_IN_SOURCE Satisfaction ¶1: "), whats)
+        self.assertTrue(whats[1].startswith("NUMBER_IN_QUOTE Satisfaction ¶2: "), whats)
+
+    def test_gate_requires_draft_gate(self):
+        self.assertEqual(self.cli("integrity", SLUG)[0], 0)
+        write_paper(SLUG, self.read().replace("lowered wellbeing", "lowered the wellbeing"))  # not recorded
+        whats = [p.what for p in self.gate()]
+        self.assertTrue(any(w.startswith("draft gate: ") for w in whats), whats)
+
+    # history
+    def test_three_fails_on_three_hashes_print_stop(self):
+        outs = []
+        for n in ("48", "49", "50"):
+            self.edit("%d%% preferred" % (int(n) - 1), "%s%% preferred" % n)
+            code, out, err = self.cli("integrity", SLUG)
+            self.assertEqual(code, 1, err)
+            outs.append(out + err)
+        self.assertEqual(integrity.failures_in_a_row(SLUG), 3)
+        self.assertNotIn("STOP", outs[1])
+        self.assertIn("STOP", outs[2])
+        self.assertIn("ask the user", outs[2])
+        with open(self.path("integrity-1.history.jsonl"), encoding="utf-8") as f:
+            self.assertEqual(len(f.read().splitlines()), 3)
+
+    def test_same_hash_counts_once(self):
+        self.edit("47% preferred", "48% preferred")
+        for _ in range(3):
+            code, out, err = self.cli("integrity", SLUG)
+            self.assertEqual(code, 1)
+            self.assertNotIn("STOP", out + err)
+        self.assertEqual(integrity.failures_in_a_row(SLUG), 1)
+
+    def test_pass_resets_the_count(self):
+        for n in ("48", "49"):
+            self.edit("%d%% preferred" % (int(n) - 1), "%s%% preferred" % n)
+            self.cli("integrity", SLUG)
+        self.edit("49% preferred", "47% preferred")
+        self.assertEqual(self.cli("integrity", SLUG)[0], 0)
+        self.assertEqual(integrity.failures_in_a_row(SLUG), 0)
+
+    # upstream
+    def test_no_report_while_draft_gate_fails(self):
+        write_paper(SLUG, self.read().replace("lowered wellbeing", "lowered the wellbeing"))  # not recorded
+        code, out, err = self.cli("integrity", SLUG)
+        self.assertEqual(code, 1)
+        self.assertIn("draft gate: ", err)
+        self.assertFalse(os.path.exists(self.path("integrity-1.json")))
+        self.assertFalse(os.path.exists(self.path("integrity-1.history.jsonl")))
+
+    def test_gap_only_draft_problems_still_report(self):
+        self.edit("isolation visible (Jones, 2021).",
+                  "isolation visible (Jones, 2021). [MATERIAL GAP: no longitudinal studies]")
+        self.assertTrue(gates.run_gate("draft", SLUG))
+        code, out, err = self.cli("integrity", SLUG)
+        self.assertEqual(code, 1, err)
+        with open(self.path("integrity-1.json"), encoding="utf-8") as f:
+            data = json.load(f)
+        self.assertEqual([f["location"] for f in data["failures"] if f["check"] == "GAPS_RESOLVED"], ["Isolation ¶2"])
+
+    def test_usage_error_exits_2(self):
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stderr(io.StringIO()):
+            cli.main(["integrity"])
+        self.assertEqual(cm.exception.code, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

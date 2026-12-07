@@ -691,27 +691,33 @@ def _draft_references(slug, doc, path):
     return problems
 
 
+def disclosure_problems(doc, manifest):
+    """Rule 10, first half: with drafting on, a non-blank disclosure.statement that the visible text of the
+    '## AI Use Disclosure' section equals (whitespace normalised). [] with drafting off or no manifest."""
+    if not manifest or manifest.get("drafting") is False:
+        return []
+    dis = doc.section(paper.DISCLOSURE)
+    stmt = _ws((manifest.get("disclosure") or {}).get("statement") or "")
+    if not stmt:
+        return [Problem("run.json disclosure.statement is blank, but drafting is true",
+                        "the AI use disclosure is always on when the AI drafts; an empty statement discloses nothing",
+                        "stop and ask the user to set disclosure.statement in run.json; run.json changes, so every "
+                        "approval is given again")]
+    if dis is not None and stmt != _ws(" ".join(dis.visible)):
+        return [Problem("paper.md '## %s' is not exactly the run's disclosure statement" % paper.DISCLOSURE,
+                        "run.json drafting is true, so the section holds disclosure.statement word for word "
+                        "(whitespace aside) and nothing else: added text could qualify or contradict it",
+                        "make the text of '## %s' exactly: %s" % (paper.DISCLOSURE, stmt))]
+    return []
+
+
 def _draft_provenance(slug, doc, o, manifest):
     """Rules 10 and 11: the disclosure statement, and a current provenance line for every outline section."""
     problems = []
     lines, bad = provenance.load(slug)
     problems += bad
     drafting = manifest.get("drafting") is not False if manifest else True
-    if manifest and drafting:
-        dis = doc.section(paper.DISCLOSURE)
-        stmt = _ws((manifest.get("disclosure") or {}).get("statement") or "")
-        if not stmt:
-            problems.append(Problem("run.json disclosure.statement is blank, but drafting is true",
-                                    "the AI use disclosure is always on when the AI drafts; an empty statement "
-                                    "discloses nothing",
-                                    "stop and ask the user to set disclosure.statement in run.json; run.json changes, "
-                                    "so every approval is given again"))
-        elif dis is not None and stmt != _ws(" ".join(dis.visible)):
-            problems.append(Problem("paper.md '## %s' is not exactly the run's disclosure statement" % paper.DISCLOSURE,
-                                    "run.json drafting is true, so the section holds disclosure.statement word for "
-                                    "word (whitespace aside) and nothing else: added text could qualify or contradict "
-                                    "it",
-                                    "make the text of '## %s' exactly: %s" % (paper.DISCLOSURE, stmt)))
+    problems += disclosure_problems(doc, manifest)
     if manifest and not drafting:
         ai = sorted({ln["section"] for ln in lines if ln["author"] == "ai"})
         if ai:
@@ -814,8 +820,14 @@ def draft_warnings(slug):
     return out
 
 
+def gate_integrity(slug):
+    """The integrity report is current and PASS, and the draft gate passes (the body is in ara/integrity.py)."""
+    from ara import integrity  # integrity imports this module
+    return integrity.gate(slug)
+
+
 _BUILT = {"intake": gate_intake, "research-plan": gate_research_plan, "research": gate_research, "plan": gate_plan,
-          "draft": gate_draft}
+          "draft": gate_draft, "integrity": gate_integrity}
 
 
 def run_gate(stage, slug):

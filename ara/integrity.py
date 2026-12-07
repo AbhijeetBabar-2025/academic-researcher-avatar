@@ -1,0 +1,447 @@
+"""Integrity gate 1: nine deterministic checks of paper.md against the library, quotes.csv and the stored sources.
+
+run_checks(slug) builds the report (integrity-N.json shape plus `inputs`); write(slug, report) writes integrity-1.json,
+integrity-1.md and a line of integrity-1.history.jsonl; gate(slug) is `ara gate integrity`. Checker notes (the
+sub-agent's) are advisory and never change the verdict."""
+import csv
+import datetime
+import hashlib
+import json
+import os
+import re
+
+from ara import apa, citecheck, evidence, gates, library, outline, paper, paths, run, screening
+from ara.util import Problem
+
+CHECKS = [
+    ("REF_VERIFIED", "References come from verified library metadata"),
+    ("CITE_MATCHES_REF", "In-text citations resolve to a References entry"),
+    ("REF_CITED", "References are cited in the body"),
+    ("QUOTE_IN_SOURCE", "Quotes are found in the stored source text"),
+    ("NUMBER_IN_QUOTE", "Numbers appear in a linked quote"),
+    ("PARAGRAPH_CITED", "Body paragraphs cite a source and link its quote"),
+    ("GAPS_RESOLVED", "No material gap tags remain"),
+    ("RETRACTED_SOURCE", "No cited source is retracted"),
+    ("DISCLOSURE_PRESENT", "The AI use disclosure is present"),
+]
+REPORT = "integrity-1.json"
+REPORT_MD = "integrity-1.md"
+HISTORY = "integrity-1.history.jsonl"
+STOP_AFTER = 3
+INPUT_FILES = ["quotes.csv", "outline.md", "screening.csv"]
+INLINE_MIN_WORDS = 3
+INLINE = re.compile(r'"([^"]+)"|“([^”]+)”')
+GAP_ANY = re.compile(r"\[\s*material\s+gap", re.I)
+NARR_FULL = re.compile(citecheck.NARR.pattern + r"[^()]*\)?")
+_STRIP = "()[]{}<>\"'*_“”‘’"
+_LETTER = re.compile(r"[^\W\d_]")
+_COMMENT = re.compile(r"<!--.*?-->", re.S)
+GAP_FIX = ("resolve the gap in one of two ways, both needing the user's reapproval in their own terminal (stop and ask "
+           "the user): back the claim with new evidence (search, screen, quote, the user reapproves research, update "
+           "the outline, the user reapproves the plan, then redraft), or drop the claim from the outline (the user "
+           "reapproves the plan, then redraft)")
+
+
+def _sha_file(path):
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def _sha_record(rec):
+    return hashlib.sha256(json.dumps(rec, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def inputs(slug, cited=None):
+    """sha-256 of quotes.csv, outline.md, screening.csv and of each cited DOI's library record (keys sorted)."""
+    d = paths.run_dir(slug)
+    out = {n: _sha_file(os.path.join(d, n)) for n in INPUT_FILES}
+    if cited is None:
+        try:
+            cited = paper.cited_dois(slug)
+        except Problem:
+            cited = []  # the draft gate reports it
+    lib = library.by_doi(library.load())
+    out["library"] = {doi: (_sha_record(lib[doi]) if doi in lib else None) for doi in sorted(cited)}
+    return out
+
+
+def _quotes(slug):
+    """quotes.csv id -> (normalised DOI, quote text)."""
+    path = os.path.join(paths.run_dir(slug), "quotes.csv")
+    if not os.path.isfile(path):
+        return {}
+    with open(path, encoding="utf-8", newline="") as f:
+        return {(r.get("id") or "").strip(): (library.norm_doi(r.get("doi") or ""), r.get("quote") or "")
+                for r in csv.DictReader(f)}
+
+
+def _strip_citations(text):
+    """text without narrative citations (Smith (2020, p. 4)), parenthetical citation groups, DOIs and gap tags."""
+    def paren(m):
+        for part in m.group(1).split(";"):
+            pm = citecheck.PART.match(part.strip())
+            if pm and _LETTER.match(pm.group(1).strip()[:1] or "0"):
+                return " "
+        return m.group(0)
+    text = outline.GAP_CASE.sub(" ", outline.GAP.sub(" ", text))
+    text = NARR_FULL.sub(" ", text)
+    text = citecheck.PAREN.sub(paren, text)
+    return citecheck.DOI_RE.sub(" ", text)
+
+
+def number_tokens(text):
+    """Number tokens of prose (normalised as quotes are): whitespace-separated runs holding a digit, outer brackets,
+    quotation marks and end punctuation removed, a unit or percent glued to them kept (47%, 3.5-point, 1,200). A run
+    that starts with a letter is a name, not a number (COVID-19, Q3, CO2). Citations are removed first."""
+    out = []
+    for chunk in evidence.normalise(_strip_citations(text)).split():
+        prev = None
+        while chunk != prev:
+            prev = chunk
+            chunk = chunk.strip(_STRIP).rstrip(".,;:!?").lstrip("$£€~≈")
+        if chunk and any(c.isdigit() for c in chunk) and not _LETTER.match(chunk):
+            out.append(chunk)
+    return out
+
+
+def unquoted_numbers(text, quotes):
+    """The number tokens of text that no quote holds, matched on the quote boundary rules (evidence.pattern)."""
+    marked = [evidence.normalise_marked(q) for q in quotes]
+    return [t for t in number_tokens(text) if not any(evidence.pattern(t).search(q) for q in marked)]
+
+
+def inline_quotations(text):
+    """Text inside "..." or curly quotes of at least INLINE_MIN_WORDS words (a line break inside is a space)."""
+    out = []
+    for m in INLINE.finditer(text):
+        q = " ".join((m.group(1) or m.group(2)).split())
+        if len(evidence.normalise(q).split()) >= INLINE_MIN_WORDS:
+            out.append(q)
+    return out
+
+
+class _Report(object):
+    def __init__(self):
+        self.counts = dict((cid, [0, 0]) for cid, _ in CHECKS)
+        self.failures = []
+
+    def ok(self, check, n=1):
+        self.counts[check][0] += n
+
+    def fail(self, check, location, what, why, fix):
+        self.counts[check][1] += 1
+        self.failures.append({"check": check, "location": location, "what": what, "why": why, "fix": fix})
+
+
+def _paragraphs(doc, names=None):
+    """(section, 1-based index, paragraph) of body sections (or of the sections named, normalised)."""
+    for s in doc.sections:
+        k = paper.norm(s.name)
+        if k in paper.NOT_BODY or (names is not None and k not in names):
+            continue
+        for i, p in enumerate(s.paragraphs, start=1):
+            yield s, i, p
+
+
+def _where(s, i):
+    return "%s ¶%d" % (s.name, i)
+
+
+def _references(r, slug, text, idx, sfx, cited):
+    _, entries = citecheck.split_references(text)
+    if entries is None:
+        r.fail("REF_VERIFIED", paper.REFERENCES, "paper.md has no '## References' section",
+               "every cited source must be listed from verified metadata",
+               "add '## References' with the output of: python3 -m ara refs %s --paper" % slug)
+        return
+    reject = gates.reject_fixtures()
+    for n, e in enumerate(entries, start=1):
+        at = "References line %d" % n
+        ds = [library.norm_doi(x) for x in citecheck.DOI_RE.findall(e)]
+        rec = idx.get(ds[0]) if ds else None
+        if not ds:
+            r.fail("REF_VERIFIED", at, "reference without a DOI: %.70s" % e,
+                   "every reference must trace to verified library metadata",
+                   "replace it with a line from: python3 -m ara refs %s --paper" % slug)
+        elif rec is None:
+            r.fail("REF_VERIFIED", at, "DOI %s is not in the verified library" % ds[0],
+                   "an unverified DOI may be invented or mistyped", "run python3 -m ara add %s; %s"
+                   % (ds[0], library.ALIAS_HINT))
+        elif reject and rec.get("source") == "fixture":
+            r.fail("REF_VERIFIED", at, "the library record of %s came from a test fixture" % ds[0],
+                   "ARA_FIXTURES answers from a local file, so this record was never checked with Crossref",
+                   "run: python3 -m ara add %s  (without ARA_FIXTURES)" % ds[0])
+        else:
+            want = apa.reference(rec, sfx.get(rec["doi"], ""))
+            if re.sub(r"\s+", " ", e).strip() != want:
+                r.fail("REF_VERIFIED", at, "reference for %s differs from APA-7 of its verified record" % rec["doi"],
+                       "hand-typed references drift from the real record (authors, year, suffix, pages)",
+                       "replace the line with: %s" % want)
+            else:
+                r.ok("REF_VERIFIED")
+        if not ds:
+            continue
+        if ds[0] in cited:
+            r.ok("REF_CITED")
+        else:
+            r.fail("REF_CITED", at, "reference %s is never cited in the body" % ds[0],
+                   "APA requires every reference to be cited",
+                   "cite it in the paragraph its evidence supports (python3 -m ara cite --run %s %s), or remove "
+                   "the line" % (slug, ds[0]))
+
+
+def run_checks(slug):
+    """The integrity report of a run: {verdict, ts, paper_sha256, inputs, checks, failures, checker_notes}."""
+    doc = paper.read(slug)
+    with open(paper.path(slug), encoding="utf-8-sig") as f:
+        text = f.read()
+    o = outline.read(slug)
+    manifest = run.load(slug)
+    included = screening.included_dois(slug)
+    idx = library.by_doi(library.load())
+    inc_recs = [idx[x] for x in included if x in idx]
+    sfx = apa.suffixes(inc_recs)
+    keys = apa.cite_keys(inc_recs)
+    fams = {k[0] for k in keys}
+    cited = {keys[c] for c in citecheck.body_citations(doc.body_text(), fams) if c in keys}
+    quotes = _quotes(slug)
+    r = _Report()
+
+    _references(r, slug, text, idx, sfx, cited)
+    _, entries = citecheck.split_references(text)
+    ref_dois = set()
+    for e in entries or []:
+        ds = citecheck.DOI_RE.findall(e)
+        if ds:
+            ref_dois.add(library.norm_doi(ds[0]))
+
+    for s, i, p in _paragraphs(doc):
+        for fam, yr in sorted(citecheck.body_citations(p.text, fams)):
+            label = "(%s, %s)" % (fam.title(), yr)
+            if (fam, yr) not in keys:
+                r.fail("CITE_MATCHES_REF", _where(s, i), "in-text citation %s matches no included paper" % label,
+                       "every in-text citation must resolve to one References entry (a/b suffixes over the "
+                       "included papers)",
+                       "fix the name or year with: python3 -m ara cite --run %s <doi>, or remove the citation" % slug)
+            elif keys[(fam, yr)] not in ref_dois:
+                r.fail("CITE_MATCHES_REF", _where(s, i), "in-text citation %s has no References entry" % label,
+                       "APA requires every in-text citation to appear in the reference list",
+                       "replace References with the output of: python3 -m ara refs %s --paper" % slug)
+            else:
+                r.ok("CITE_MATCHES_REF")
+
+    # QUOTE_IN_SOURCE: linked quotes against the stored text, inline quotations against the linked quotes
+    first_link = {}
+    for s, i, p in _paragraphs(doc):
+        for q in p.links:
+            first_link.setdefault(q, _where(s, i))
+    bad = {}
+    for prob in evidence.check_quotes(slug):
+        m = re.search(r"\bquote (Q\d+)\b", prob.what)
+        if not m:
+            r.fail("QUOTE_IN_SOURCE", "quotes.csv", prob.what, prob.why, prob.fix)
+        elif m.group(1) in first_link:
+            bad.setdefault(m.group(1), prob)
+    for q in sorted(first_link, key=lambda x: int(x[1:])):
+        if q not in quotes:
+            r.fail("QUOTE_IN_SOURCE", first_link[q], "linked quote %s is not in quotes.csv" % q,
+                   "a quote link must name a quote that was checked against its source",
+                   "link an existing quote id of quotes.csv")
+        elif q in bad:
+            r.fail("QUOTE_IN_SOURCE", first_link[q], bad[q].what, bad[q].why, bad[q].fix)
+        else:
+            r.ok("QUOTE_IN_SOURCE")
+    for s, i, p in _paragraphs(doc):
+        linked = [quotes[q][1] for q in p.links if q in quotes]
+        for iq in inline_quotations(p.text):
+            rx = evidence.pattern(evidence.normalise_marked(iq))
+            if any(rx.search(evidence.normalise_marked(t)) for t in linked):
+                r.ok("QUOTE_IN_SOURCE")
+                continue
+            words = evidence.normalise(iq).split()
+            best = max([evidence.closest(words, evidence.normalise(t)) for t in linked] or [("", 0.0)],
+                       key=lambda x: x[1])
+            fix = ("quote the words exactly as the linked quote has them, or paraphrase without quotation marks; "
+                   "closest passage (ratio %.2f): \"%s\"" % (best[1], best[0]) if linked else
+                   "link the quote these words come from (<!-- q:Qn --> after the paragraph), or paraphrase without "
+                   "quotation marks")
+            r.fail("QUOTE_IN_SOURCE", _where(s, i), "inline quotation \"%s\" is not in a quote linked to its "
+                   "paragraph" % evidence.normalise(iq),
+                   "words in quotation marks claim to be the source's own words; they must match a verified quote",
+                   fix)
+
+    planned = [paper.norm(x.name) for x in o.sections]
+    for s, i, p in _paragraphs(doc, set(planned)):
+        linked = [quotes[q][1] for q in p.links if q in quotes]
+        tokens = number_tokens(p.text)
+        missing = unquoted_numbers(p.text, linked)
+        r.ok("NUMBER_IN_QUOTE", len(tokens) - len(missing))
+        for t in missing:
+            r.fail("NUMBER_IN_QUOTE", _where(s, i),
+                   "the number %s is in no quote linked to its paragraph" % t if linked else
+                   "the number %s is in a paragraph with no quote link" % t,
+                   "every number in the prose must come from a verified quote, or it may be invented or misread",
+                   "use the number exactly as a linked quote gives it (same unit, same form), link the quote it comes "
+                   "from, or remove it; spelled-out numbers are not checked")
+
+    middle = set(planned[1:-1])
+    for s, i, p in _paragraphs(doc, middle):
+        cites = citecheck.body_citations(p.text, fams)
+        dois = {keys[c] for c in cites if c in keys}
+        if cites and any(q in quotes and quotes[q][0] in dois for q in p.links):
+            r.ok("PARAGRAPH_CITED")
+        else:
+            r.fail("PARAGRAPH_CITED", _where(s, i),
+                   "paragraph has no in-text citation" if not cites else
+                   "paragraph links no quote from a paper it cites",
+                   "in the body sections every paragraph rests on a cited source and shows its verbatim quote",
+                   "cite a paper and link its quote (python3 -m ara cite --run %s <doi>, then <!-- q:Qn -->), or fold "
+                   "the paragraph into another" % slug)
+
+    for s in doc.sections:
+        for i, p in enumerate(s.paragraphs, start=1):
+            for m in GAP_ANY.finditer(p.text):
+                end = p.text.find("]", m.start())
+                tag = p.text[m.start():end + 1 if end >= 0 else None]
+                r.fail("GAPS_RESOLVED", _where(s, i), "gap tag %s remains" % tag,
+                       "a draft with an unresolved material gap does not reach review (the user's decision)", GAP_FIX)
+    hidden = [(text.count("\n", 0, m.start()) + 1, m.group(0)) for m in _COMMENT.finditer(text)]
+    hidden += [(n, ln) for n, ln in enumerate(text.split("\n"), start=1) if ln.lstrip().startswith("#")]
+    for n, chunk in sorted(hidden):
+        if GAP_ANY.search(chunk):
+            r.fail("GAPS_RESOLVED", "paper.md line %d" % n, "a gap tag remains in a comment or heading",
+                   "a draft with an unresolved material gap does not reach review (the user's decision)", GAP_FIX)
+    if not r.counts["GAPS_RESOLVED"][1]:
+        r.ok("GAPS_RESOLVED")
+
+    for doi in sorted(cited | ref_dois):
+        rec = idx.get(doi)
+        if rec is not None and rec.get("retracted") is True:
+            r.fail("RETRACTED_SOURCE", "References", "cited source %s is retracted" % doi,
+                   "a retracted paper cannot support a claim",
+                   "remove its citations and quote links and cite another paper; new evidence needs the user's "
+                   "reapproval of research (stop and ask the user)")
+        elif rec is not None:
+            r.ok("RETRACTED_SOURCE")
+
+    dis = gates.disclosure_problems(doc, manifest)
+    for prob in dis:
+        r.fail("DISCLOSURE_PRESENT", paper.DISCLOSURE, prob.what, prob.why, prob.fix)
+    if not dis:
+        r.ok("DISCLOSURE_PRESENT")
+
+    checks = [{"id": cid, "name": name, "passed": r.counts[cid][0], "failed": r.counts[cid][1]} for cid, name in CHECKS]
+    order = [cid for cid, _ in CHECKS]
+    failures = sorted(r.failures, key=lambda f: order.index(f["check"]))
+    return {"verdict": "PASS" if not failures else "FAIL",
+            "ts": datetime.datetime.utcnow().replace(microsecond=0).isoformat() + "Z",
+            "paper_sha256": _sha_file(paper.path(slug)), "inputs": inputs(slug, sorted(cited)),
+            "checks": checks, "failures": failures, "checker_notes": []}
+
+
+def _sentence(s):
+    s = s.strip()
+    return s if s.endswith((".", "!", "?")) else s + "."
+
+
+def markdown(report):
+    out = ["**Verdict: %s**" % report["verdict"], "", "| Check | Passed | Failed |", "|---|---|---|"]
+    out += ["| %s | %d | %d |" % (c["id"], c["passed"], c["failed"]) for c in report["checks"]]
+    out += ["", "## Failures", ""]
+    out += ["- **%s** %s: %s %s %s" % (f["check"], f["location"], _sentence(f["what"]), _sentence(f["why"][:1].upper()
+            + f["why"][1:]), _sentence(f["fix"][:1].upper() + f["fix"][1:])) for f in report["failures"]] or ["None."]
+    out += ["", "## Checker notes (advisory)", ""]
+    out += ["- %s (%s): %s" % (n.get("location"), n.get("judgement"), n.get("note"))
+            for n in report.get("checker_notes") or []] or ["None."]
+    return "\n".join(out) + "\n"
+
+
+def write(slug, report):
+    """Write integrity-1.json and integrity-1.md, and append the verdict to integrity-1.history.jsonl."""
+    d = paths.run_dir(slug)
+    with open(os.path.join(d, REPORT), "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    with open(os.path.join(d, REPORT_MD), "w", encoding="utf-8") as f:
+        f.write(markdown(report))
+    with open(os.path.join(d, HISTORY), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"ts": report["ts"], "paper_sha256": report["paper_sha256"],
+                            "verdict": report["verdict"]}, sort_keys=True) + "\n")
+
+
+def failures_in_a_row(slug):
+    """Distinct paper.md hashes among the FAIL verdicts since the last PASS (the same draft counts once)."""
+    path = os.path.join(paths.run_dir(slug), HISTORY)
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return 0
+    hashes = set()
+    for ln in reversed(lines):
+        try:
+            entry = json.loads(ln)
+        except ValueError:
+            continue
+        if entry.get("verdict") != "FAIL":
+            break
+        hashes.add(entry.get("paper_sha256"))
+    return len(hashes)
+
+
+def stop_line(slug):
+    return ("STOP: integrity has failed on %d different versions of paper.md in a row; stop and ask the user whether "
+            "to change the scope, the sources or the angle before drafting again (ARCHITECTURE section 7)"
+            % failures_in_a_row(slug))
+
+
+def is_gap_problem(p):
+    """A draft gate Problem that only concerns gap tags (they still get a report, so GAPS_RESOLVED can locate them)."""
+    return not p.what.startswith("plan gate: ") and ("MATERIAL GAP" in p.what or "gap tag" in p.what)
+
+
+def gate(slug):
+    """`ara gate integrity`: the draft gate passes, integrity-1.json is current (paper and inputs) and PASS."""
+    upstream = [Problem("draft gate: " + p.what, p.why, p.fix) for p in gates.gate_draft(slug)]
+    path = os.path.join(paths.run_dir(slug), REPORT)
+    rerun = "run: python3 -m ara integrity %s" % slug
+    if not os.path.isfile(path):
+        return [Problem("run %s has no %s" % (slug, REPORT), "the integrity gate reads the report of ara integrity",
+                        rerun)] + upstream
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError("not an object")
+    except ValueError as e:
+        return [Problem("%s of %s is not valid JSON" % (REPORT, slug), str(e),
+                        "it is generated: %s" % rerun)] + upstream
+    problems = []
+    if data.get("paper_sha256") != _sha_file(paper.path(slug)):
+        problems.append(Problem("paper.md changed after %s was written (the report is stale)" % REPORT,
+                                "the report checked another version of the paper", rerun))
+    old, now = data.get("inputs") or {}, inputs(slug)
+    for n in INPUT_FILES:
+        if old.get(n) != now[n]:
+            problems.append(Problem("%s changed after %s was written (the report is stale)" % (n, REPORT),
+                                    "the report checked the paper against the earlier %s" % n, rerun))
+    oldlib, nowlib = old.get("library") or {}, now["library"]
+    for doi in sorted(set(oldlib) | set(nowlib)):
+        if oldlib.get(doi) != nowlib.get(doi):
+            problems.append(Problem("the library record of %s changed after %s was written (the report is stale)"
+                                    % (doi, REPORT),
+                                    "the report checked the paper against the earlier record, or the paper now "
+                                    "cites another set of sources", rerun))
+    verdict = data.get("verdict")
+    if verdict == "FAIL":
+        for f in data.get("failures") or []:
+            problems.append(Problem("%s %s: %s" % (f.get("check"), f.get("location"), f.get("what")), f.get("why"),
+                                    "%s; then %s" % (f.get("fix"), rerun)))
+        if not data.get("failures"):
+            problems.append(Problem("%s has verdict FAIL" % REPORT, "a failed report never passes the gate", rerun))
+    elif verdict != "PASS":
+        problems.append(Problem("%s has verdict %r" % (REPORT, verdict), "the verdict is PASS or FAIL", rerun))
+    return problems + upstream

@@ -13,6 +13,7 @@
   corpus scan <slug>
   quotes check <slug>
   gate <name> <slug>
+  integrity <slug>        the nine integrity checks of paper.md; writes integrity-1.json/.md (exit 1 on FAIL)
   recheck <slug>          included references against live Crossref (run by stage.sh approve)
   cost <slug> <transcript>...
 """
@@ -24,7 +25,7 @@ import os
 import re
 import sys
 
-from ara import apa, citecheck, corpus, cost, evidence, gates, library, outline, paper, paths, provenance, run, screening, verify_live
+from ara import apa, citecheck, corpus, cost, evidence, gates, integrity, library, outline, paper, paths, provenance, run, screening, verify_live
 from ara.adapters import http, openalex
 from ara.util import Problem, report
 
@@ -264,6 +265,29 @@ def cmd_gate(args):
     return 1 if problems else 0
 
 
+def cmd_integrity(args):
+    blocking = [p for p in gates.gate_draft(args.slug) if not integrity.is_gap_problem(p)]
+    if blocking:
+        for p in blocking:
+            report(Problem("draft gate: " + p.what, p.why, p.fix))
+        print("no integrity report for %s: the draft gate has %d Problem(s) (above); fix them first"
+              % (args.slug, len(blocking)), file=sys.stderr)
+        return 1
+    rep = integrity.run_checks(args.slug)
+    integrity.write(args.slug, rep)
+    print("integrity %s for %s" % (rep["verdict"], args.slug))
+    for c in rep["checks"]:
+        print("  %-18s passed %d  failed %d" % (c["id"], c["passed"], c["failed"]))
+    for f in rep["failures"]:
+        print("- %s %s: %s\n  WHY: %s\n  FIX: %s" % (f["check"], f["location"], f["what"], f["why"], f["fix"]))
+    print("report: %s" % os.path.join(paths.run_dir(args.slug), integrity.REPORT_MD))
+    if rep["verdict"] == "PASS":
+        return 0
+    if integrity.failures_in_a_row(args.slug) >= integrity.STOP_AFTER:
+        print(integrity.stop_line(args.slug))
+    return 1
+
+
 def cmd_recheck(args):
     problems = verify_live.recheck(args.slug)
     for p in problems:
@@ -343,6 +367,7 @@ def main(argv=None):
     g = sub.add_parser("gate")
     g.add_argument("name")
     g.add_argument("slug")
+    sub.add_parser("integrity").add_argument("slug")
     sub.add_parser("recheck").add_argument("slug")
     c = sub.add_parser("cost")
     c.add_argument("slug")
@@ -360,7 +385,7 @@ def main(argv=None):
     try:
         return {"search": cmd_search, "prisma": cmd_prisma, "refs": cmd_refs, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
                 "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "template": cmd_template, "draft": cmd_draft, "corpus": cmd_corpus, "quotes": cmd_quotes, "gate": cmd_gate,
-                "recheck": cmd_recheck, "cost": cmd_cost}[args.cmd](args)
+                "integrity": cmd_integrity, "recheck": cmd_recheck, "cost": cmd_cost}[args.cmd](args)
     except Problem as p:
         report(p)
         return 1
