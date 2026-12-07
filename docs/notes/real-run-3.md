@@ -106,3 +106,19 @@ link findings across sections) are not tool defects.
 - Skeleton and citations first; the 7 sections were recorded between 15:33:03 and 15:34:12 (provenance ts).
 - Then the References Problem, the two failing tests, the fix, the gate pass and stage-draft (not timed).
 - Measured: `ara gate draft` 0.08 s.
+
+## Replay after final-review fixes
+After the fix wave (commits c7b5335..2582aa3: provenance guard verbs, blank statement, text before the first section,
+`#x` headings, disclosure equality, gap matching, terminal confirmation for `--author user`, `--all` keeping user
+sections), the same workspace was gated again without touching paper.md, provenance.jsonl, approvals or any input:
+
+```
+$ ARA_WORKSPACE=<the real-run workspace> python3 -m ara gate draft remote-work-wellbeing
+gate draft passed for remote-work-wellbeing
+exit=0
+```
+
+The new rules hold on the real paper: its 5 `[MATERIAL GAP: ...]` tags all match gap texts of their outline sections
+(rule 7), `## AI Use Disclosure` is exactly the run's statement (rule 10), nothing stands before `## Introduction`, and
+no heading lacks its space (rule 1). Its 7 provenance lines are all `author: ai`, so the terminal confirmation for
+`--author user` does not apply to this run.
