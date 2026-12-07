@@ -126,7 +126,7 @@ class ScreenTest(unittest.TestCase):
         code, out, err = self.cli("screen", SLUG, "decide", "4", "include", "--override")
         self.assertEqual(code, 0, err)
         self.assertIn("override row 4", out)
-        self.assertIn("exclude OUT_OF_RANGE -> include", out)
+        self.assertIn("exclude OUT_OF_RANGE, note 'published 1990, outside 2015-2024' -> include", out)
 
     def test_same_decision_again_is_not_an_override(self):
         self.cli("screen", SLUG, "decide", "1", "include", "--note", "x")
@@ -138,6 +138,64 @@ class ScreenTest(unittest.TestCase):
         code, out, err = self.cli("screen", "no-such-run", "list")
         self.assertEqual(code, 1)
         self.assertIn("WHAT:", err)
+
+    def test_unicode_line_separators_in_a_title_stay_in_one_row(self):
+        rows = screening.load(SLUG)
+        rows[1]["title"] = "Beta\u2028study\x85with\u2029odd\x0bbreaks\x0c\x1c\x1d\x1e"
+        screening.save(SLUG, rows)
+        _, records = screening._raw_records(SLUG)
+        self.assertEqual([r for _, r in records], screening.load(SLUG))
+        self.assertEqual(len(records), 6)
+        title = rows[1]["title"]
+        self.assertEqual(self.cli("screen", SLUG, "decide", "2", "include")[0], 0)
+        back = screening.load(SLUG)
+        self.assertEqual(len(back), 6)
+        self.assertEqual((back[1]["title"], back[1]["year"], back[1]["origin"], back[1]["query_id"], back[1]["decision"]),
+                         (title, "2020", "search", "Q1", "include"))
+        self.assertEqual(back[2]["doi"], "10.1/ccc")
+
+    def test_records_that_disagree_with_load_are_refused(self):
+        with open(self.path(), "ab") as f:
+            f.write(b"10.1/eee,Eps\rilon,2020,search,Q1,,,\n")  # a bare CR splits the row for csv readers
+        before = self.raw()
+        code, out, err = self.cli("screen", SLUG, "decide", "1", "include")
+        self.assertEqual(code, 1)
+        self.assertIn("WHAT:", err)
+        self.assertEqual(self.raw(), before)
+
+    def test_empty_note_keeps_the_existing_note(self):
+        self.cli("screen", SLUG, "decide", "2", "exclude", "--reason", "OFF_TOPIC", "--note", "old note")
+        code, out, err = self.cli("screen", SLUG, "decide", "2", "exclude", "--reason", "OFF_TOPIC")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.rows()[1]["note"], "old note")
+        self.assertNotIn("override", out)
+
+    def test_automatic_note_survives_a_redecision_without_note(self):
+        note = self.rows()[3]["note"]
+        self.assertTrue(note)
+        self.assertEqual(self.cli("screen", SLUG, "decide", "4", "include", "--override")[0], 0)
+        self.assertEqual(self.rows()[3]["note"], note)
+
+    def test_changed_note_needs_override_and_is_reported(self):
+        self.cli("screen", SLUG, "decide", "2", "exclude", "--reason", "OFF_TOPIC", "--note", "old note")
+        code, out, err = self.cli("screen", SLUG, "decide", "2", "exclude", "--reason", "OFF_TOPIC", "--note", "new")
+        self.assertEqual(code, 1)
+        self.assertIn("--override", err)
+        self.assertEqual(self.rows()[1]["note"], "old note")
+        code, out, err = self.cli("screen", SLUG, "decide", "2", "exclude", "--reason", "OFF_TOPIC", "--note", "new",
+                                  "--override")
+        self.assertEqual(code, 0, err)
+        self.assertIn("override row 2", out)
+        self.assertIn("note", out)
+        self.assertEqual(self.rows()[1]["note"], "new")
+
+    def test_import_changed_note_needs_override(self):
+        self.cli("screen", SLUG, "decide", "1", "include", "--note", "on topic")
+        p = self.batch("id,decision,reason,note\n1,include,,different\n")
+        self.assertEqual(self.cli("screen", SLUG, "import", p)[0], 1)
+        p = self.batch("id,decision,reason,note\n1,include,,\n")
+        self.assertEqual(self.cli("screen", SLUG, "import", p)[0], 0)
+        self.assertEqual(self.rows()[0]["note"], "on topic")
 
     # import
     def test_import_applies_all(self):

@@ -31,11 +31,17 @@ def load(slug):
         return [{c: (r.get(c) or "") for c in COLUMNS} for r in csv.DictReader(f)]
 
 
+def _no_cr(row):
+    """The row with every carriage return made a newline: csv.writer with lineterminator \\n quotes a field holding \\n
+    but not a bare \\r, which csv readers then take as the end of the row."""
+    return {k: v.replace("\r\n", "\n").replace("\r", "\n") if isinstance(v, str) else v for k, v in row.items()}
+
+
 def save(slug, rows):
     with open(_csv_path(slug), "w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=COLUMNS, lineterminator="\n")
         w.writeheader()
-        w.writerows(rows)
+        w.writerows(_no_cr(r) for r in rows)
 
 
 def _same(row, doi, ntitle):
@@ -158,7 +164,7 @@ def _raw_records(slug):
                       "check the slug (python3 -m ara run status %s), then run: python3 -m ara search \"<phrase>\" "
                       "--run %s --qid Q1" % (slug, slug))
     with open(p, encoding="utf-8", newline="") as f:
-        lines = f.read().splitlines(True)
+        lines = re.findall(r"[^\n]*\n|[^\n]+\Z", f.read())  # only \n ends a line (not U+2028, \x85, \x0b ...)
     texts, cur = [], ""
     for ln in lines:
         cur += ln
@@ -176,15 +182,25 @@ def _raw_records(slug):
                       "ara screen writes only the columns %s" % ",".join(COLUMNS),
                       "restore the header of runs/%s/screening.csv" % slug)
     records = []
-    for t in texts[1:]:
-        vals = next(csv.reader([t]), [])
-        records.append([t, {c: (vals[i] if i < len(vals) else "") for i, c in enumerate(COLUMNS)}])
+    try:
+        for t in texts[1:]:
+            vals = next(csv.reader([t]), [])
+            records.append([t, {c: (vals[i] if i < len(vals) else "") for i, c in enumerate(COLUMNS)}])
+        same = [r for _, r in records] == load(slug)
+    except csv.Error:
+        same = False
+    if not same:
+        raise Problem("screening.csv of %s cannot be read row by row safely" % slug,
+                      "a field holds a bare line break outside quotes, so csv readers and ara screen would count "
+                      "different rows and a decision could land on the wrong one; nothing was changed",
+                      "find the row with the stray line break (look for a carriage return), quote or remove it, then "
+                      "run the command again")
     return texts[0], records
 
 
 def _row_text(row, ending):
     buf = io.StringIO()
-    csv.DictWriter(buf, fieldnames=COLUMNS, lineterminator=ending).writerow(row)
+    csv.DictWriter(buf, fieldnames=COLUMNS, lineterminator=ending).writerow(_no_cr(row))
     return buf.getvalue()
 
 
@@ -242,9 +258,14 @@ def check_decision(decision, reason, note):
     return bad
 
 
+def _decision_text(decision, reason, note):
+    return "%s%s%s" % (decision or "undecided", " " + reason if reason else "", ", note %r" % note if note else "")
+
+
 def decide(slug, changes, override=False):
     """Apply [(where, target, decision, reason, note)] all or nothing. `where` labels a change in Problems (a line of
-    an import file, or the command line); target is a row id, a DOI, or a ValueError saying why the line names no row. A row that already has a different decision changes only with override.
+    an import file, or the command line); target is a row id, a DOI, or a ValueError saying why the line names no row.
+    An empty note keeps the row's note. A decided row whose decision, reason or note would change needs override.
     Returns (applied count, override texts). Raises one Problem listing every problem; then nothing is written."""
     header, records = _raw_records(slug)
     bad, plan, seen = [], [], {}
@@ -253,6 +274,8 @@ def decide(slug, changes, override=False):
         if decision == "duplicate" and not reason:
             reason = "DUPLICATE"
         idx, miss = (None, str(target)) if isinstance(target, ValueError) else _find(records, target)
+        row = records[idx][1] if idx is not None else None
+        note = note or (row["note"] if row else "")
         errs = ([miss] if miss else []) + check_decision(decision, reason, note)
         if idx is not None and idx in seen:
             errs.append("row %d is already decided by %s" % (idx + 1, seen[idx]))
@@ -260,11 +283,11 @@ def decide(slug, changes, override=False):
             bad.append("%s: %s" % (where, "; ".join(errs)))
             continue
         seen[idx] = where
-        row = records[idx][1]
-        if row["decision"] and (row["decision"], row["reason_code"]) != (decision, reason) and not override:
-            bad.append("%s: row %d (%s) is already decided %s%s; add --override to change it"
-                       % (where, idx + 1, row["doi"] or row["title"], row["decision"],
-                          " " + row["reason_code"] if row["reason_code"] else ""))
+        old = (row["decision"], row["reason_code"], row["note"])
+        if row["decision"] and old != (decision, reason, note) and not override:
+            bad.append("%s: row %d (%s) is already decided %s; recording %s needs --override"
+                       % (where, idx + 1, row["doi"] or row["title"], _decision_text(*old),
+                          _decision_text(decision, reason, note)))
             continue
         plan.append((idx, decision, reason, note))
     if bad:
@@ -275,10 +298,11 @@ def decide(slug, changes, override=False):
     overrides = []
     for idx, decision, reason, note in plan:
         text, row = records[idx]
-        if row["decision"] and (row["decision"], row["reason_code"]) != (decision, reason):
-            overrides.append("override row %d (%s): %s%s -> %s%s" % (
-                idx + 1, row["doi"] or row["title"], row["decision"], " " + row["reason_code"] if row["reason_code"] else "",
-                decision, " " + reason if reason else ""))
+        old = (row["decision"], row["reason_code"], row["note"])
+        if row["decision"] and old != (decision, reason, note):
+            overrides.append("override row %d (%s): %s -> %s" % (idx + 1, row["doi"] or row["title"],
+                                                                 _decision_text(*old),
+                                                                 _decision_text(decision, reason, note)))
         new = dict(row, decision=decision, reason_code=reason, note=note)
         if new != row:
             ending = text[len(text.rstrip("\r\n")):] or "\n"

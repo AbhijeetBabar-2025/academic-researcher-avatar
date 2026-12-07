@@ -247,6 +247,18 @@ class ScreeningTest(unittest.TestCase):
         self.assertIn("10.1/bbb", cm.exception.what + cm.exception.why)
         self.assertNotIn("10.1/aaa", cm.exception.what + cm.exception.why)
 
+    def test_save_never_writes_a_bare_carriage_return_unquoted(self):
+        self.search()
+        rows = self.rows()
+        rows[0]["title"] = "Alpha\rstudy"
+        rows[1]["note"] = "one\r\ntwo"
+        screening.save("my-paper", rows)
+        back = screening.load("my-paper")
+        self.assertEqual(len(back), 2)
+        self.assertEqual([r["doi"] for r in back], ["10.1/aaa", "10.1/bbb"])
+        self.assertNotIn("\r", "".join(r["title"] + r["note"] for r in back))
+        self.assertEqual(back[0]["title"].split(), ["Alpha", "study"])
+
     def test_corpus_rows_counted(self):
         screening.save("my-paper", [{"doi": "10.1/aaa", "title": "A", "year": "2020", "origin": "corpus",
                                      "query_id": "", "decision": "exclude", "reason_code": "NO_ACCESS", "note": ""}])
