@@ -1,4 +1,5 @@
 import contextlib
+import csv
 import io
 import json
 import os
@@ -424,6 +425,24 @@ class GatePlanTest(unittest.TestCase):
         self.assertIn("WARNING", err)
         self.assertIn("10.1234/bbb", err)
         self.assertNotIn("10.1234/aaa", err)
+
+    def test_unused_no_text_row_warns_that_it_cannot_be_quoted(self):
+        # real run 2: "use it" is impossible for a paper included on its title (evidence_from none)
+        path = os.path.join(self.d, "matrix.csv")
+        with open(path, encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        for r in rows:
+            if r["doi"] == "10.1234/bbb":
+                r["evidence_from"] = "none"
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
+            w.writeheader()
+            w.writerows(rows)
+        self.outline(OUTLINE.replace("[Q2]", "[Q1]"))
+        line = [x for x in gates.plan_warnings("my-paper") if "10.1234/bbb" in x]
+        self.assertEqual(len(line), 1)
+        self.assertIn("evidence_from none", line[0])
+        self.assertNotIn("use it or drop it", line[0])
 
     def test_no_warning_when_every_matrix_doi_is_used(self):
         _, _, err = self.cli("gate", "plan", "my-paper")

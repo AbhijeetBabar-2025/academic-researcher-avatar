@@ -470,9 +470,16 @@ def plan_warnings(slug):
     except UnicodeDecodeError:
         return []  # the gate reports it
     with open(path, encoding="utf-8", newline="") as f:
-        dois = sorted({library.norm_doi(r.get("doi") or "") for r in csv.DictReader(f)} - {""})
-    return ["WARNING %s in matrix.csv is never used in outline.md (no [Qn] quotes it): use it or drop it on purpose"
-            % doi for doi in dois if doi not in used]
+        ev = {library.norm_doi(r.get("doi") or ""): (r.get("evidence_from") or "").strip() for r in csv.DictReader(f)}
+    out = []
+    for doi in sorted(set(ev) - {""} - used):
+        if ev[doi] == "none":
+            out.append("WARNING %s in matrix.csv is never used in outline.md: it has evidence_from none (no text read), "
+                       "so it cannot be quoted; to use it, scan its PDF with python3 -m ara corpus scan %s" % (doi, slug))
+        else:
+            out.append("WARNING %s in matrix.csv is never used in outline.md (no [Qn] quotes it): use it or drop it on "
+                       "purpose" % doi)
+    return out
 
 
 _BUILT = {"intake": gate_intake, "research-plan": gate_research_plan, "research": gate_research, "plan": gate_plan}
