@@ -44,6 +44,7 @@ check "paper.md: the agent never runs ara screen --override; the user runs it in
 check "paper.md: after the user says they approved, the agent checks ara run status" grep -q 'When the user says they have approved, run `python3 -m ara run status <slug>`' "$P"
 check "paper.md: the agent continues only when the approval shows given" grep -q 'continue only if that approval shows `given`' "$P"
 check "paper.md: no approval means one plain line: nothing was written, look for WHAT: and answer y" sh -c "grep -q 'nothing was written' '$P' && grep -q 'WHAT:' '$P' && grep -q 'answer \`y\`' '$P'"
+check "paper.md: STOP rows quote the real run status text: approval <name> given at <ts>" sh -c "grep -q 'shows \`approval research-plan given at <ts>\`' '$P' && grep -q 'shows \`approval research given at <ts>\`' '$P' && grep -q 'shows \`approval plan given at <ts>\`' '$P' && ! grep -q 'approval [a-z-]* given\`' '$P'"
 check "every STOP row waits until ara run status shows the approval given" sh -c "! grep '^| STOP' '$P' | grep -qv 'ara run status <slug>'"
 check "INSTRUCTIONS: the agent checks ara run status after the user says they approved" grep -q 'run `python3 -m ara run status <slug>`' "$ROOT/avatars/academic/INSTRUCTIONS.md"
 check "paper.md stays at most 80 lines" test "$(wc -l < "$P")" -le 80
