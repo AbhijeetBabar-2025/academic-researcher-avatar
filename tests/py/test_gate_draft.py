@@ -151,6 +151,17 @@ class GateDraftTest(unittest.TestCase):
         self.write(text[:dis] + text[ref:] + "\n" + text[dis:ref])
         self.assertIn("order", self.one())
 
+    def test_rule3_section_twice(self):
+        self.edit("## Isolation\n", "## Satisfaction\nAgain (Smith, 2020). <!-- q:Q1 -->\n\n## Isolation\n",
+                  record=False)
+        whats = self.whats()
+        self.assertIn("paper.md has '## Satisfaction' more than once", whats)
+
+    def test_cited_dois_is_empty_when_no_paper_is_included(self):
+        self.assertTrue(paper.cited_dois("my-paper"))
+        with mock.patch("ara.screening.included_dois", return_value=[]):
+            self.assertEqual(paper.cited_dois("my-paper"), [])
+
     def test_rule3_names_ignore_case_and_whitespace(self):
         self.edit("## Satisfaction\n", "##   satisfaction  \n")
         self.assertEqual(self.whats(), [])

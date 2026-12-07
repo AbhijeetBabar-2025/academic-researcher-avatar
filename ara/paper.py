@@ -228,7 +228,10 @@ def read(slug):
 def cited_dois(slug):
     """DOIs of the included papers that paper.md cites in its prose (a/b suffixes over all included papers), in APA order."""
     paper = read(slug)
-    recs = library.lookup(library.load(), screening.included_dois(slug))
+    included = screening.included_dois(slug)
+    if not included:
+        return []  # library.lookup of no DOIs is the whole library
+    recs = library.lookup(library.load(), included)
     keys = apa.cite_keys(recs)
     cited = {keys[c] for c in citecheck.body_citations(paper.body_text(), {k[0] for k in keys}) if c in keys}
     return [r["doi"] for r in sorted(recs, key=apa.sort_key) if r["doi"] in cited]
