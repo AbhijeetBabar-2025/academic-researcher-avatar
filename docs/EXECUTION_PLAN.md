@@ -52,6 +52,15 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
   --model haiku` was denied by the PreToolUse hook (WHAT: Force-push blocked, rule core-force-push); nothing pushed
 - [x] Benchmark topics T1-T3 and pilot budget USD 30 approved by the user (2026-12-06); ARS install and per-system cap
   still open, so ara-0b5 stays blocked
+- [x] Milestone 1 (intake + research) and the approval hardening merged to `main` (PR #1, 2026-12-06); CI green on
+  Ubuntu and macOS, default Python and 3.9
+- [x] Harness core synced from avatar-harness-skills v0.2.0 (user-approved, 2026-12-06): template suite 194/194
+- [x] Step 2 (plan) done (2026-12-06): `outline.md`, `ara gate plan` (rules 1-9), human plan approval, /paper plan
+  steps. Real run "remote work and employee wellbeing" went new → approved plan with all three approvals made by the
+  user in their own terminal; research approval rechecked 38/38 references live. 38 of 48 records included; outline
+  26 claims (21 quoted, 5 MATERIAL GAP), quotes from abstracts only (no open-access PDF fetch yet). Defects found by
+  the run and the reviews fixed with tests. `make check` = 194 core + 27 project + 324 Python + shell suites;
+  ara-2 passed via `verify-feature.sh`. Notes: `docs/notes/real-run-2.md`
 
 ## 4. Stage gates
 | Before | Must be true |
