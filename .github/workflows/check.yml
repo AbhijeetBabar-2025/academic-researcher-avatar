@@ -1,7 +1,9 @@
 name: check
 
+# One run per push: main runs on push; other branches run once through their pull request.
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
