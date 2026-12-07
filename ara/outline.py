@@ -1,5 +1,9 @@
 """outline.md (the plan stage): parse(text) splits it into the title, sections, fields and claims; the plan gate checks them."""
+import os
 import re
+
+from ara import paths
+from ara.util import Problem
 
 _INLINE_CODE = re.compile(r"`[^`\n]*`")
 _RULE = re.compile(r"^[-*_ ]+$")  # a horizontal rule such as '* * *' is not a claim
@@ -140,3 +144,21 @@ def parse(text):
         elif line and not _SUBHEADING.match(raw):
             out.stray.append((n, raw.rstrip(), current.name))
     return out
+
+
+def path(slug):
+    return os.path.join(paths.run_dir(slug), "outline.md")
+
+
+def read(slug):
+    """The parsed outline.md of a run (a BOM is allowed); Problem when it is missing or not UTF-8."""
+    p = path(slug)
+    if not os.path.isfile(p):
+        raise Problem("run %s has no outline.md" % slug, "%s does not exist" % p,
+                      "write it first: python3 -m ara template outline %s, then fill it in" % slug)
+    try:
+        with open(p, encoding="utf-8-sig") as f:
+            return parse(f.read())
+    except UnicodeDecodeError as e:
+        raise Problem("outline.md is not UTF-8 text", "%s: %s" % (p, e),
+                      "save %s as UTF-8 (plain text, no other encoding)" % p)

@@ -99,7 +99,7 @@ def template(slug, name):
         raise Problem("%s.md already exists in run %s" % (name, slug), "a template never overwrites your work",
                       "edit the existing file: %s" % target)
     if name == "paper":
-        text = _paper_skeleton(slug, d)
+        text = _paper_skeleton(slug)
     else:
         with open(os.path.join(os.path.dirname(SCHEMA_PATH), name + ".md"), encoding="utf-8") as f:
             text = f.read()
@@ -108,17 +108,9 @@ def template(slug, name):
     return target
 
 
-def _paper_skeleton(slug, d):
+def _paper_skeleton(slug):
     from ara import outline, paper  # lazy: paper imports modules that import run
-    src = os.path.join(d, "outline.md")
-    if not os.path.isfile(src):
-        raise Problem("run %s has no outline.md" % slug, "the paper skeleton is built from the outline's sections",
-                      "write it first: python3 -m ara template outline %s" % slug)
-    try:
-        with open(src, encoding="utf-8-sig") as f:
-            parsed = outline.parse(f.read())
-    except UnicodeDecodeError as e:
-        raise Problem("outline.md of %s is not UTF-8 text" % slug, str(e), "save it as UTF-8")
+    parsed = outline.read(slug)  # Problem when outline.md is missing or not UTF-8
     m = load(slug)
     statement = (m.get("disclosure") or {}).get("statement", "") if m["drafting"] else ""
     return paper.skeleton(parsed, statement, slug)

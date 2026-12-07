@@ -110,6 +110,15 @@ class ParseTest(unittest.TestCase):
         s = paper.parse("# T\n\n## A\n\nBody  \n\n## B\nx\n").sections[0]
         self.assertEqual(s.sha256, hashlib.sha256(b"Body").hexdigest())
 
+    def test_stray_title_mid_body_stays_in_its_section(self):
+        p = paper.parse("# T\n\n## A\nFirst para.\n# Stray\nSecond para.\n\n## B\nx\n")
+        self.assertEqual(p.titles, ["T", "Stray"])
+        a = p.sections[0]
+        self.assertEqual([s.name for s in p.sections], ["A", "B"])
+        self.assertEqual([x.text for x in a.paragraphs], ["First para.", "Second para."])
+        self.assertEqual(a.sha256, hashlib.sha256(b"First para.\n# Stray\nSecond para.").hexdigest())
+        self.assertEqual(a.words, 4)
+
     def test_words_ignore_comments_gaps_disclosure_and_references(self):
         text = ("# Title words\n\n## A\n<!-- ten hidden words here -->\nOne two don't well-known [MATERIAL GAP: skip me please]\n"
                 "\n## AI Use Disclosure\nignored ignored ignored\n\n## References\nSmith 2020 ignored\n")

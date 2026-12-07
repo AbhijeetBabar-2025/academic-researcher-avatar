@@ -57,6 +57,14 @@ the matrix and quotes, `ara gate plan` checks it (every claim carries a `[Qn]` o
 `stage.sh approve <slug> plan` records the sha-256 of the research inputs plus `outline.md` with `rechecked: false`
 (the plan adds no DOIs; the research approval already rechecked them).
 
+The draft stage (`paper.md`) builds on the approved plan: `ara template paper` writes the skeleton from outline.md
+and run.json, the agent drafts each section from the outline's claims (each cited paragraph links a quote with
+`<!-- q:Qn -->`, each outline gap stays a `[MATERIAL GAP: ...]` tag), fills References with `ara refs <slug> --paper`,
+and appends a provenance line per section with `ara draft record` (`--author user` only for the user's own edits, run by
+the user). `ara gate draft` checks the format, the quote links against the citations, the gaps, the word total, the
+references, the disclosure and that every section's latest provenance line matches its current hash, and it runs the
+plan gate and checks the plan approval (docs/DATABASE.md, paper.md). There is no human approval after the draft.
+
 The Stop hook (`kernel/hooks/verify-gate.sh`) reads only the active avatar's `feature_list.json`, never a run's, so it
 does not enforce stage gates. Stage gates are enforced at approval time (the strict re-check, run by the human's own
 process) and by `verify-feature.sh`; the guard rules are a floor under both, not the trust anchor.

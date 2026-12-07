@@ -5,7 +5,7 @@ import json
 import os
 import re
 
-from ara import apa, citecheck, evidence, library, outline, paths, run, screening
+from ara import apa, citecheck, evidence, library, outline, paper, paths, provenance, run, screening
 from ara.adapters import http
 from ara.util import Problem, strict
 
@@ -157,7 +157,7 @@ def reject_fixtures():
     return strict() or not http.fixture_mode()
 
 
-_LABEL = {"research-plan": "research plan", "research": "research stage"}
+_LABEL = {"research-plan": "research plan", "research": "research stage", "plan": "plan stage"}
 
 
 def _approval_problem(slug, d, name="research-plan"):
@@ -286,7 +286,7 @@ def gate_research(slug):
                                 "add %s to quotes.csv or cite an existing id" % q))
     recs = [idx[x] for x in included if x in idx]
     sfx = apa.suffixes(recs)
-    keymap = {(apa.author_key(r)[0], apa.year_of(r) + sfx.get(r["doi"], "")): r["doi"] for r in recs}
+    keymap = apa.cite_keys(recs)
     findings = _section_text(text, "Findings")
     if findings and findings.strip():
         for i, para in enumerate(_units(findings), start=1):
@@ -342,16 +342,6 @@ def _quote_dois(slug):
         return {}
     with open(path, encoding="utf-8", newline="") as f:
         return {(r.get("id") or "").strip(): library.norm_doi(r.get("doi") or "") for r in csv.DictReader(f)}
-
-
-def _outline_path(slug):
-    return os.path.join(paths.run_dir(slug), "outline.md")
-
-
-def _read_outline(slug):
-    """The parsed outline.md; raises UnicodeDecodeError when it is not UTF-8 (a BOM is allowed)."""
-    with open(_outline_path(slug), encoding="utf-8-sig") as f:
-        return outline.parse(f.read())
 
 
 def _plan_name(s):
@@ -504,16 +494,15 @@ def _outline_problems(slug, o):
 def gate_plan(slug):
     """outline.md rules 1-7, the research gate in the same mode (8) and a current human research approval (9)."""
     problems = []
-    path = _outline_path(slug)
+    path = outline.path(slug)
     if not os.path.isfile(path):
         problems.append(Problem("outline.md is missing for run %s" % slug, "%s does not exist" % path,
                                 "run: python3 -m ara template outline %s, then fill it in %s" % (slug, path)))
     else:
         try:
-            problems += _outline_problems(slug, _read_outline(slug))
-        except UnicodeDecodeError as e:
-            problems.append(Problem("outline.md is not UTF-8 text", "%s: %s" % (path, e),
-                                    "save %s as UTF-8 (plain text, no other encoding)" % path))
+            problems += _outline_problems(slug, outline.read(slug))
+        except Problem as p:
+            problems.append(p)
     problems += [Problem("research gate: " + p.what, p.why, p.fix) for p in gate_research(slug)]
     p = _approval_problem(slug, paths.run_dir(slug), "research")
     if p:
@@ -524,12 +513,12 @@ def gate_plan(slug):
 def plan_warnings(slug):
     """WARNING lines for ara gate plan (never Problems): matrix.csv DOIs that no quote id in outline.md comes from."""
     path = os.path.join(paths.run_dir(slug), "matrix.csv")
-    if not os.path.isfile(_outline_path(slug)) or not os.path.isfile(path):
+    if not os.path.isfile(outline.path(slug)) or not os.path.isfile(path):
         return []
     qdoi = _quote_dois(slug)
     try:
-        used = {qdoi[q] for q in _read_outline(slug).quote_ids() if q in qdoi}
-    except UnicodeDecodeError:
+        used = {qdoi[q] for q in outline.read(slug).quote_ids() if q in qdoi}
+    except Problem:
         return []  # the gate reports it
     with open(path, encoding="utf-8", newline="") as f:
         ev = {library.norm_doi(r.get("doi") or ""): (r.get("evidence_from") or "").strip() for r in csv.DictReader(f)}
@@ -544,7 +533,255 @@ def plan_warnings(slug):
     return out
 
 
-_BUILT = {"intake": gate_intake, "research-plan": gate_research_plan, "research": gate_research, "plan": gate_plan}
+DRAFT_WORDS_PCT = 10     # rule 8: the body total against run.json target_words
+DRAFT_SECTION_PCT = 25   # draft_warnings: a section against its outline Words:
+
+
+def _ws(text):
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _draft_sections(doc, want):
+    """Rule 3: the '## ' sections of paper.md are `want` (names compared trimmed and without case), in that order."""
+    keys = [paper.norm(n) for n in want]
+    got = [paper.norm(s.name) for s in doc.sections]
+    order = ", ".join(want)
+    problems, seen = [], set()
+    for s, k in zip(doc.sections, got):
+        if k not in keys:
+            problems.append(Problem("paper.md has a '## %s' section, which is not an outline section" % s.name,
+                                    "the sections are the outline's, then AI Use Disclosure and References: %s" % order,
+                                    "make it a '### ' subheading inside a section, or remove it; a new section needs "
+                                    "a new outline and a new plan approval"))
+        elif k in seen:
+            problems.append(Problem("paper.md has '## %s' more than once" % s.name,
+                                    "each section appears once: %s" % order, "merge the two '## %s' sections" % s.name))
+        seen.add(k)
+    for i, (name, k) in enumerate(zip(want, keys)):
+        if k not in got:
+            place = "after '## %s'" % want[i - 1] if i else "before '## %s'" % want[1]
+            problems.append(Problem("paper.md is missing the '## %s' section" % name,
+                                    "the sections must be, in this order: %s" % order,
+                                    "add '## %s' %s" % (name, place)))
+    present = []
+    for k in got:
+        if k in keys and k not in present:
+            present.append(k)
+    if present != [k for k in keys if k in present]:
+        problems.append(Problem("paper.md sections are out of order",
+                                "they are %s but must be %s" % (", ".join(s.name for s in doc.sections), order),
+                                "move the sections into this order: %s" % order))
+    return problems
+
+
+def _draft_evidence(slug, doc, o):
+    """Rules 4-7: quote links resolve and match the paragraph's citations, middle-section paragraphs carry evidence,
+    gap tags are kept and well formed."""
+    problems = []
+    qdoi = _quote_dois(slug)
+    included = screening.included_dois(slug)
+    idx = library.by_doi(library.load())
+    keys = apa.cite_keys([idx[x] for x in included if x in idx])
+    fams = {k[0] for k in keys}
+    planned = {paper.norm(s.name): s for s in o.sections} if o else {}
+    ends = {paper.norm(o.sections[0].name), paper.norm(o.sections[-1].name)} if o and o.sections else set()
+    cite = "python3 -m ara cite --run %s <doi>" % slug
+    for s in doc.sections:
+        k = paper.norm(s.name)
+        for tag in s.bad_gaps:
+            problems.append(Problem("paper.md '%s' has the gap tag %s, which the gate cannot read" % (s.name, tag),
+                                    "a gap tag is written [MATERIAL GAP: <what evidence is missing>], in capitals, "
+                                    "with text", "write it as in the outline: [MATERIAL GAP: <what is missing>]"))
+        if k in paper.NOT_BODY:
+            continue
+        for i, para in enumerate(s.paragraphs, start=1):
+            at = "paper.md '%s' paragraph %d" % (s.name, i)
+            cites = citecheck.body_citations(para.text, fams)
+            dois = {keys[c] for c in cites if c in keys}
+            matched = False
+            for q in para.links:
+                if q not in qdoi:
+                    problems.append(Problem("%s links %s, which is not in quotes.csv" % (at, q),
+                                            "a quote link names a quote id of quotes.csv exactly",
+                                            "link an existing quote id; new quotes would change quotes.csv, an input "
+                                            "of the research approval"))
+                elif qdoi[q] not in included:
+                    problems.append(Problem("%s links %s, whose paper %s is not included in screening.csv"
+                                            % (at, q, qdoi[q]),
+                                            "only papers that passed screening may support the text",
+                                            "link a quote from an included paper"))
+                elif qdoi[q] not in dois:
+                    problems.append(Problem("%s links %s, but its paper %s is not cited in that paragraph"
+                                            % (at, q, qdoi[q]),
+                                            "a quote may only support a paragraph that cites the paper it came from",
+                                            "cite the paper in the paragraph (%s) or link a quote from a paper it "
+                                            "cites" % cite.replace("<doi>", qdoi[q])))
+                else:
+                    matched = True
+            if cites and not matched:
+                problems.append(Problem("%s has an in-text citation but no quote link from a paper it cites" % at,
+                                        "every cited paragraph shows a verbatim quote that supports it",
+                                        "add <!-- q:Qn --> after the paragraph, with a quote id of quotes.csv from a "
+                                        "paper the paragraph cites"))
+            if k in planned and k not in ends and not cites and not para.gaps and not para.bad_gaps:
+                problems.append(Problem("%s has neither an in-text citation nor a [MATERIAL GAP: ...] tag" % at,
+                                        "in the body sections every paragraph rests on a cited source or says which "
+                                        "evidence is missing; only the Introduction and Conclusion may frame",
+                                        "cite a paper and link its quote (%s), or tag the missing evidence "
+                                        "[MATERIAL GAP: <what is missing>], or fold it into another paragraph" % cite))
+        if k in planned:
+            want = sum(1 for c in planned[k].claims if any(outline.has_letter(g) for g in c.gaps))
+            if len(s.gaps) < want:
+                problems.append(Problem("paper.md '%s' has %d [MATERIAL GAP: ...] tag(s), but its outline section has "
+                                        "%d gap claim(s)" % (s.name, len(s.gaps), want),
+                                        "a gap cannot be filled at the draft stage: new evidence would change "
+                                        "quotes.csv, which the research approval covers",
+                                        "keep every gap of the outline section as [MATERIAL GAP: <what is missing>] "
+                                        "in the paper's '%s'" % s.name))
+    return problems
+
+
+def _draft_references(slug, doc, path):
+    """Rule 9: References equals ara refs --paper, and citecheck finds nothing."""
+    problems = []
+    ref = doc.section(paper.REFERENCES)
+    included = screening.included_dois(slug)
+    idx = library.by_doi(library.load())
+    sfx = apa.suffixes([idx[x] for x in included if x in idx])
+    try:
+        cited = paper.cited_dois(slug)
+    except Problem as p:
+        return [p]  # an included DOI missing from the library (the research gate reports it too)
+    if ref is not None:
+        have = [_ws(ln) for p in ref.paragraphs for ln in p.lines]
+        want = [_ws(apa.reference(idx[d], sfx.get(d, ""))) for d in cited]
+        if have != want:
+            problems.append(Problem("paper.md References differ from the papers it cites",
+                                    "References must be the output of ara refs --paper line for line: the included "
+                                    "papers cited in the text, in APA order",
+                                    "replace the section's lines with the output of: python3 -m ara refs %s --paper"
+                                    % slug))
+    seen = {p.what for p in problems}
+    for p in citecheck.verify_file(path, idx, os.path.join(paths.run_dir(slug), "matrix.csv"), suffix_dois=included):
+        if p.what not in seen:
+            seen.add(p.what)
+            problems.append(p)
+    return problems
+
+
+def _draft_provenance(slug, doc, o, manifest):
+    """Rules 10 and 11: the disclosure statement, and a current provenance line for every outline section."""
+    problems = []
+    lines, bad = provenance.load(slug)
+    problems += bad
+    drafting = manifest.get("drafting") is not False if manifest else True
+    if manifest and drafting:
+        dis = doc.section(paper.DISCLOSURE)
+        stmt = _ws((manifest.get("disclosure") or {}).get("statement") or "")
+        if dis is not None and stmt not in _ws(" ".join(p.text for p in dis.paragraphs)):
+            problems.append(Problem("paper.md '## %s' does not contain the run's disclosure statement" % paper.DISCLOSURE,
+                                    "run.json drafting is true, so the paper carries disclosure.statement word for "
+                                    "word (whitespace aside)",
+                                    "put this text in '## %s': %s" % (paper.DISCLOSURE, stmt)))
+    if manifest and not drafting:
+        ai = sorted({ln["section"] for ln in lines if ln["author"] == "ai"})
+        if ai:
+            problems.append(Problem("provenance.jsonl has author ai lines (%s), but run.json drafting is false"
+                                    % ", ".join(ai),
+                                    "with drafting off the AI must not write any part of the paper",
+                                    "stop and ask the user; only they can resolve it: rewrite those sections "
+                                    "themselves and correct provenance.jsonl, or turn drafting on (run.json changes, "
+                                    "so every approval is given again)"))
+    if o is None or (bad and not lines):
+        return problems  # the plan gate reports the outline; a missing or unreadable log is already one Problem
+    latest = {}
+    for ln in lines:
+        latest[paper.norm(ln["section"])] = ln
+    for s in o.sections:
+        ps = doc.section(s.name)
+        if ps is None:
+            continue  # rule 3 reports it
+        ln = latest.get(paper.norm(s.name))
+        if ln is not None and ln["sha256"] == ps.sha256:
+            continue
+        rec = 'python3 -m ara draft record %s "%s"' % (slug, ps.name)
+        if drafting:
+            fix = ("when the AI drafted the change, run: %s; when the user edited it, stop and tell the user to run "
+                   "it themselves: %s --author user (the agent never records the user's text, and never records it "
+                   "as its own)" % (rec, rec))
+        else:
+            fix = "drafting is off, so the user wrote it: stop and ask the user to run: %s --author user" % rec
+        problems.append(Problem("paper.md '%s' %s" % (ps.name, "has no provenance line" if ln is None
+                                                       else "changed after its last provenance line"),
+                                "provenance.jsonl records who wrote each section; its latest line for the section "
+                                "must hold the section's current sha-256",
+                                fix))
+    return problems
+
+
+def gate_draft(slug):
+    """paper.md rules 1-11 (docs/DATABASE.md, paper.md) and the plan gate with a current human plan approval (12)."""
+    upstream = [Problem("plan gate: " + p.what, p.why, p.fix) for p in gate_plan(slug)]
+    p = _approval_problem(slug, paths.run_dir(slug), "plan")
+    if p:
+        upstream.append(p)
+    try:
+        doc = paper.read(slug)  # rule 1: exists and is UTF-8
+    except Problem as p:
+        return [p] + upstream
+    problems = list(doc.problems)  # rule 1: code fences, an unclosed comment (and malformed quote links)
+    if len(doc.titles) != 1:
+        problems.append(Problem("paper.md has %d '# ' titles, need exactly 1" % len(doc.titles),
+                                "the paper starts with one '# <title>' line; any other '# ' line is a second title",
+                                "keep one '# <title>' line at the top; make any other '# ' line a '### ' subheading"))
+    try:
+        o = outline.read(slug)
+    except Problem:
+        o = None  # the plan gate reports it
+    try:
+        manifest = run.load(slug)
+    except Problem:
+        manifest = None  # the plan gate reports it
+    if o is not None:
+        problems += _draft_sections(doc, [s.name for s in o.sections] + [paper.DISCLOSURE, paper.REFERENCES])
+    problems += _draft_evidence(slug, doc, o)
+    if manifest:
+        target = manifest["target_words"]
+        if abs(doc.words - target) * 100 > target * DRAFT_WORDS_PCT:
+            lo, hi = target - target * DRAFT_WORDS_PCT // 100, target + target * DRAFT_WORDS_PCT // 100
+            problems.append(Problem("paper.md has %d words, but run.json target_words is %d" % (doc.words, target),
+                                    "the body must be within %d%% of the target (%d to %d words); prose only: "
+                                    "comments, gap tags, headings, the disclosure and the references are not counted"
+                                    % (DRAFT_WORDS_PCT, lo, hi),
+                                    "shorten or lengthen the sections (outline.md gives each a Words: budget) until "
+                                    "the total is between %d and %d" % (lo, hi)))
+    problems += _draft_references(slug, doc, paper.path(slug))
+    problems += _draft_provenance(slug, doc, o, manifest)
+    return problems + upstream
+
+
+def draft_warnings(slug):
+    """WARNING lines for ara gate draft (never Problems): sections more than DRAFT_SECTION_PCT away from their
+    outline Words: budget."""
+    try:
+        doc, o = paper.read(slug), outline.read(slug)
+    except Problem:
+        return []  # the gate reports it
+    out = []
+    for s in o.sections:
+        ps = doc.section(s.name)
+        if ps is None or len(s.words) != 1 or not _POSITIVE_INT.match(s.words[0]):
+            continue
+        budget = int(s.words[0])
+        if abs(ps.words - budget) * 100 > budget * DRAFT_SECTION_PCT:
+            out.append("WARNING paper.md section '%s' has %d words, %d%% away from its outline budget of %d (more "
+                       "than %d%%): check it says what the outline planned, no more and no less"
+                       % (ps.name, ps.words, round(abs(ps.words - budget) * 100.0 / budget), budget, DRAFT_SECTION_PCT))
+    return out
+
+
+_BUILT = {"intake": gate_intake, "research-plan": gate_research_plan, "research": gate_research, "plan": gate_plan,
+          "draft": gate_draft}
 
 
 def run_gate(stage, slug):

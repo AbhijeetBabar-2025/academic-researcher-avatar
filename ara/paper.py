@@ -114,13 +114,15 @@ def parse(text):
             current, para = Section(vis[3:].strip(), n), None
             paper.sections.append(current)
             continue
-        if not started and not fenced and vis.startswith("# ") and not vis.startswith("##"):
+        title = not started and not fenced and vis.startswith("# ") and not vis.startswith("##")
+        if title:
             paper.titles.append(vis[2:].strip())
-            current, para = None, None
-            continue
         if current is None:
             continue
-        current.raw_lines.append(raw)
+        current.raw_lines.append(raw)  # a stray '# ' line stays in its section (and its hash); rule 2 reports it
+        if title:
+            para = None
+            continue
         if fenced:
             continue
         links = []
@@ -209,7 +211,6 @@ def cited_dois(slug):
     """DOIs of the included papers that paper.md cites in its prose (a/b suffixes over all included papers), in APA order."""
     paper = read(slug)
     recs = library.lookup(library.load(), screening.included_dois(slug))
-    sfx = apa.suffixes(recs)
-    keys = {(apa.author_key(r)[0], apa.year_of(r) + sfx.get(r["doi"], "")): r for r in recs}
-    cited = citecheck.body_citations(paper.body_text(), {k[0] for k in keys})
-    return [r["doi"] for r in sorted(recs, key=apa.sort_key) if (apa.author_key(r)[0], apa.year_of(r) + sfx.get(r["doi"], "")) in cited]
+    keys = apa.cite_keys(recs)
+    cited = {keys[c] for c in citecheck.body_citations(paper.body_text(), {k[0] for k in keys}) if c in keys}
+    return [r["doi"] for r in sorted(recs, key=apa.sort_key) if r["doi"] in cited]

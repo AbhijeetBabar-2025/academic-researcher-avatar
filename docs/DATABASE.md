@@ -142,8 +142,74 @@ says to start it with `- `.
 A matrix.csv DOI that no `[Qn]` in the outline comes from is printed by `ara gate plan` as a `WARNING` line on stderr;
 it never fails the gate.
 
+### paper.md (draft stage)
+`python3 -m ara template paper <slug>` builds the skeleton from outline.md and run.json (never overwrites): the title,
+every outline section with its Purpose, Words and claims in a comment, `## AI Use Disclosure` holding
+`disclosure.statement` (empty when drafting is off) and `## References`. The agent (or the user) writes the prose:
+```
+# <title>
+
+## Introduction
+Prose paragraphs. A paragraph that cites a paper links a quote from it: (Smith, 2020) <!-- q:Q3 -->
+A gap stays tagged: [MATERIAL GAP: no study measured X]
+
+## <outline sections, same names, same order>
+### optional subheadings
+## Conclusion
+
+## AI Use Disclosure
+<run.json disclosure.statement, verbatim>
+
+## References
+<output of: python3 -m ara refs <slug> --paper>
+```
+Parsed by `ara/paper.py`: UTF-8 (a BOM is allowed), CRLF read as LF. A quote link is `<!-- q:Q3 -->`, one id per
+comment; any other comment starting with `q:` is a Problem whose FIX gives `<!-- q:Q1 --> <!-- q:Q2 -->`; other comments
+are ignored. A link on a line of its own belongs to the paragraph above. Gap tags follow the outline's rules. A
+paragraph is a blank-line separated block of non-heading lines. A stray `# ` line inside a section stays in that section
+(its hash includes it) and counts as a second title. Words are the tokens `[^\W_]+(?:['’-][^\W_]+)*` of paragraph prose:
+comments, gap tags, headings, the title, the disclosure and the references are not counted.
+
+**Section hash**: the sha-256 of a `## ` section's text after its heading, up to the next `## `: comments kept, trailing
+whitespace stripped from each line, leading and trailing blank lines dropped, lines joined with LF, UTF-8.
+
+`ara gate draft <slug>` checks:
+1. paper.md exists and is UTF-8, with no code fence and no unclosed `<!--`.
+2. Exactly one `# ` title.
+3. The `## ` sections are the outline's sections in the same order (names compared trimmed and case-insensitively),
+   then `AI Use Disclosure`, then `References` last. A missing section (the Problem names the expected order), an extra
+   or repeated section, and a wrong order are each a Problem.
+4. Every quote link's id is in quotes.csv, and that quote's DOI is `include`d in screening.csv.
+5. In every paragraph, every quote link's paper is cited in that paragraph (APA in-text citation, resolved with the
+   a/b suffix keys of the brief rule: `apa.cite_keys` over the included papers), and every paragraph with an in-text
+   citation links at least one quote from a paper it cites.
+6. In every outline section other than the first and the last, every paragraph has an in-text citation or a
+   `[MATERIAL GAP: …]` tag; the Introduction and Conclusion may have uncited framing paragraphs.
+7. Each section keeps at least as many well-formed gap tags as its outline section has `[MATERIAL GAP: …]` claims (a gap
+   cannot be filled here: new evidence would change quotes.csv, a research approval input). A gap tag without text or
+   in the wrong case is a Problem.
+8. The body word total is within ±10% of run.json `target_words` (3000 allows 2700 to 3300).
+9. `## References` equals `ara refs <slug> --paper` line for line (whitespace normalised), and
+   `citecheck.verify_file(paper, library, matrix, suffix_dois=included)` adds no Problem.
+10. With `drafting` true, `## AI Use Disclosure` contains `disclosure.statement` verbatim (whitespace normalised). With
+    `drafting` false, any provenance line with `author: ai` is a Problem.
+11. provenance.jsonl exists, is UTF-8 and every line is valid (below). For every outline section in paper.md, the latest
+    line for that section holds the section's current sha-256; otherwise the Problem names the section and its FIX says:
+    run `python3 -m ara draft record <slug> "<Section>"` when the AI drafted the change, or stop and tell the user to
+    run it with `--author user` when the user edited it (with drafting off, only the second).
+12. The plan gate passes in the same mode (its Problems are passed through prefixed `plan gate: `), and
+    `approvals/plan.json` is a current human approval of the plan (inputs: the research inputs and outline.md).
+
+A section more than 25% away from its outline `Words:` is printed by `ara gate draft` as a `WARNING` line on stderr; it
+never fails the gate. There is no human approval after the draft: the next gate (integrity) reads the draft directly.
+
 ### provenance.jsonl
-`{ts, section, author: ai|user, sha256, words}` one line per drafted or user-edited section.
+`{ts, section, author: ai|user, sha256, words}` one line per drafted or user-edited section, appended by
+`python3 -m ara draft record <slug> <Section>... | --all [--author ai|user]` (`--all`: every outline section; the default
+author is `ai`). `section` is the paper's own spelling, `sha256` the section hash above, `words` its word count, `ts` an
+ISO UTC time. Every name is checked before anything is written, so a wrong name writes nothing. Only `ara draft record`
+writes the file; the agent never records `--author user` (the user runs that for their own edits). The draft gate reads
+the latest line per section.
 
 ### integrity-N.json (generated by `ara gate integrity`)
 `{verdict: PASS|FAIL, ts, paper_sha256, checks: [{id, name, passed: int, failed: int}], failures: [{check, location, what, why, fix}], checker_notes: [{location, judgement, note}]}`

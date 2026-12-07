@@ -70,21 +70,28 @@ def load(slug):
         return [], [Problem("provenance.jsonl is missing in run %s" % slug,
                             "it records who wrote each section of paper.md",
                             'run: python3 -m ara draft record %s "<Section>" (or --all)' % slug)]
+    try:
+        with open(p, encoding="utf-8") as f:
+            text = f.read()
+    except UnicodeDecodeError as e:
+        return [], [Problem("provenance.jsonl of %s is not UTF-8 text" % slug,
+                            "%s: %s; only python3 -m ara draft record writes it, so it was changed by other means" % (p, e),
+                            "stop and ask the user to repair it; the record of who wrote each section cannot be "
+                            "rebuilt by the agent")]
     lines, problems = [], []
-    with open(p, encoding="utf-8") as f:
-        for n, raw in enumerate(f.read().splitlines(), start=1):
-            if not raw.strip():
-                continue
-            try:
-                ln = json.loads(raw)
-            except ValueError:
-                ln = None
-            why = "is not valid JSON" if ln is None and not raw.strip().startswith("null") else _invalid(n, ln)
-            if why:
-                problems.append(Problem("provenance.jsonl line %d %s" % (n, why),
-                                        "each line needs ts, section, author (ai or user), sha256 and words",
-                                        "remove the line, or re-record the section with: python3 -m ara draft record %s "
-                                        '"<Section>"' % slug))
-            else:
-                lines.append(ln)
+    for n, raw in enumerate(text.splitlines(), start=1):
+        if not raw.strip():
+            continue
+        try:
+            ln = json.loads(raw)
+        except ValueError:
+            ln = None
+        why = "is not valid JSON" if ln is None and not raw.strip().startswith("null") else _invalid(n, ln)
+        if why:
+            problems.append(Problem("provenance.jsonl line %d %s" % (n, why),
+                                    "each line needs ts, section, author (ai or user), sha256 and words",
+                                    "remove the line, or re-record the section with: python3 -m ara draft record %s "
+                                    '"<Section>"' % slug))
+        else:
+            lines.append(ln)
     return lines, problems

@@ -204,12 +204,10 @@ def cmd_template(args):
 
 def cmd_draft(args):
     if args.all:
-        src = os.path.join(paths.run_dir(args.slug), "outline.md")
-        if not os.path.isfile(src):
+        if not os.path.isfile(outline.path(args.slug)):
             raise Problem("run %s has no outline.md" % args.slug, "--all records every outline section",
                           "name the sections instead: python3 -m ara draft record %s <section>..." % args.slug)
-        with open(src, encoding="utf-8-sig") as f:
-            names = [s.name for s in outline.parse(f.read()).sections]
+        names = [s.name for s in outline.read(args.slug).sections]
     else:
         names = args.sections
     lines = provenance.record_many(args.slug, names, args.author)
@@ -245,8 +243,9 @@ def cmd_gate(args):
     problems = gates.run_gate(args.name, args.slug)
     for p in problems:
         report(p)
-    if args.name == "plan":
-        for line in gates.plan_warnings(args.slug):
+    warnings = {"plan": gates.plan_warnings, "draft": gates.draft_warnings}.get(args.name)
+    if warnings:
+        for line in warnings(args.slug):
             print(line, file=sys.stderr)
     if not problems:
         print("gate %s passed for %s" % (args.name, args.slug))
