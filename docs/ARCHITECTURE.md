@@ -24,7 +24,7 @@ Sub-agents (`.claude/agents/`) handle review and integrity judgement with fresh 
 | Layer | Choice | Why |
 |---|---|---|
 | Agent runtime | Claude Code (user's plan) | Hooks, sub-agents, sandbox; no API keys in v1 |
-| Harness core | avatar-harness-skills template (bash 3.2 + jq) | Tested guard, Stop gate, avatars, verify-feature; 129 tests |
+| Harness core | avatar-harness-skills template (bash 3.2 + jq) | Tested guard, Stop gate, avatars, verify-feature; 194 tests (plugin v0.2.0) |
 | Pipeline logic | Python 3.9+ standard library, package `ara/` | Runs everywhere Claude Code does; no install for most users |
 | PDF text | pypdf (pinned, optional import) | Pure Python, no system libraries |
 | Export | Pandoc (optional system tool) | Markdown → DOCX with an APA 7 reference document |

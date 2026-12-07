@@ -10,7 +10,7 @@ AVATAR="$(active_avatar)"
 
 if [ -z "$AVATAR" ]; then
   echo "Avatar Harness: no active avatar."
-  echo "Run: bash scripts/avatar.sh switch work   (or: bash scripts/avatar.sh list)"
+  echo "Ask the human to run: make setup   (or: ! bash scripts/avatar.sh switch <name>; list with: bash scripts/avatar.sh list)"
   exit 0
 fi
 

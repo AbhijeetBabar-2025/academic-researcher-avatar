@@ -65,7 +65,7 @@ permission rules only match command prefixes.) The research-assistant project is
 deleted only by the user.
 
 ### 3b. After scaffolding (from step 0b.2)
-- Core guard + `work` avatar rules apply to every tool call (template, 129 tests).
+- Core guard + `work` avatar rules apply to every tool call (template v0.2.0, 194 tests).
 - Add two build-time `work` rules (tests first, both directions), both `ask` so the loop stops for me:
   `work-guard-rules-edit` on `Write|Edit` of `avatars/*/guardrails.json`, and `work-test-delete` on `rm`/`git rm`
   of files under `tests/`. Weakened tests are also caught by `make mutate` before a release.
