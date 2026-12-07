@@ -270,6 +270,10 @@ class GatePlanTest(unittest.TestCase):
         self.outline(OUTLINE + "```\n- hidden claim\n")
         self.assertIn("unclosed code fence opened at line %d" % (OUTLINE.count("\n") + 1), self.one())
 
+    def test_long_fence_closed_only_by_a_shorter_one_is_a_problem(self):
+        self.outline(OUTLINE + "````\n```\n- hidden claim\n```\n")
+        self.assertIn("unclosed code fence opened at line %d" % (OUTLINE.count("\n") + 1), self.one())
+
     def test_tab_after_hashes_is_a_problem(self):
         self.edit("## Satisfaction", "##\tSatisfaction")
         self.assertIn("no space after ##", self.one())

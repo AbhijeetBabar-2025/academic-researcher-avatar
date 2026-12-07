@@ -73,12 +73,12 @@ PLAN="$WS/runs/my-paper/approvals/plan.json"; RUNP="$WS/runs/my-paper"
 (cd "$H" && python3 -c 'from tests.py.test_gate_plan import OUTLINE; open("'"$T"'/outline.good", "w").write(OUTLINE)')
 ARA_TEST_MODE=1 ARA_RECHECK_CMD="$FAILCMD" stage approve my-paper plan --yes >"$T/out" 2>&1; rc=$?
 check "plan is refused when outline.md is missing" test "$rc" -eq 1
-check "the missing-outline refusal names the gate" grep -q "gate plan" "$T/out"
+check "the missing-outline refusal names the reason" grep -q "outline.md is missing" "$T/out"
 check "nothing approved without outline.md" test ! -e "$PLAN"
 printf '# T\n## Only\n- a claim with no evidence\n' > "$RUNP/outline.md"
 ARA_TEST_MODE=1 ARA_RECHECK_CMD="$FAILCMD" stage approve my-paper plan --yes >"$T/out" 2>&1; rc=$?
 check "plan is refused when the outline fails the gate" test "$rc" -eq 1
-check "the failing-outline refusal names the gate" grep -q "gate plan" "$T/out"
+check "the failing-outline refusal names the reason" grep -q "'## ' sections" "$T/out"
 check "nothing approved for a failing outline" test ! -e "$PLAN"
 cp "$T/outline.good" "$RUNP/outline.md"; cp "$RUNP/matrix.csv" "$T/matrix.keep"
 printf '\n' >> "$RUNP/matrix.csv"

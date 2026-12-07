@@ -174,7 +174,7 @@
       "id": "ara-2",
       "behavior": "Step 2: Outline template, evidence per section, plan gate. Done when: Gate fails for a section without evidence.",
       "depends_on": "1",
-      "verification": "bash tests/steps/ara-2.sh",
+      "verification": "bash tests/steps/ara-2.sh && make check",
       "state": "not_started",
       "evidence": []
     },
