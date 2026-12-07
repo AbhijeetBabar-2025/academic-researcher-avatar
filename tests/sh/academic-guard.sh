@@ -473,6 +473,31 @@ C="jq -c '{role,summary}' workspace/runs/s/review-1/r1.json workspace/runs/s/rev
 expect "allows jq brace reads of two stored reviews in a pipe" allow "$(bash_call "$C")"
 expect "allows tar -tzf listing an archive in the inbox" allow "$(bash_call "tar -tzf workspace/runs/s/inbox/x.tgz")"
 expect "allows unzip -l of an archive outside the workspace" allow "$(bash_call "unzip -l /tmp/x.zip")"
+echo "  academic-review-shell: sequence braces and more extractors (fix round 3)"
+C='cd workspace/runs/s/inbox && tee -a ../{r..r}eview-1/rej{e..e}cts.jsonl < x'
+expect "denies tee -a through ../{r..r}eview-1 (sequence brace)" deny "$(bash_call "$C")"
+C='cd workspace/runs/s/{r..r}eview-1'
+expect "denies cd into workspace/runs/s/{r..r}eview-1 (sequence brace)" deny "$(bash_call "$C")"
+C='cd workspace/runs/s && bsdtar -xf inbox/x.tar'
+expect "denies bsdtar -x in a run" deny "$(bash_call "$C")"
+C='cd workspace/runs/s && cpio -idm < inbox/x.cpio'
+expect "denies cpio -i in a run" deny "$(bash_call "$C")"
+C='cd workspace/runs/s && pax -r -f inbox/x.pax'
+expect "denies pax -r in a run" deny "$(bash_call "$C")"
+C='cd workspace/runs/s && 7z x inbox/x.7z'
+expect "denies 7z x in a run" deny "$(bash_call "$C")"
+C='cd workspace/runs/s && 7za x -y inbox/x.7z'
+expect "denies 7za x in a run" deny "$(bash_call "$C")"
+C='cd workspace/runs/s && python3 -m zipfile -e inbox/x.zip .'
+expect "denies python3 -m zipfile -e in a run" deny "$(bash_call "$C")"
+C='cd workspace/runs/s && python3 -m tarfile -e inbox/x.tar .'
+expect "denies python3 -m tarfile -e in a run" deny "$(bash_call "$C")"
+C='python3 -m zipfile -l workspace/runs/s/inbox/x.zip'
+expect "allows python3 -m zipfile -l listing" allow "$(bash_call "$C")"
+C='bsdtar -tf workspace/runs/s/inbox/x.tar'
+expect "allows bsdtar -t listing" allow "$(bash_call "$C")"
+C="jq '{role}' workspace/runs/s/review-1/r1.json"
+expect "allows a jq brace read of a stored review (fix round 3)" allow "$(bash_call "$C")"
 echo "  academic-integrity-shell: more writers (fix round 1)"
 expect "denies sort -o onto the integrity history" deny "$(bash_call "sort -o workspace/runs/s/integrity-1.history.jsonl /tmp/f")"
 expect "denies uniq with an output path at integrity-1.json" deny "$(bash_call "uniq /tmp/f workspace/runs/s/integrity-1.json")"
