@@ -138,10 +138,13 @@ def unquoted_numbers(text, quotes):
 
 
 def inline_quotations(text):
-    """Text inside "..." or curly quotes of at least INLINE_MIN_WORDS words (a line break inside is a space)."""
+    """Text inside "..." or curly quotes of at least INLINE_MIN_WORDS words (a line break inside is a space). One ','
+    or '.' just before the closing mark is dropped: APA puts the citing sentence's comma or period there."""
     out = []
     for m in INLINE.finditer(text):
         q = " ".join((m.group(1) or m.group(2)).split())
+        if q[-1:] in (",", "."):
+            q = q[:-1].rstrip()
         if len(evidence.normalise(q).split()) >= INLINE_MIN_WORDS:
             out.append(q)
     return out

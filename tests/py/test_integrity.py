@@ -188,6 +188,16 @@ class IntegrityTest(unittest.TestCase):
         self.edit("\"remote workers reported", "\"remote staff reported")
         self.only("QUOTE_IN_SOURCE")
 
+    def test_apa_comma_or_period_inside_closing_quotation_mark(self):
+        # APA puts the citing sentence's comma or period inside the closing mark: it is not the source's word
+        self.edit("higher job satisfaction”", "higher job satisfaction,”")
+        self.assertEqual(self.report()["verdict"], "PASS")
+        self.edit("higher job satisfaction,”", "higher job satisfaction.”")
+        self.assertEqual(self.report()["verdict"], "PASS")
+        # only at the very end: a comma inside the quotation is still a change to the source's words
+        self.edit("“remote workers reported", "“remote workers, reported")
+        self.only("QUOTE_IN_SOURCE")
+
     def test_short_quotation_is_not_checked(self):
         self.edit("found that", "found \"so called\" that")
         self.assertEqual(self.report()["verdict"], "PASS")
