@@ -11,6 +11,7 @@
   corpus scan <slug>
   quotes check <slug>
   gate <name> <slug>
+  recheck <slug>          included references against live Crossref (run by stage.sh approve)
   cost <slug> <transcript>...
 """
 import argparse
@@ -21,7 +22,7 @@ import os
 import re
 import sys
 
-from ara import apa, citecheck, corpus, cost, evidence, gates, library, paths, run, screening
+from ara import apa, citecheck, corpus, cost, evidence, gates, library, paths, run, screening, verify_live
 from ara.adapters import http, openalex
 from ara.util import Problem, report
 
@@ -200,6 +201,16 @@ def cmd_gate(args):
     return 1 if problems else 0
 
 
+def cmd_recheck(args):
+    problems = verify_live.recheck(args.slug)
+    for p in problems:
+        report(p)
+    if not problems:
+        n = len(screening.included_dois(args.slug))
+        print("recheck ok: %d included reference%s of %s match live Crossref" % (n, "" if n == 1 else "s", args.slug))
+    return 1 if problems else 0
+
+
 def cmd_cost(args):
     return cost.check(args.slug, args.transcripts)
 
@@ -256,6 +267,7 @@ def main(argv=None):
     g = sub.add_parser("gate")
     g.add_argument("name")
     g.add_argument("slug")
+    sub.add_parser("recheck").add_argument("slug")
     c = sub.add_parser("cost")
     c.add_argument("slug")
     c.add_argument("transcripts", nargs="+")
@@ -269,7 +281,8 @@ def main(argv=None):
             ap.error("--out cannot be combined with --run (raw files go to runs/<slug>/raw/)")
     try:
         return {"search": cmd_search, "prisma": cmd_prisma, "refs": cmd_refs, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
-                "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "corpus": cmd_corpus, "quotes": cmd_quotes, "gate": cmd_gate, "cost": cmd_cost}[args.cmd](args)
+                "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "corpus": cmd_corpus, "quotes": cmd_quotes, "gate": cmd_gate,
+                "recheck": cmd_recheck, "cost": cmd_cost}[args.cmd](args)
     except Problem as p:
         report(p)
         return 1

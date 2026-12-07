@@ -31,6 +31,77 @@ def write_csv(path, cols, rows):
         w.writerows(rows)
 
 
+def _sha(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def approve(d, name, by="human", **over):
+    """Write approvals/<name>.json the way stage.sh does, with every hash right (tests forge it directly)."""
+    data = {"stage": name, "approved_by": by, "ts": "2026-01-01T00:00:00Z", "note": "",
+            "run_sha256": _sha(os.path.join(d, "run.json")),
+            "inputs": {n: _sha(os.path.join(d, n)) for n in run.APPROVAL_INPUTS[name]}}
+    data.update(over)
+    with open(os.path.join(d, "approvals", name + ".json"), "w", encoding="utf-8") as f:
+        json.dump(data, f)
+
+
+def write_brief(d, findings=None, method=None, refs=None, gaps="No long-term studies."):
+    refs = refs if refs is not None else "\n".join(apa.reference(r) for r in sorted(RECS, key=apa.sort_key))
+    findings = findings or ("Workers with flexible schedules were more satisfied (Smith, 2020) [Q1].\n\n"
+                            "Isolation lowered wellbeing (Jones, 2021) [Q2].")
+    method = method or "Searched OpenAlex; 3 records were screened and 2 included."
+    with open(os.path.join(d, "brief.md"), "w", encoding="utf-8") as f:
+        f.write("## Question\nDoes remote work help?\n\n## Method\n%s\n\n## Findings\n%s\n\n"
+                "## Gaps\n%s\n\n## References\n%s\n" % (method, findings, gaps, refs))
+
+
+def make_run(slug="my-paper"):
+    """Build, in the current ARA_WORKSPACE, a run whose research gate passes (strict mode too). Returns its folder.
+    tests/sh/stage-approve.sh uses it to approve a complete run through scripts/stage.sh."""
+    run.new(slug, {"topic": "remote work", "year_from": 2015, "year_to": 2024})
+    d = paths.run_dir(slug)
+    library.save(RECS)
+    os.makedirs(paths.abstracts_dir())
+    for doi, text in (("10.1234/aaa", ABS_A), ("10.1234/bbb", ABS_B)):
+        with open(os.path.join(paths.abstracts_dir(), doi.replace("/", "-").replace(".", "-") + ".txt"),
+                  "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+    with open(os.path.join(d, "rq-brief.md"), "w", encoding="utf-8") as f:
+        f.write("## Question\nx\n## Sub-questions\n- a\n## Inclusion criteria\n- a\n## Exclusion criteria\n- a\n"
+                "## Search phrases\n- one\n- two\n- three\n## Years\n2015-2024\n")
+    approve(d, "research-plan")
+    rows = [{"doi": r["doi"], "title": r["title"], "year": str(r["year"]), "origin": "search", "query_id": "Q1",
+             "decision": "include", "reason_code": "", "note": ""} for r in RECS]
+    rows.append({"doi": "10.1234/ccc", "title": "Off topic", "year": "2019", "origin": "search", "query_id": "Q1",
+                 "decision": "exclude", "reason_code": "OFF_TOPIC", "note": ""})
+    screening.save(slug, rows)
+    screening.prisma(slug)
+    mrows = []
+    for r in RECS:
+        m = {c: "x" for c in citecheck.MATRIX_COLUMNS}
+        m.update(doi=r["doi"], evidence_from="abstract", peer_review_confirmed="unknown")
+        mrows.append(m)
+    write_csv(os.path.join(d, "matrix.csv"), citecheck.MATRIX_COLUMNS, mrows)
+    write_csv(os.path.join(d, "quotes.csv"), ["id", "doi", "page", "quote", "used_for"], [
+        {"id": "Q1", "doi": "10.1234/aaa", "page": "", "quote": ABS_A, "used_for": "findings"},
+        {"id": "Q2", "doi": "10.1234/bbb", "page": "", "quote": ABS_B, "used_for": "findings"}])
+    write_brief(d)
+    return d
+
+
+def stage_root(tmp):
+    """A copy of ara/, scripts/ and templates/ outside git, so stage.sh runs without the dirty-tree check (which
+    would refuse while the developer has uncommitted changes) and its result does not depend on the checkout."""
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    dest = os.path.join(tmp, "repo")
+    if not os.path.isdir(dest):
+        for name in ("ara", "scripts", "templates"):
+            shutil.copytree(os.path.join(root, name), os.path.join(dest, name),
+                            ignore=shutil.ignore_patterns("__pycache__"))
+    return dest
+
+
 class GateResearchTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -39,58 +110,19 @@ class GateResearchTest(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         os.environ.pop("ARA_FIXTURES", None)  # production behaviour unless a test sets it (make test sets a default)
-        run.new("my-paper", {"topic": "remote work", "year_from": 2015, "year_to": 2024})
-        self.d = paths.run_dir("my-paper")
-        library.save(RECS)
-        os.makedirs(paths.abstracts_dir())
-        for doi, text in (("10.1234/aaa", ABS_A), ("10.1234/bbb", ABS_B)):
-            with open(os.path.join(paths.abstracts_dir(), doi.replace("/", "-").replace(".", "-") + ".txt"),
-                      "w", encoding="utf-8") as f:
-                f.write(text + "\n")
-        with open(os.path.join(self.d, "rq-brief.md"), "w", encoding="utf-8") as f:
-            f.write("## Question\nx\n## Sub-questions\n- a\n## Inclusion criteria\n- a\n## Exclusion criteria\n- a\n"
-                    "## Search phrases\n- one\n- two\n- three\n## Years\n2015-2024\n")
-        self.approve("research-plan")
-        rows = [{"doi": r["doi"], "title": r["title"], "year": str(r["year"]), "origin": "search", "query_id": "Q1",
-                 "decision": "include", "reason_code": "", "note": ""} for r in RECS]
-        rows.append({"doi": "10.1234/ccc", "title": "Off topic", "year": "2019", "origin": "search", "query_id": "Q1",
-                     "decision": "exclude", "reason_code": "OFF_TOPIC", "note": ""})
-        screening.save("my-paper", rows)
-        screening.prisma("my-paper")
-        mrows = []
-        for r in RECS:
-            m = {c: "x" for c in citecheck.MATRIX_COLUMNS}
-            m.update(doi=r["doi"], evidence_from="abstract", peer_review_confirmed="unknown")
-            mrows.append(m)
-        write_csv(os.path.join(self.d, "matrix.csv"), citecheck.MATRIX_COLUMNS, mrows)
-        write_csv(os.path.join(self.d, "quotes.csv"), ["id", "doi", "page", "quote", "used_for"], [
-            {"id": "Q1", "doi": "10.1234/aaa", "page": "", "quote": ABS_A, "used_for": "findings"},
-            {"id": "Q2", "doi": "10.1234/bbb", "page": "", "quote": ABS_B, "used_for": "findings"}])
-        self.brief()
+        self.d = make_run()
 
     def sha(self):
-        with open(os.path.join(self.d, "run.json"), "rb") as f:
-            return hashlib.sha256(f.read()).hexdigest()
+        return _sha(os.path.join(self.d, "run.json"))
 
     def file_sha(self, name):
-        with open(os.path.join(self.d, name), "rb") as f:
-            return hashlib.sha256(f.read()).hexdigest()
+        return _sha(os.path.join(self.d, name))
 
     def approve(self, name, by="human", **over):
-        data = {"stage": name, "approved_by": by, "ts": "2026-01-01T00:00:00Z", "note": "", "run_sha256": self.sha(),
-                "inputs": {n: self.file_sha(n) for n in run.APPROVAL_INPUTS[name]}}
-        data.update(over)
-        with open(os.path.join(self.d, "approvals", name + ".json"), "w", encoding="utf-8") as f:
-            json.dump(data, f)
+        approve(self.d, name, by, **over)
 
     def brief(self, findings=None, method=None, refs=None, gaps="No long-term studies."):
-        refs = refs if refs is not None else "\n".join(apa.reference(r) for r in sorted(RECS, key=apa.sort_key))
-        findings = findings or ("Workers with flexible schedules were more satisfied (Smith, 2020) [Q1].\n\n"
-                                "Isolation lowered wellbeing (Jones, 2021) [Q2].")
-        method = method or "Searched OpenAlex; 3 records were screened and 2 included."
-        with open(os.path.join(self.d, "brief.md"), "w", encoding="utf-8") as f:
-            f.write("## Question\nDoes remote work help?\n\n## Method\n%s\n\n## Findings\n%s\n\n"
-                    "## Gaps\n%s\n\n## References\n%s\n" % (method, findings, gaps, refs))
+        write_brief(self.d, findings, method, refs, gaps)
 
     def gate(self):
         return gates.run_gate("research", "my-paper")
@@ -242,7 +274,6 @@ class GateResearchTest(unittest.TestCase):
 
     # C1: the final review's end-to-end false pass, every step through a path the guard allowed
     def test_c1_fabricated_reference_never_passes(self):
-        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         fx = os.path.join(self.tmp.name, "tmp", "fx.json")
         os.makedirs(os.path.dirname(fx))
         invented = "Invented teams reported far higher output after moving fully remote in every sector studied"
@@ -279,7 +310,9 @@ class GateResearchTest(unittest.TestCase):
         with self.strict_env():
             self.assertIn("10.9999/invented.2024", self.text())
         if shutil.which("jq"):  # the human's approval refuses, even with ARA_FIXTURES in their shell
-            done = subprocess.run(["bash", os.path.join(root, "scripts", "stage.sh"), "approve", "my-paper", "research"],
+            root = stage_root(self.tmp.name)
+            done = subprocess.run(["bash", os.path.join(root, "scripts", "stage.sh"), "approve", "my-paper", "research",
+                                   "--yes"],
                                   capture_output=True, universal_newlines=True,
                                   env=dict(os.environ, ARA_WORKSPACE=self.tmp.name, ARA_FIXTURES=fx))
             self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
@@ -289,7 +322,7 @@ class GateResearchTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("jq"), "stage.sh needs jq")
     def test_real_stage_sh_approval_passes(self):
         os.remove(os.path.join(self.d, "approvals", "research-plan.json"))
-        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        root = stage_root(self.tmp.name)
         subprocess.run(["bash", os.path.join(root, "scripts", "stage.sh"), "approve", "my-paper", "research-plan"],
                        check=True, capture_output=True, env=dict(os.environ, ARA_WORKSPACE=self.tmp.name))
         self.assertEqual([p.what for p in self.gate()], [])
@@ -299,17 +332,18 @@ class GateResearchTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("jq"), "stage.sh needs jq")
     def test_real_stage_sh_research_approval_and_reapprove(self):
-        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        sh = os.path.join(root, "scripts", "stage.sh")
-        env = dict(os.environ, ARA_WORKSPACE=self.tmp.name)
-        done = subprocess.run(["bash", sh, "approve", "my-paper", "research"], capture_output=True,
+        sh = os.path.join(stage_root(self.tmp.name), "scripts", "stage.sh")
+        # the live Crossref recheck is replaced through the test-only seam (tests/py/test_verify_live.py tests it)
+        env = dict(os.environ, ARA_WORKSPACE=self.tmp.name, ARA_TEST_MODE="1", ARA_RECHECK_CMD="true")
+        done = subprocess.run(["bash", sh, "approve", "my-paper", "research", "--yes"], capture_output=True,
                               universal_newlines=True, env=env)
         self.assertEqual(done.returncode, 0, done.stderr)
         with open(os.path.join(self.d, "approvals", "research.json"), encoding="utf-8") as f:
             a = json.load(f)
         self.assertEqual(sorted(a["inputs"]), sorted(run.APPROVAL_INPUTS["research"]))
         self.assertEqual(a["inputs"]["brief.md"], self.file_sha("brief.md"))
-        done = subprocess.run(["bash", sh, "reapprove", "my-paper", "research", "again"], capture_output=True,
+        self.assertIs(a["rechecked"], True)
+        done = subprocess.run(["bash", sh, "reapprove", "my-paper", "research", "again", "--yes"], capture_output=True,
                               universal_newlines=True, env=env)
         self.assertEqual(done.returncode, 0, done.stderr)
         hist = os.listdir(os.path.join(self.d, "approvals", "history"))

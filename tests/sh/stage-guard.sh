@@ -137,7 +137,8 @@ expect "denies hand-setting passing in a run feature list" deny \
 
 echo "stage.sh (human path)"
 export ARA_WORKSPACE="$WS"
-cd "$REPO" || exit 1
+unset ARA_TEST_MODE ARA_RECHECK_CMD ARA_TTY
+cd "$H" || exit 1  # the copy has no .git: stage.sh warns and skips the dirty-tree check (tests/sh/stage-approve.sh covers it)
 python3 -m ara run new my-paper --topic "family firms" >/dev/null 2>&1
 check "run new made run.json" test -f "$WS/runs/my-paper/run.json"
 bash scripts/stage.sh approve my-paper research-plan >"$WS/out" 2>&1; rc=$?
@@ -166,10 +167,10 @@ bash scripts/stage.sh reapprove my-paper research >/dev/null 2>&1; rc=$?
 check "reapprove without an approval is refused" test "$rc" -eq 1
 printf -- '- a fourth phrase\n' >> "$WS/runs/my-paper/rq-brief.md"
 check "status flags the approval as stale" sh -c "python3 -m ara run status my-paper | grep -q 'research-plan.*stale (rq-brief.md changed)'"
-check "reapprove works when a human runs it" bash scripts/stage.sh reapprove my-paper research-plan "phrase added"
+check "reapprove works when a human runs it" bash scripts/stage.sh reapprove my-paper research-plan "phrase added" --yes
 check "the old approval is in approvals/history/" sh -c "ls '$WS/runs/my-paper/approvals/history/' | grep -q '^research-plan-.*\.json$'"
 check "the new approval binds the edited rq-brief.md" sh -c "python3 -m ara run status my-paper | grep -q 'research-plan  *given$'"
-ARA_FIXTURES=/nonexistent/fx.json bash scripts/stage.sh reapprove my-paper research-plan >/dev/null 2>&1; rc=$?
+ARA_FIXTURES=/nonexistent/fx.json bash scripts/stage.sh reapprove my-paper research-plan --yes >/dev/null 2>&1; rc=$?
 check "a human ARA_FIXTURES does not reach the strict gate" test "$rc" -eq 0
 check "each reapproval keeps its own history file" test "$(ls "$WS/runs/my-paper/approvals/history/" | wc -l | tr -d ' ')" -eq 2
 bash scripts/stage.sh approve "$(printf 'my-paper\n../x')" research >/dev/null 2>&1; rc=$?

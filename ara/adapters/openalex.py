@@ -26,11 +26,21 @@ def search(query, year_from=None, year_to=None, limit=25):
     return filters, data
 
 
+def work(doi):
+    """The OpenAlex record (DOI and abstract only) for a DOI, or None when OpenAlex has no such DOI."""
+    q = urllib.parse.urlencode({"select": "doi,abstract_inverted_index"})
+    return get_json("https://api.openalex.org/works/doi:%s?%s" % (urllib.parse.quote(doi), q), "openalex:work:" + doi)
+
+
+def abstract(w):
+    """The abstract text of an OpenAlex work, rebuilt from its inverted index ("" when it has none)."""
+    inv = (w or {}).get("abstract_inverted_index") or {}
+    return " ".join(word for _, word in sorted((p, word) for word, ps in inv.items() for p in ps))
+
+
 def results(data):
     out = []
     for w in data.get("results", []):
-        inv = w.get("abstract_inverted_index") or {}
-        pos = sorted((p, word) for word, ps in inv.items() for p in ps)
         src = (w.get("primary_location") or {}).get("source") or {}
         out.append({
             "doi": norm_doi(w.get("doi") or ""),
@@ -44,6 +54,6 @@ def results(data):
             "retracted": bool(w.get("is_retracted")),
             "is_oa": (w.get("open_access") or {}).get("is_oa", False),
             "oa_url": (w.get("open_access") or {}).get("oa_url"),
-            "abstract": " ".join(word for _, word in pos),
+            "abstract": abstract(w),
         })
     return out

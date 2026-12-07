@@ -116,9 +116,9 @@
     {
       "id": "academic-env-override",
       "tool": "^Bash$",
-      "match": "(?<![$\\w{])ARA_(?:FIXTURES|WORKSPACE)\\b|\\$\\{ARA_(?:FIXTURES|WORKSPACE)(?!\\})",
-      "what": "Setting ARA_FIXTURES or ARA_WORKSPACE blocked",
-      "why": "ARA_FIXTURES makes ara answer from a local file instead of Crossref, and ARA_WORKSPACE points ara and verify-feature at another folder; either lets invented data pass a gate.",
+      "match": "(?<![$\\w{])ARA_(?:FIXTURES|WORKSPACE|TEST_MODE|RECHECK_CMD|TTY)\\b|\\$\\{ARA_(?:FIXTURES|WORKSPACE|TEST_MODE|RECHECK_CMD|TTY)(?!\\})",
+      "what": "Setting ARA_FIXTURES, ARA_WORKSPACE or a stage.sh test variable blocked",
+      "why": "ARA_FIXTURES makes ara answer from a local file instead of Crossref, and ARA_WORKSPACE points ara and verify-feature at another folder; either lets invented data pass a gate. ARA_TEST_MODE, ARA_RECHECK_CMD and ARA_TTY are test-only seams in scripts/stage.sh that replace the live Crossref recheck and the human's confirmation.",
       "fix": "Run python3 -m ara <command> as it is; it uses the real APIs and the repo's workspace/. Reading \"$ARA_WORKSPACE\" is fine."
     },
     {

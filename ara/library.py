@@ -76,12 +76,17 @@ def fixture_marker(doi):
     return abstract_path(doi)[:-4] + ".fixture"
 
 
+def clean_abstract(text):
+    """An abstract as stored: tags removed, entities decoded, whitespace collapsed."""
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", text))).strip()
+
+
 def write_abstract(doi, text):
     """Store an abstract at workspace/library/abstracts/<doi-slug>.txt (tags removed).
     Never writes an empty abstract and never replaces an existing file: the first source wins, except that a real
     answer replaces an abstract that came from ARA_FIXTURES. Under ARA_FIXTURES a <doi-slug>.fixture marker is
     written too, so strict mode can refuse quotes from it."""
-    text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", text))).strip()
+    text = clean_abstract(text)
     if not text:
         return
     path, marker, fx = abstract_path(doi), fixture_marker(doi), http.fixture_mode()

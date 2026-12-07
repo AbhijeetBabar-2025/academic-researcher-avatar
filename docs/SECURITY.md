@@ -15,6 +15,10 @@ Purpose: what we protect, from what, and how each protection is enforced and tes
 | Threat | Where | Mitigation |
 |---|---|---|
 | Fabricated or wrong reference | Draft, brief | References generated only from Crossref data; records loaded from ARA_FIXTURES are tagged `fixture` and refused by the gates outside tests and always in strict mode; guard denies setting ARA_FIXTURES/ARA_WORKSPACE and library writes (only a single bare `python3 -m ara` command may write) |
+| Hand-edited library record or abstract that still says `source: "crossref"` (N-C1) | workspace/library | `stage.sh approve`/`reapprove` of `research` (and `finalize`) runs `ara recheck` in the human's shell (ARA_FIXTURES unset, ARA_STRICT=1, workspace pinned): every included DOI is re-fetched from Crossref and type, title (not `title_override`), journal, volume, issue, pages, year, authors and retracted are compared after normalising; abstract evidence is compared with OpenAlex (or Crossref) after `evidence.normalise`; any difference or a failed fetch refuses the approval (no skip flag) |
+| Forged earlier approval | approvals/ | `stage.sh` lists every approval of the run (name, time, note) and asks `Confirm these earlier approvals are yours [y/N]` on /dev/tty; no terminal and no `--yes` is a refusal |
+| Agent changes the code that runs the gate | ara/, scripts/, kernel/, templates/, .claude/, avatars/ | In a git checkout `stage.sh` refuses while `git status --porcelain` shows changes there (outside git it warns); guard denies shell writes to those folders |
+| Agent uses the stage.sh test seams | stage.sh | `ARA_RECHECK_CMD` and `ARA_TTY` are read only when `ARA_TEST_MODE=1`; the guard denies setting any of the three (academic-env-override, tests both ways) |
 | Planted source text | sources/*.txt, quotes | Only text in `sources/manifest.json` (written by `ara corpus scan`, PDF and text hashes) is used; strict mode re-extracts each quoted PDF; guard denies every write in sources/ |
 | Claim not supported by its source | Draft | Quote links checked against stored text; numbers must appear in the quote; checker sub-agent |
 | Agent approves its own stage | approvals/, run.json, run feature_list.json | `stage.sh approve` (human) re-runs the gate in strict mode and records input hashes the gates check; guard denies writes to approvals/ (any case, no `//`, `/./`, `/../` paths), running `stage.sh approve`/`reapprove`, writes to a run's feature_list.json, and shell writes to ara/, scripts/, templates/, .claude/, kernel/; tests both ways |
@@ -85,6 +89,7 @@ reports get a failing test first, then a fix, then a release note.
 - [ ] No secrets in the repo (scan)
 - [ ] pypdf pin and hash current; Dependabot clean
 - [ ] Disclosure present in the golden-run DOCX
+- [ ] `stage.sh approve` refuses a forged library record (`ara recheck` tests), a dirty tree, and unconfirmed earlier approvals (`tests/sh/stage-approve.sh`); every approval of `research` in the real runs records `rechecked: true`
 
 ## Decisions & rationale
 - Guards are a floor, not a boundary: regex matching cannot read intent (documented in the plugin); Claude Code's

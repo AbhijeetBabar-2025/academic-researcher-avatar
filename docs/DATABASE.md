@@ -121,11 +121,16 @@ existing text equal to a fresh extraction. A text file without an entry is never
 
 ### approvals/<name>.json
 Name is `research-plan`, `research`, `plan` or `finalize`; `stage` holds that name.
-`{stage, approved_by: "human", ts, note, run_sha256, inputs: {file: sha256}}` written only by `scripts/stage.sh approve`
-or `reapprove`, after the matching gate passed in strict mode (R28: `ARA_STRICT=1`, ARA_FIXTURES unset, the workspace
-pinned). `inputs` covers `run.json`, `rq-brief.md` (research-plan) and also `screening.csv`, `prisma.json`, `matrix.csv`,
-`quotes.csv`, `brief.md` (research); the gates refuse an approval whose inputs changed. `reapprove` moves the old file to
-`approvals/history/<name>-<UTC time>.json`.
+`{stage, approved_by: "human", ts, note, run_sha256, inputs: {file: sha256}, rechecked, rechecked_at}` written only by
+`scripts/stage.sh approve` or `reapprove`, after the matching gate passed in strict mode (R28: `ARA_STRICT=1`,
+ARA_FIXTURES unset, the workspace pinned). `inputs` covers `run.json`, `rq-brief.md` (research-plan) and also
+`screening.csv`, `prisma.json`, `matrix.csv`, `quotes.csv`, `brief.md` (research); the gates refuse an approval whose
+inputs changed. `rechecked` is `true` when `python3 -m ara recheck` re-fetched every included reference from Crossref
+(and abstract evidence from OpenAlex) in the same strict environment and found no difference (research, finalize);
+`rechecked_at` is that UTC time. A research-plan approval has no included DOIs to recheck: `rechecked: false`,
+`rechecked_at: null`. Before writing, stage.sh also refuses uncommitted code changes in a git checkout and asks the
+human to confirm every earlier approval of the run (`--yes` confirms without a terminal). `reapprove` moves the old file
+to `approvals/history/<name>-<UTC time>.json`.
 
 ### cost.jsonl
 Token meter lines from `python3 -m ara cost` (avatar, task = run slug, tokens, minutes).
