@@ -19,7 +19,8 @@ Why: the user asked for a draft to learn from and edit; honesty about authorship
 ## Stage workflow (a paper is a run)
 `/paper new|status|next` (`.claude/commands/paper.md`) drives a run through the stages; each has a gate:
 `python3 -m ara gate <name> <slug>`. Stage 1 is intake -> research-plan -> (user approves) -> search -> screen ->
-matrix -> quotes -> brief -> research gate -> (user approves); stage 2 is outline -> plan gate -> (user approves).
+matrix -> quotes -> brief -> research gate -> (user approves); stage 2 is outline -> plan gate -> (user approves);
+stage 3 is draft -> draft gate (no approval; the integrity gate comes next, in step 4).
 Approvals are files written only by the user, in their own terminal (not as `!`), with
 `bash scripts/stage.sh approve <slug> <name>` (or `reapprove` after an input changed); never run it, never write
 `approvals/`. Stop and tell the user the exact line. The approval re-runs the gate in strict mode (no fixtures, PDFs
@@ -54,7 +55,7 @@ commit it before approving (uncommitted changes are not used; scripts/ or kernel
   it refuses any change of words.
 - `python3 -m ara run new|status|repin <slug>`: create a run (intake), show stages and approvals, or rewrite every
   stage's verification command to the pinned form for the current workspace (when status shows the unpinned WARNING).
-- `python3 -m ara template rq-brief|brief <slug>`: write the template into the run (never `cp`; it refuses to overwrite).
+- `python3 -m ara template rq-brief|brief|outline|paper <slug>`: write the template into the run (never `cp`; it refuses to overwrite).
 - `python3 -m ara search "<phrase>" --run <slug> --qid Qn`: as search, and records every result in `screening.csv`.
 - `python3 -m ara prisma <slug>`: writes `prisma.json` from `screening.csv` (every row decided first).
 - `python3 -m ara refs <slug>`: APA references of the included papers; paste them, never type them.
@@ -82,6 +83,12 @@ commit it before approving (uncommitted changes are not used; scripts/ or kernel
   themes, say so plainly.
 - Outline claims come only from the matrix and quotes; missing evidence is tagged `[MATERIAL GAP: ...]`, never invented.
 - `workspace/library/` is written only by `python3 -m ara`.
+- Draft stage: write `runs/<slug>/paper.md` from `python3 -m ara template paper <slug>`, one section at a time, only
+  from the outline's claims and quotes: a cited paragraph has `(Author, Year) <!-- q:Qn -->` (citation from `ara cite`).
+  Gap tags stay. After each section run `python3 -m ara draft record <slug> "<Section>"`; References are
+  `python3 -m ara refs <slug> --paper`; then `python3 -m ara gate draft <slug>` until it prints no Problems.
+  `provenance.jsonl` is written only by `ara draft record`. Never pass `--author user`: when the gate says the user
+  edited a section, tell them to run `python3 -m ara draft record <slug> "<Section>" --author user` themselves.
 - Data analysis: put scripts beside the run and write outputs with the code that made them, so every number
   reproduces. New packages need the user's approval (the guard asks).
 - Write only inside `workspace/` and `avatars/academic/`. Never `git add` anything under `workspace/`.

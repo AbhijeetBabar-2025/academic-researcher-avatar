@@ -66,6 +66,23 @@
       "fix": "Reading is fine (cat, ls, jq). To approve, the user runs: bash scripts/stage.sh approve <slug> <name> [note]"
     },
     {
+      "id": "academic-provenance-write",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "(?i)workspace/runs/[^/]+/provenance\\.jsonl",
+      "what": "Editing provenance.jsonl by hand blocked",
+      "why": "provenance.jsonl is the record of who wrote each paper section; the draft gate and the AI-use disclosure rely on it, so a hand edit could hide AI-written text.",
+      "fix": "Record a section you drafted with: python3 -m ara draft record <slug> \"<Section>\". Reading it is fine."
+    },
+    {
+      "id": "academic-provenance-shell",
+      "tool": "^Bash$",
+      "field": "plain",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))[\\s\\S]*(?<![\\w.-])(?i:provenance\\.jsonl)|\\b(?:python3?|perl|node|ruby)\\b(?!\\s+-m\\s+ara\\b)[\\s\\S]*(?<![\\w-])(?i:provenance)(?!\\w)|\\bara\\b[^;&|\\n]*\\sdraft\\b[^;&|\\n]*\\s--au[a-z]*(?:\\s+|=)(?!ai(?:[\\s;&|)]|\\z))",
+      "what": "Shell write to provenance.jsonl, or ara draft record with an author other than ai, blocked",
+      "why": "provenance.jsonl records who wrote each paper section. Only python3 -m ara draft record may add to it, and the agent may not claim the user wrote text: --author user is the user's own statement.",
+      "fix": "Record a section you drafted with: python3 -m ara draft record <slug> \"<Section>\". If the user edited a section, tell them to run in their own terminal: python3 -m ara draft record <slug> \"<Section>\" --author user. Reading with cat or jq is fine."
+    },
+    {
       "id": "academic-corpus-readonly",
       "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
       "match": "(?i)workspace/runs/[^/]+/sources/",
