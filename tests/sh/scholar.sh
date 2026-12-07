@@ -159,6 +159,8 @@ check "its abstract is written under Crossref's DOI" test -s "$AB/10-5555-real-1
 check "no abstract under the requested alias" test ! -e "$AB/10-5555-alias-1.txt"
 expect_out "a NOTE names the requested DOI" "NOTE: 10.5555/alias-1" "$out"
 expect_out "and Crossref's DOI" "10.5555/real-1" "$out"
+expect_out "the NOTE says to replace the alias in the run's CSV files" \
+  "replace 10.5555/alias-1 with 10.5555/real-1 in screening.csv, matrix.csv and quotes.csv" "$out"
 sc search abstracts >/dev/null 2>&1
 check "OpenAlex abstract is rebuilt in word order" test "$(cat "$AB/10-5555-oa-1.txt")" = "Hello world again"
 check "a result without an abstract writes no file" test ! -e "$AB/10-5555-oa-2.txt"

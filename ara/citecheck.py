@@ -4,7 +4,7 @@ import os
 import re
 
 from ara.apa import author_key, citations, reference, suffixes, year_of
-from ara.library import by_doi, norm_doi
+from ara.library import ALIAS_HINT, by_doi, norm_doi
 from ara.util import Problem
 
 # a DOI may hold balanced parentheses, 10.9770/jesi.2024.11.4(6); an unbalanced ')' ends it, as in "(see 10.1234/x)"
@@ -83,7 +83,7 @@ def verify_file(path, lib, matrix=None, refs_only=False, suffix_dois=None):
         if d not in lib:
             problems.append(Problem("%s: DOI %s is not in the verified library" % (path, d),
                                     "an unverified DOI may be invented or mistyped",
-                                    "run python3 -m ara add %s; if Crossref rejects it, remove the source" % d))
+                                    "run python3 -m ara add %s; if Crossref rejects it, remove the source; %s" % (d, ALIAS_HINT)))
     body, refs = split_references(text)
     if refs is None:
         problems.append(Problem("%s: no '## References' section" % path, "APA work needs a reference list",
@@ -163,7 +163,7 @@ def verify_matrix(path, lib, needed):
         have.add(d)
         if d not in lib:
             problems.append(Problem("%s line %d: %s is not in the verified library" % (path, i, d),
-                                    "matrix rows must be real papers", "run python3 -m ara add %s" % d))
+                                    "matrix rows must be real papers", "run python3 -m ara add %s; %s" % (d, ALIAS_HINT)))
         if row["evidence_from"] not in EVIDENCE_FROM:
             problems.append(Problem("%s line %d: evidence_from is %r" % (path, i, row["evidence_from"]),
                                     "readers must know whether a finding came from the abstract or the full text",

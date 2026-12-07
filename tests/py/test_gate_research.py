@@ -226,6 +226,31 @@ class GateResearchTest(unittest.TestCase):
             f.write(text)
         self.assertEqual([p.what for p in self.gate()], [])
 
+    # final review I4: an alias DOI is stored under Crossref's DOI, so a not-in-library FIX must not loop on ara add
+    ALIAS_HINT = "if ara add printed a NOTE that this DOI resolves to another, use that DOI instead"
+
+    def test_i4_not_in_library_fixes_point_at_the_alias_note(self):
+        alias = "10.1234/alias"
+        with open(os.path.join(self.d, "screening.csv"), encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        rows.append({"doi": alias, "title": "Alias", "year": "2020", "origin": "search", "query_id": "Q1",
+                     "decision": "include", "reason_code": "", "note": ""})
+        screening.save("my-paper", rows)
+        with open(os.path.join(self.d, "matrix.csv"), "a", encoding="utf-8", newline="") as f:
+            m = {c: "x" for c in citecheck.MATRIX_COLUMNS}
+            m.update(doi=alias, evidence_from="abstract", peer_review_confirmed="unknown")
+            csv.DictWriter(f, fieldnames=citecheck.MATRIX_COLUMNS, lineterminator="\n").writerow(m)
+        with open(os.path.join(self.d, "quotes.csv"), "a", encoding="utf-8", newline="") as f:
+            f.write("Q3,%s,,%s,findings\n" % (alias, ABS_A))
+        self.append_brief("\nSee %s.\n" % alias)
+        problems = self.gate()
+        sites = {"screening": "cannot be counted", "matrix": "matrix.csv line", "quotes": "quote Q3",
+                 "brief": "DOI %s is not in the verified library" % alias}
+        for site, marker in sorted(sites.items()):
+            hit = [p for p in problems if marker in p.what]
+            self.assertTrue(hit, (site, [p.what for p in problems]))
+            self.assertIn(self.ALIAS_HINT, hit[0].fix, site)
+
     def test_missing_approval_fails(self):
         os.remove(os.path.join(self.d, "approvals", "research-plan.json"))
         self.assertIn("research-plan", self.text())

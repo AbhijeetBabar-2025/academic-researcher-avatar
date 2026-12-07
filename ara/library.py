@@ -11,6 +11,9 @@ from ara.adapters import crossref, http
 from ara.apa import citations, fix_caps, sort_key
 from ara.util import Problem
 
+# appended to every "not in the verified library" FIX: ara add stores an alias DOI under Crossref's DOI
+ALIAS_HINT = "if ara add printed a NOTE that this DOI resolves to another, use that DOI instead"
+
 
 def norm_doi(s):
     s = s.strip()
@@ -125,7 +128,8 @@ def add(doi, allow_types=()):
               (doi, "authors" if not rec["authors"] else "year"), file=sys.stderr)
     key = norm_doi(rec["doi"] or doi)  # an alias DOI resolves to Crossref's DOI: record and abstract both use it
     if key != doi:
-        print("NOTE: %s resolves to %s in Crossref; stored and cited as %s" % (doi, key, key), file=sys.stderr)
+        print("NOTE: %s resolves to %s in Crossref; stored and cited as %s; replace %s with %s in screening.csv, "
+              "matrix.csv and quotes.csv" % (doi, key, key, doi, key), file=sys.stderr)
     lib = by_doi(load())
     old = lib.get(key)
     if old and old.get("title_override"):

@@ -232,7 +232,8 @@ def check_quotes(slug):
         doi = library.norm_doi(row["doi"] or "")
         if doi not in lib:
             problems.append(Problem("quote %s: %s is not in the verified library" % (qid, doi),
-                                    "quotes may only come from verified papers", "run python3 -m ara add %s" % doi))
+                                    "quotes may only come from verified papers",
+                                    "run python3 -m ara add %s; %s" % (doi, library.ALIAS_HINT)))
             continue
         if doi not in included:
             problems.append(Problem("quote %s: %s is not included in screening.csv" % (qid, doi),
