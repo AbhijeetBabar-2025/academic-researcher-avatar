@@ -43,4 +43,6 @@ jobs:
           python3 -m venv .venv
           .venv/bin/pip install --require-hashes -r requirements.txt
       - name: Run lint and tests
+        # A step timeout fails the step and keeps its log; a job timeout cancels the job and the log is lost.
+        timeout-minutes: 8
         run: make check

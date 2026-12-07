@@ -4,9 +4,12 @@ import io
 import json
 import os
 import pty
+import select
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -146,18 +149,37 @@ class ProvenanceTest(unittest.TestCase):
             finally:
                 os._exit(127)
         os.write(fd, answer)
+        # Poll rather than read to EOF: on macOS a read of the master can block for ever once the child has exited,
+        # which hung CI. Stop when the child has exited and its output is drained; fail (never hang) after a deadline.
+        out, status, deadline = b"", None, time.time() + 30
+        while status is None:
+            out += self._drain(fd, 0.1)
+            done, st = os.waitpid(pid, os.WNOHANG)
+            if done:
+                status = st
+            elif time.time() > deadline:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+                os.close(fd)
+                self.fail("the command on the pseudo-terminal did not finish within 30 s; output: %r" % out)
+        out += self._drain(fd, 0)
+        os.close(fd)
+        return os.WEXITSTATUS(status), out.decode("utf-8", "replace")
+
+    @staticmethod
+    def _drain(fd, wait):
+        """Whatever the pseudo-terminal has ready within `wait` seconds; never blocks on a read."""
         out = b""
-        while True:
+        while select.select([fd], [], [], wait)[0]:
             try:
                 chunk = os.read(fd, 1024)
-            except OSError:
+            except OSError:  # EIO once the child side is closed (Linux)
                 break
             if not chunk:
                 break
             out += chunk
-        os.close(fd)
-        _, status = os.waitpid(pid, 0)
-        return os.WEXITSTATUS(status), out.decode("utf-8", "replace")
+            wait = 0
+        return out
 
     def test_author_user_without_a_terminal_is_refused_and_writes_nothing(self):
         r = self.no_terminal(sys.executable, "-m", "ara", "draft", "record", "my-paper", "Isolation", "--author", "user")
