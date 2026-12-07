@@ -17,3 +17,22 @@ def strict():
     """True when ARA_STRICT=1: set only by scripts/stage.sh, the human's approval, which re-checks a gate with no
     fixtures, the pinned workspace and full-text re-extraction."""
     return os.environ.get("ARA_STRICT") == "1"
+
+
+def write_atomic(path, text, name):
+    """Write text to path through a temporary file that then replaces it, so an interrupted write never leaves a
+    truncated file. name labels the file in the Problem (e.g. "screening.csv of my-paper")."""
+    tmp = "%s.tmp.%d" % (path, os.getpid())
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except OSError as e:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise Problem("could not write %s: %s" % (name, e),
+                      "it is written to a temporary file that then replaces it, so %s was left as it was" % name,
+                      "check that %s is writable and the disk has space, then run the command again"
+                      % os.path.dirname(path))

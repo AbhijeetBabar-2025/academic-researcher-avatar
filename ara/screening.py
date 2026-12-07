@@ -7,7 +7,7 @@ import os
 import re
 
 from ara import library, paths
-from ara.util import Problem
+from ara.util import Problem, write_atomic
 
 COLUMNS = ["doi", "title", "year", "origin", "query_id", "decision", "reason_code", "note"]
 DECISIONS = ("include", "exclude", "duplicate")
@@ -204,23 +204,6 @@ def _row_text(row, ending):
     return buf.getvalue()
 
 
-def _write_atomic(slug, header, records):
-    p = _csv_path(slug)
-    tmp = "%s.tmp.%d" % (p, os.getpid())
-    try:
-        with open(tmp, "w", encoding="utf-8", newline="") as f:
-            f.write(header + "".join(t for t, _ in records))
-        os.replace(tmp, p)
-    except OSError as e:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
-        raise Problem("could not write screening.csv of %s: %s" % (slug, e),
-                      "decisions are written to a temporary file that then replaces screening.csv; nothing was changed",
-                      "check that runs/%s/ is writable and the disk has space, then run the command again" % slug)
-
-
 def _find(records, target):
     """(index, None) for a row id or DOI, or (None, problem text)."""
     target = (target or "").strip()
@@ -329,7 +312,7 @@ def decide(slug, changes, override=False, line=None):
     if overrides:
         _confirm_overrides(slug, overrides, line)
     if plan:
-        _write_atomic(slug, header, records)
+        write_atomic(_csv_path(slug), header + "".join(t for t, _ in records), "screening.csv of %s" % slug)
     return len(plan), overrides
 
 

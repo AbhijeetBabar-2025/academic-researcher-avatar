@@ -12,7 +12,7 @@ import os
 import re
 
 from ara import apa, citecheck, evidence, gates, library, outline, paper, paths, run, screening
-from ara.util import Problem
+from ara.util import Problem, write_atomic
 
 CHECKS = [
     ("REF_VERIFIED", "References come from verified library metadata"),
@@ -386,14 +386,18 @@ def markdown(report):
     return "\n".join(out) + "\n"
 
 
+def _write_report(slug, report):
+    """integrity-1.json and integrity-1.md, each through a temporary file that then replaces it (never truncated)."""
+    d = paths.run_dir(slug)
+    write_atomic(os.path.join(d, REPORT), json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+                 "%s of %s" % (REPORT, slug))
+    write_atomic(os.path.join(d, REPORT_MD), markdown(report), "%s of %s" % (REPORT_MD, slug))
+
+
 def write(slug, report):
     """Write integrity-1.json and integrity-1.md, and append the verdict to integrity-1.history.jsonl."""
     d = paths.run_dir(slug)
-    with open(os.path.join(d, REPORT), "w", encoding="utf-8") as f:
-        json.dump(report, f, indent=2, ensure_ascii=False)
-        f.write("\n")
-    with open(os.path.join(d, REPORT_MD), "w", encoding="utf-8") as f:
-        f.write(markdown(report))
+    _write_report(slug, report)
     with open(os.path.join(d, HISTORY), "a", encoding="utf-8") as f:
         f.write(json.dumps({"ts": report["ts"], "paper_sha256": report["paper_sha256"],
                             "verdict": report["verdict"]}, sort_keys=True) + "\n")
@@ -447,11 +451,7 @@ def store_notes(slug, notes):
             raise Problem("checker note %d has an empty note" % n, why, fix)
         clean.append({"location": item["location"], "judgement": item["judgement"], "note": note})
     report["checker_notes"] = clean
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(report, f, indent=2, ensure_ascii=False)
-        f.write("\n")
-    with open(os.path.join(paths.run_dir(slug), REPORT_MD), "w", encoding="utf-8") as f:
-        f.write(markdown(report))
+    _write_report(slug, report)
     return clean
 
 

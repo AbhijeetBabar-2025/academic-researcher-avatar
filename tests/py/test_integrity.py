@@ -110,6 +110,33 @@ class IntegrityTest(unittest.TestCase):
         self.assertLess(md.index("| NUMBER_IN_QUOTE"), md.index("- **NUMBER_IN_QUOTE**"))
         self.assertLess(md.index("- **NUMBER_IN_QUOTE**"), md.index("Checker notes (advisory)"))
 
+    # I3: report and notes are written to a temporary file that then replaces the old one
+    def integrity_files(self):
+        return sorted(f for f in os.listdir(self.d) if f.startswith("integrity-"))
+
+    def test_report_write_failure_keeps_the_old_report(self):
+        self.assertEqual(self.cli("integrity", SLUG)[0], 0)
+        before = self.saved()
+        self.edit("47% preferred", "48% preferred")
+        with mock.patch("ara.util.os.replace", side_effect=OSError("disk full")):
+            code, out, err = self.cli("integrity", SLUG)
+        self.assertEqual(code, 1, out)
+        self.assertIn("disk full", err)
+        self.assertIn("FIX:", err)
+        self.assertEqual(self.saved(), before)
+        self.assertEqual(self.integrity_files(), ["integrity-1.history.jsonl", "integrity-1.json", "integrity-1.md"])
+
+    def test_notes_write_failure_keeps_the_old_report(self):
+        self.assertEqual(self.cli("integrity", SLUG)[0], 0)
+        before = self.saved()
+        notes = [{"location": "Satisfaction ¶1", "judgement": "supported", "note": "x"}]
+        with mock.patch("ara.util.os.replace", side_effect=OSError("disk full")):
+            code, out, err = self.cli("integrity", "notes", SLUG, self.notes_file(notes))
+        self.assertEqual(code, 1, out)
+        self.assertIn("disk full", err)
+        self.assertEqual(self.saved(), before)
+        self.assertEqual(self.integrity_files(), ["integrity-1.history.jsonl", "integrity-1.json", "integrity-1.md"])
+
     # mutations: each fails on exactly the named check
     def test_changed_word_in_source_text(self):
         with open(library.abstract_path("10.1234/bbb"), "w", encoding="utf-8") as f:
