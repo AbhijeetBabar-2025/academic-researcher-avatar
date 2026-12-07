@@ -61,6 +61,16 @@ check "real Crossref record formats exactly" test "$(sc add $DOI >/dev/null 2>&1
 one="[$(person Shane Scott)]"
 check "one author, Title Case title becomes sentence case" test "$(apa "$(rec "$one" "The Promise Of Entrepreneurship As A Field Of Research" 2000)")" = \
   "Shane, S. (2000). The promise of entrepreneurship as a field of research. *Journal of Small Business*, *5*, 1–9. https://doi.org/10.5555/x"
+# real run 2: Title Case titles that keep long prepositions (during, between) lowercase were left in Title Case
+expect_out "Title Case with a lowercase 'during' becomes sentence case" \
+  "Shane, S. (2021). Not all remote workers are similar: Technology acceptance and wellbeing during the second wave of the COVID-19 pandemic." \
+  "$(apa "$(rec "$one" "Not All Remote Workers Are Similar: Technology Acceptance and Wellbeing during the Second Wave of the COVID-19 Pandemic" 2021)")"
+expect_out "Title Case with a lowercase 'between' becomes sentence case" \
+  "Shane, S. (2021). Work from home: Measuring satisfaction between work–life balance and work stress." \
+  "$(apa "$(rec "$one" "Work from Home: Measuring Satisfaction between Work–Life Balance and Work Stress" 2021)")"
+expect_out "a sentence-case title with 'during' is left alone" \
+  "Shane, S. (2021). Remote work during the pandemic in Egypt." \
+  "$(apa "$(rec "$one" "Remote work during the pandemic in Egypt" 2021)")"
 three="[$(person Alpha Ann),$(person Beta 'Bo B.'),$(person Gamma Cy)]"
 check "three authors: commas and ampersand" sh -c "test \"\$1\" = 'Alpha, A., Beta, B. B., & Gamma, C. (2020). Small firms. *Journal of Small Business*, *5*, 1–9. https://doi.org/10.5555/x'" _ "$(apa "$(rec "$three" "Small firms" 2020)")"
 many="[$(for i in $(seq 1 22); do printf '%s,' "$(person "Fam$i" "Given")"; done | sed 's/,$//')]"
