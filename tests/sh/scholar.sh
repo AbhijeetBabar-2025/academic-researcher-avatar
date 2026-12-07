@@ -194,3 +194,5 @@ sed 's/,unknown$/,probably/' "$M" > "$M.bad"
 expect_out "peer_review_confirmed must be yes or unknown" "peer_review_confirmed is 'probably'" "$(sc verify "$R" --matrix "$M.bad" 2>&1)"
 rm -f "$M.empty" "$M.bad"
 
+
+echo; echo "scholar passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]
