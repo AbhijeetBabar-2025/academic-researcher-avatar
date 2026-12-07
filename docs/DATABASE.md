@@ -315,10 +315,11 @@ while `ara gate integrity` has Problems (prefixed `integrity gate: `). Recording
 
 ### review-N/rejects.jsonl (append-only)
 One line `{ts, role, what}` per review that `ara review record` refused (unreadable file, not JSON or nested too deep,
-text after the JSON, or a schema Problem), and one line `{ts, role, recorded: true}` per successful record. A refusal
-because the integrity gate fails is not logged: the reviewer's output was not at fault. When a role has 2 refusals since
-its last successful record, `record` prints `STOP: <role> review was refused twice; ask the user` on stdout (as the
-integrity STOP line) after the Problem.
+text after the JSON, or a schema Problem), and one line `{ts, role, recorded: true, sha256}` per successful record,
+where `sha256` is the hash of the `<role>.json` bytes it just wrote. Readers that count refusals skip lines without
+`what`. A refusal because the integrity gate fails is not logged: the reviewer's output was not at fault. When a role
+has 2 refusals since its last successful record, `record` prints `STOP: <role> review was refused twice; ask the user`
+on stdout (as the integrity STOP line) after the Problem.
 
 `ara review status <slug> [--json]` gives `{round, roles: {role: recorded|missing}, decision, floor}`; `decision` and
 `floor` are read from a stored `decision.json` (null without one).
@@ -338,17 +339,31 @@ stored reviews from disk and computes the rest.
 `3 major comments in total`, `r3 left 2 comments` or `journal-fit audience scored 3` (empty for `accept`).
 The editor may choose the floor or anything stricter; `reject` only when the floor is `major`. The rationale is
 non-empty, at most 3000 characters, and, unless the decision is `accept`, names at least one comment id of the round as a
-whole token (`r1-2`). `decide` refuses while any role is missing (the Problem lists them), while any review's
-`paper_sha256` differs from paper.md (stale: record the reviews again), or when a stored review fails `validate` again.
+whole token (`r1-2`, with no letter, digit, `_` or `-` right before or after it, so `foo-r1-1` does not count).
 
-`decision.md` shows the decision, the floor and its reasons, the rationale and a table of every role's scores.
+`decide` refuses:
+- while any role is missing (the Problem lists them);
+- while any review's `paper_sha256` differs from paper.md (stale: record the reviews again);
+- when a `<role>.json` no longer has the sha256 on the role's last `recorded` line in rejects.jsonl, or has no such
+  line ("review-1/<role>.json was changed after ara review record; record the review again"). An in-range edit (a
+  score, a severity) passes `validate` but would move the floor. This check and the guard rules on `review-*/`
+  (rejects.jsonl included) back each other up;
+- when a stored review fails `validate` again.
 
-`ara gate review <slug>` passes when `ara gate integrity` passes (its Problems are prefixed `integrity gate: `), each
-`<role>.json` exists, is current for paper.md and equals what `validate` gives for it again (ts aside), and
-decision.json exists with exactly the keys above, holds the five stored reviews unchanged, records the floor and reasons
-recomputed from them, and its decision and rationale follow the rules above. Because recording a review deletes the
-decision, a review that differs from its copy in decision.json was edited by hand. A valid `reject` passes: the round is
-complete.
+`decision.md` shows the decision, the floor and its reasons, the rationale and a table of every role's scores. `decide`
+writes decision.md first, then decision.json, so decision.json never exists without its .md.
+
+`ara gate review <slug>` passes when:
+- `ara gate integrity` passes (its Problems are prefixed `integrity gate: `);
+- each `<role>.json` exists, still has the sha256 of its last `recorded` line, is current for paper.md and equals what
+  `validate` gives for it again (ts aside, compared as JSON text so `true` is not `1`);
+- decision.json exists with exactly the keys above (`round` the int 1, `ts` text), is current for paper.md, holds the
+  five stored reviews unchanged, records the floor and reasons recomputed from them, and its decision and rationale
+  follow the rules above;
+- decision.md equals the text `decide` writes for that decision.json.
+
+Because recording a review deletes the decision, a review that differs from its copy in decision.json was edited by
+hand. A valid `reject` passes: the round is complete.
 
 ### sources/manifest.json (generated)
 A JSON list of `{pdf, pdf_sha256, txt, txt_sha256}`, one entry per text file, sorted by `txt`. Written only by

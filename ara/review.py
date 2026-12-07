@@ -39,7 +39,7 @@ DECISION_KEYS = ("round", "decision", "ts", "paper_sha256", "floor", "floor_reas
 MAX_RATIONALE = 3000
 MAJOR_COMMENTS = 3
 STORED_ONLY = ("round", "paper_sha256", "ts")  # added by validate; stripped before a stored review is re-validated
-_COMMENT_ID = re.compile(r"\b(?:%s)-\d+\b" % "|".join(re.escape(r) for r in ROLES))
+_COMMENT_ID = re.compile(r"(?<![\w-])(?:%s)-\d+(?![\w-])" % "|".join(re.escape(r) for r in ROLES))
 
 
 class Refused(Problem):
@@ -234,6 +234,24 @@ def rejects(slug, role):
     return n
 
 
+def recorded_sha(slug, role):
+    """The sha256 on role's last {recorded: true} line in rejects.jsonl (None without one): the bytes record wrote."""
+    try:
+        with open(os.path.join(review_dir(slug), REJECTS), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
+    sha = None
+    for ln in lines:
+        try:
+            entry = json.loads(ln)
+            if entry.get("role") == role and entry.get("recorded") is True:
+                sha = entry.get("sha256")
+        except (ValueError, AttributeError):
+            continue
+    return sha
+
+
 def stop_line(role):
     return "STOP: %s review was refused twice; ask the user" % role
 
@@ -266,7 +284,7 @@ def record(slug, role, path):
     write_atomic(os.path.join(d, role + ".json"), json.dumps(stored, indent=2, ensure_ascii=False) + "\n",
                  "review-%d/%s.json of %s" % (ROUND, role, slug))
     write_atomic(os.path.join(d, role + ".md"), markdown(stored), "review-%d/%s.md of %s" % (ROUND, role, slug))
-    _log(slug, {"role": role, "recorded": True})
+    _log(slug, {"role": role, "recorded": True, "sha256": integrity._sha_file(os.path.join(d, role + ".json"))})
     return stored
 
 
@@ -328,6 +346,11 @@ def _check_review(slug, role, sha):
     if not os.path.isfile(path):
         return "missing", Problem("%s is missing: the %s review is not recorded" % (name, role),
                                   "the editor decides on all five reviews of the current paper", _again(slug, role))
+    if integrity._sha_file(path) != recorded_sha(slug, role):
+        # an in-range edit (a score, a severity) passes validate but would move the floor
+        return "bad", Problem("review-%d/%s.json was changed after `ara review record`; record the review again"
+                              % (ROUND, role), "its sha256 differs from the one record logged in review-%d/%s, so the "
+                              "floor would rest on an edited review" % (ROUND, REJECTS), _again(slug, role))
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
@@ -347,7 +370,7 @@ def _check_review(slug, role, sha):
         again = validate(slug, role, raw)
     except Problem as p:
         return "bad", Problem("%s fails the review schema: %s" % (name, p.what), why, _again(slug, role))
-    if dict(again, ts=data.get("ts")) != data:
+    if _same(dict(again, ts=data.get("ts"))) != _same(data):  # JSON text: true is not 1
         return "bad", Problem("%s was changed after it was recorded" % name, why, _again(slug, role))
     return "ok", data
 
@@ -379,6 +402,10 @@ def _check_choice(decision, rationale, floor, reasons, ids):
                        "a revision decision must say which review comments it rests on, so the revise stage can "
                        "answer them", fix)
     return None
+
+
+def _same(value):
+    return json.dumps(value, sort_keys=True)
 
 
 def _ids(reviews):
@@ -430,9 +457,10 @@ def decide(slug, path):
     out = {"round": ROUND, "decision": data["decision"], "ts": _now(), "paper_sha256": sha, "floor": floor,
            "floor_reasons": reasons, "reviews": reviews, "rationale": data["rationale"]}
     d = review_dir(slug)
+    # decision.md first: decision.json is what marks the round decided, so it never exists without its .md
+    write_atomic(os.path.join(d, "decision.md"), decision_markdown(out), "review-%d/decision.md of %s" % (ROUND, slug))
     write_atomic(os.path.join(d, "decision.json"), json.dumps(out, indent=2, ensure_ascii=False) + "\n",
                  "review-%d/decision.json of %s" % (ROUND, slug))
-    write_atomic(os.path.join(d, "decision.md"), decision_markdown(out), "review-%d/decision.md of %s" % (ROUND, slug))
     return out
 
 
@@ -454,21 +482,29 @@ def gate(slug):
             data = json.load(f)
         if not isinstance(data, dict) or sorted(data) != sorted(DECISION_KEYS):
             raise ValueError("not an object with exactly the keys %s" % ", ".join(DECISION_KEYS))
+        if type(data["round"]) is not int or data["round"] != ROUND:  # a bool is not a round
+            raise ValueError("round is %s, not %d" % (json.dumps(data["round"]), ROUND))
+        if not isinstance(data["ts"], str):
+            raise ValueError("ts is %s, not text" % json.dumps(data["ts"]))
     except (OSError, UnicodeDecodeError, ValueError, RecursionError) as e:
-        return problems + [Problem("%s is not valid" % name, str(e) or type(e).__name__, fix)]
+        return problems + [Problem("%s is not valid: %s" % (name, str(e) or type(e).__name__),
+                                   "the gate reads the decision and floor from it", fix)]
     if any(state != "ok" for state, _ in checked):
         return problems  # the floor can only be recomputed from five valid reviews
     reviews = [value for _, value in checked]
     floor, reasons = decision_floor(reviews)
     why = "decision.json is written only by ara review decide, for the five recorded reviews"
     copies = data["reviews"] if isinstance(data["reviews"], list) and len(data["reviews"]) == len(ROLES) else None
-    if data["round"] != ROUND or data["paper_sha256"] != sha or copies is None:
+    if data["paper_sha256"] != sha:
+        problems.append(Problem("%s is stale: paper.md changed after the decision" % name,
+                                "the editor decided on another version of the paper", fix))
+    if copies is None:
         problems.append(Problem("%s does not hold the five recorded reviews of the current paper" % name, why, fix))
     else:
         # record deletes decision.json, so a review that differs from its copy here was edited by hand (an in-range
         # score passes validate; this comparison is what catches it)
         for role, mine, copy in zip(ROLES, reviews, copies):
-            if mine != copy:
+            if _same(mine) != _same(copy):
                 problems.append(Problem("review-%d/%s.json of %s differs from the %s review in decision.json: one of "
                                         "them was changed by hand" % (ROUND, role, slug, role), why,
                                         "%s; then %s" % (_again(slug, role), fix.replace("it is generated: ", ""))))
@@ -482,4 +518,16 @@ def gate(slug):
     p = _check_choice(data["decision"], data["rationale"], floor, reasons, _ids(reviews))
     if p:
         problems.append(Problem("%s: %s" % (name, p.what), p.why, fix))
+    if problems:
+        return problems  # decision_markdown needs a decision that passed every check above
+    md = os.path.join(review_dir(slug), "decision.md")
+    try:
+        with open(md, encoding="utf-8", newline="") as f:
+            same = f.read() == decision_markdown(data)
+    except (OSError, UnicodeDecodeError):
+        same = False
+    if not same:
+        problems.append(Problem("review-%d/decision.md of %s is missing or differs from decision.json" % (ROUND, slug),
+                                "the user reads decision.md; only ara review decide writes it, from decision.json",
+                                fix))
     return problems

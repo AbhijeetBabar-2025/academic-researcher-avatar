@@ -481,23 +481,124 @@ class ReviewTest(unittest.TestCase):
         self.assertTrue(any("r3" in w and "missing" in w for w in whats), whats)
         self.assertEqual(self.cli("gate", "review", SLUG)[0], 1)
 
+    def rewrite(self, role, change, resign=False):
+        """Hand-edit review-1/<role>.json; with resign, also forge a matching recorded line in rejects.jsonl."""
+        data = self.stored(role)
+        change(data)
+        path = os.path.join(self.rdir, role + ".json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        if resign:
+            with open(path, "rb") as f:
+                sha = hashlib.sha256(f.read()).hexdigest()
+            with open(os.path.join(self.rdir, "rejects.jsonl"), "a", encoding="utf-8") as f:
+                line = {"ts": "2026-12-07T00:00:00Z", "role": role, "recorded": True, "sha256": sha}
+                f.write(json.dumps(line) + "\n")
+
+    def changed_msg(self, role):
+        return "review-1/%s.json was changed after `ara review record`; record the review again" % role
+
+    def test_record_logs_the_sha256_of_the_stored_review(self):
+        self.record("r1")
+        with open(os.path.join(self.rdir, "r1.json"), "rb") as f:
+            sha = hashlib.sha256(f.read()).hexdigest()
+        with open(os.path.join(self.rdir, "rejects.jsonl"), encoding="utf-8") as f:
+            last = json.loads(f.read().splitlines()[-1])
+        self.assertEqual((last["role"], last["recorded"], last["sha256"]), ("r1", True, sha))
+
+    def test_decide_refuses_review_edited_after_record(self):
+        self.record_round()
+        self.rewrite("r1", lambda d: d["comments"][0].update(severity="minor"))
+        p = self.decide_refused("minor")
+        self.assertIn(self.changed_msg("r1"), p.what)
+
+    def test_gate_review_edited_after_decide(self):
+        self.golden_round()
+        self.rewrite("r1", lambda d: d["comments"][0].update(severity="minor"))
+        self.assertTrue(any(self.changed_msg("r1") in w for w in self.whats()), self.whats())
+
+    def test_missing_recorded_line_is_refused(self):
+        self.record_round()
+        path = os.path.join(self.rdir, "rejects.jsonl")
+        with open(path, encoding="utf-8") as f:
+            lines = [ln for ln in f.read().splitlines() if json.loads(ln).get("role") != "r2"]
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        self.assertIn(self.changed_msg("r2"), self.decide_refused("minor").what)
+        self.assertTrue(any(self.changed_msg("r2") in w for w in self.whats()))
+
     def test_gate_hand_edited_score(self):
         self.golden_round()
-        data = self.stored("r2")
-        data["scores"]["coverage"] = 5
-        with open(os.path.join(self.rdir, "r2.json"), "w", encoding="utf-8") as f:
-            json.dump(data, f)
+        self.rewrite("r2", lambda d: d["scores"].update(coverage=5))
         whats = self.whats()
-        self.assertTrue(any("r2.json" in w for w in whats), whats)
+        self.assertTrue(any(self.changed_msg("r2") in w for w in whats), whats)
+
+    def test_gate_hand_edited_score_with_forged_recorded_line(self):
+        self.golden_round()
+        self.rewrite("r2", lambda d: d["scores"].update(coverage=5), resign=True)
+        whats = self.whats()
+        self.assertIn("review-1/r2.json of my-paper differs from the r2 review in decision.json: one of them was "
+                      "changed by hand", whats)
 
     def test_gate_hand_edited_score_out_of_range(self):
         self.golden_round()
-        data = self.stored("r2")
-        data["scores"]["coverage"] = 9
-        with open(os.path.join(self.rdir, "r2.json"), "w", encoding="utf-8") as f:
-            json.dump(data, f)
+        self.rewrite("r2", lambda d: d["scores"].update(coverage=9), resign=True)
         whats = self.whats()
-        self.assertTrue(any("r2.json" in w and "coverage" in w for w in whats), whats)
+        self.assertTrue(any("r2.json" in w and "coverage" in w and "schema" in w for w in whats), whats)
+
+    def test_gate_stored_review_round_true(self):
+        self.golden_round()
+        self.rewrite("r3", lambda d: d.update(round=True), resign=True)
+        whats = self.whats()
+        self.assertTrue(any("r3.json" in w for w in whats), whats)
+
+    def decision_data(self):
+        with open(os.path.join(self.rdir, "decision.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def write_decision(self, data):
+        with open(os.path.join(self.rdir, "decision.json"), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
+    def test_gate_decision_round_true_or_ts_not_text(self):
+        self.golden_round()
+        good = self.decision_data()
+        self.write_decision(dict(good, round=True))
+        self.assertTrue(any("decision.json" in w for w in self.whats()), self.whats())
+        self.write_decision(dict(good, ts=5))
+        self.assertTrue(any("decision.json" in w and "ts" in w for w in self.whats()), self.whats())
+
+    def test_gate_only_decision_stale(self):
+        self.golden_round()
+        self.write_decision(dict(self.decision_data(), paper_sha256="0" * 64))
+        whats = self.whats()
+        self.assertTrue(any("decision.json" in w and "stale" in w for w in whats), whats)
+
+    def test_gate_decision_md_hand_edited_or_missing(self):
+        self.golden_round()
+        path = os.path.join(self.rdir, "decision.md")
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("Accepted after all.\n")
+        self.assertTrue(any("decision.md" in w for w in self.whats()), self.whats())
+        os.remove(path)
+        self.assertTrue(any("decision.md" in w for w in self.whats()), self.whats())
+
+    def test_decide_writes_decision_md_first(self):
+        self.record_round()
+        real = review.write_atomic
+
+        def fail_md(path, text, name):
+            if path.endswith("decision.md"):
+                raise Problem("disk full", "w", "f")
+            return real(path, text, name)
+        with mock.patch.object(review, "write_atomic", side_effect=fail_md):
+            with self.assertRaises(Problem):
+                self.decide("minor")
+        self.assertFalse(os.path.exists(os.path.join(self.rdir, "decision.json")))
+
+    def test_comment_id_after_a_hyphen_does_not_count(self):
+        self.record_round()
+        self.decide_refused("minor", "See foo-r1-1 and r1-1-x.")
 
     def test_gate_paper_edited_after_review(self):
         self.golden_round()
