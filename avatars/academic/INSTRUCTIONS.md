@@ -19,7 +19,8 @@ Why: the user asked for a draft to learn from and edit; honesty about authorship
 ## Stage workflow (a paper is a run)
 `/paper new|status|next` (`.claude/commands/paper.md`) drives a run through the stages; each has a gate:
 `python3 -m ara gate <name> <slug>`. Stage 1 is intake -> research-plan -> (user approves) -> search -> screen ->
-matrix -> quotes -> brief -> research gate -> (user approves). Approvals are files written only by the user with
+matrix -> quotes -> brief -> research gate -> (user approves); stage 2 is outline -> plan gate -> (user approves).
+Approvals are files written only by the user, in their own terminal (not as `!`), with
 `bash scripts/stage.sh approve <slug> <name>` (or `reapprove` after an input changed); never run it, never write
 `approvals/`. Stop and tell the user the exact line. The approval re-runs the gate in strict mode (no fixtures, PDFs
 re-extracted) and records hashes of its inputs, so a later edit to rq-brief.md or the brief needs a reapproval.
