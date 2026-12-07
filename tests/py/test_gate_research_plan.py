@@ -55,7 +55,7 @@ class GateResearchPlanTest(unittest.TestCase):
         problems = self.gate()
         self.assertEqual(len(problems), 1)
         self.assertIn("rq-brief.md", problems[0].what)
-        self.assertIn("templates/rq-brief.md", problems[0].fix)
+        self.assertIn("python3 -m ara template rq-brief my-paper", problems[0].fix)
 
     def test_each_missing_section_fails_naming_it(self):
         for name in SAMPLE:

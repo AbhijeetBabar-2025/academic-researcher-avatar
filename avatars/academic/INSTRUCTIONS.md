@@ -30,6 +30,8 @@ commit it before approving (uncommitted changes are not used; scripts/ or kernel
   run's `feature_list.json` or set ARA_FIXTURES / ARA_WORKSPACE (the guard denies both).
 - The Stop hook reads only this avatar's `feature_list.json`, not a run's: stage gates are enforced when the user
   approves (strict re-check) and by `verify-feature.sh`, not when a session stops.
+- A `passing` state set by an agent-run `verify-feature.sh` is advisory. Approvals are the trust point: later gates
+  check approvals (and their input hashes), not feature states.
 
 ## Read first
 1. `avatars/academic/progress.md`: current state and next steps.
@@ -44,16 +46,19 @@ commit it before approving (uncommitted changes are not used; scripts/ or kernel
 
 ## Tools for sources (never anything else)
 - `python3 -m ara search "<concept phrase>" --from <year> --limit 25`: journal articles with DOIs from OpenAlex.
-  Raw JSON is saved and the search is logged. Run a few complementary phrases rather than one long sentence.
+  Raw JSON is saved and the search is logged (`--out` may only name a file under `workspace/library/raw/` or a run's `raw/`). Run a few complementary phrases rather than one long sentence.
 - `python3 -m ara add <doi>...`: checks each DOI in Crossref and adds it to the verified library.
 - `python3 -m ara apa [<doi>...]` and `cite <doi>...` (add `--run <slug>` inside a run): the ONLY source of reference lines and in-text citations.
 - `python3 -m ara title <doi> "<title>"`: fix capitals the APA converter got wrong (proper nouns);
   it refuses any change of words.
-- `python3 -m ara run new|status <slug>`: create a run (intake) or show stages and approvals.
+- `python3 -m ara run new|status|repin <slug>`: create a run (intake), show stages and approvals, or rewrite every
+  stage's verification command to the pinned form for the current workspace (when status shows the unpinned WARNING).
+- `python3 -m ara template rq-brief|brief <slug>`: write the template into the run (never `cp`; it refuses to overwrite).
 - `python3 -m ara search "<phrase>" --run <slug> --qid Qn`: as search, and records every result in `screening.csv`.
 - `python3 -m ara prisma <slug>`: writes `prisma.json` from `screening.csv` (every row decided first).
 - `python3 -m ara refs <slug>`: APA references of the included papers; paste them, never type them.
-- `python3 -m ara corpus scan <slug>`: extract text from the user's PDFs in `sources/` and add them to screening.
+- `python3 -m ara corpus scan <slug>`: extract text from the user's PDFs in `sources/` and add them to screening;
+  it also writes again the text of a recorded PDF whose text file was deleted.
 - `python3 -m ara quotes check <slug>`: every quote in `quotes.csv` must appear verbatim in the stored abstract or source text.
 - `python3 -m ara gate <name> <slug>`: the stage gate; prints every problem together, exit 0 means pass.
 - `python3 -m ara verify <file.md> [--matrix <csv>] [--refs-only]`: run before you call anything done.

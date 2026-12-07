@@ -26,7 +26,8 @@ _WHY = {
     "UNREADABLE": "the file could not be parsed as a PDF",
 }
 _FIX = {
-    "SCAN_NO_TEXT": "run OCR on it yourself and drop the text version in sources/, or screen the paper from its DOI",
+    "SCAN_NO_TEXT": "the user runs OCR and adds the searchable PDF to sources/ under a new file name, then run: python3 -m ara corpus "
+                       "scan <slug>; or screen the paper from its DOI. Text files in sources/ are never typed in by hand",
     "ENCRYPTED": "save an unlocked copy and drop that in sources/",
     "TOO_LARGE": "drop a smaller copy (for example the journal's own PDF) in sources/",
     "TOO_MANY_PAGES": "split out the chapter you need and drop that in sources/",

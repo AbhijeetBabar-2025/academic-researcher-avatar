@@ -20,6 +20,7 @@ DEFAULT_STATEMENT = ("Parts of the text were drafted with AI assistance (Claude)
                      "and checked against the cited sources.")
 SCHEMA_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "templates",
                            "run.schema.json")
+TEMPLATES = ["rq-brief", "brief"]
 _TYPES = {"string": str, "integer": int, "boolean": bool, "object": dict}
 
 
@@ -79,6 +80,47 @@ def verification(slug, stage):
     """The stage's gate command with the workspace pinned (C3): verify-feature.sh runs it, so an ARA_WORKSPACE set
     around that call cannot point the gate at another folder."""
     return "ARA_WORKSPACE='%s' python3 -m ara gate %s %s" % (paths.workspace().replace("'", "'\\''"), stage, slug)
+
+
+def template(slug, name):
+    """Write templates/<name>.md into the run as <name>.md; never overwrites (N-I3). Returns the new path."""
+    if name not in TEMPLATES:
+        raise Problem("unknown template %r" % name, "templates are: %s" % ", ".join(TEMPLATES), "use one of those names")
+    d = paths.run_dir(slug)
+    if not os.path.isdir(d):
+        raise Problem("no run %s" % slug, "%s does not exist" % d,
+                      "create it with: python3 -m ara run new %s --topic <topic>" % slug)
+    target = os.path.join(d, name + ".md")
+    if os.path.exists(target):
+        raise Problem("%s.md already exists in run %s" % (name, slug), "a template never overwrites your work",
+                      "edit the existing file: %s" % target)
+    with open(os.path.join(os.path.dirname(SCHEMA_PATH), name + ".md"), encoding="utf-8") as f:
+        text = f.read()
+    with open(target, "x", encoding="utf-8") as f:
+        f.write(text)
+    return target
+
+
+def repin(slug):
+    """Rewrite every stage's verification in the run's feature_list.json to the pinned gate command for the
+    current workspace (states are kept). Returns the number of stages that changed."""
+    load(slug)
+    path = os.path.join(paths.run_dir(slug), "feature_list.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        feats = data["features"]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise Problem("feature_list.json of %s is missing or unreadable" % slug, "repin rewrites its stage commands",
+                      "recreate the run with: python3 -m ara run new <slug> --topic <topic>")
+    changed = 0
+    for x in feats:
+        stage = str(x.get("id", ""))[len("stage-"):]
+        if str(x.get("id", "")).startswith("stage-") and stage in STAGES and x.get("verification") != verification(slug, stage):
+            x["verification"] = verification(slug, stage)
+            changed += 1
+    _write_json(path, data)
+    return changed
 
 
 def file_sha(path):
@@ -184,9 +226,8 @@ def status(slug):
         lines.append("  %-12s %s" % (stage, x["state"]))
         if x.get("verification") != verification(slug, stage):
             lines.append("  WARNING %s verification is %r, not the pinned gate command %r: a stage marked passing "
-                         "with it proves nothing; ask the user to restore it in %s"
-                         % (x["id"], x.get("verification"), verification(slug, stage),
-                            os.path.join(d, "feature_list.json")))
+                         "with it proves nothing; fix: python3 -m ara run repin %s"
+                         % (x["id"], x.get("verification"), verification(slug, stage), slug))
     for name in APPROVALS:
         if not approved(slug, name):
             lines.append("  approval %-14s waiting" % name)

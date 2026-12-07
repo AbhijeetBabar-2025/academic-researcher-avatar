@@ -4,7 +4,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-from ara import paths, run
+import contextlib
+import io
+
+from ara import cli, paths, run
 from ara.util import Problem
 
 
@@ -123,6 +126,76 @@ class RunTest(unittest.TestCase):
         for name in ("draft", "../run", "a/b"):
             with self.assertRaises(Problem, msg=name):
                 run.approved("my-paper", name)
+
+    # N-I3: ara template copies a template into a run and never overwrites
+    def template(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["template"] + list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_template_writes_each_template_into_the_run(self):
+        d = run.new("my-paper", self.intake())
+        repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        for name in ("rq-brief", "brief"):
+            code, out, _ = self.template(name, "my-paper")
+            self.assertEqual(code, 0, name)
+            with open(os.path.join(repo, "templates", name + ".md"), encoding="utf-8") as f, \
+                    open(os.path.join(d, name + ".md"), encoding="utf-8") as g:
+                self.assertEqual(f.read(), g.read())
+            self.assertIn(name + ".md", out)
+
+    def test_template_refuses_to_overwrite(self):
+        d = run.new("my-paper", self.intake())
+        with open(os.path.join(d, "brief.md"), "w", encoding="utf-8") as f:
+            f.write("my work\n")
+        code, _, err = self.template("brief", "my-paper")
+        self.assertEqual(code, 1)
+        self.assertIn("WHAT:", err)
+        self.assertIn("edit", err)
+        with open(os.path.join(d, "brief.md"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "my work\n")
+
+    def test_template_unknown_run_is_a_problem(self):
+        code, _, err = self.template("brief", "no-such-run")
+        self.assertEqual(code, 1)
+        self.assertIn("no run no-such-run", err)
+
+    def test_template_unknown_name_is_a_usage_error(self):
+        run.new("my-paper", self.intake())
+        with self.assertRaises(SystemExit) as cm:
+            self.template("matrix", "my-paper")
+        self.assertEqual(cm.exception.code, 2)
+
+    # repin: rewrite every stage's verification to the pinned form for the current workspace
+    def test_repin_restores_every_verification(self):
+        d = run.new("my-paper", self.intake())
+        p = os.path.join(d, "feature_list.json")
+        with open(p, encoding="utf-8") as f:
+            fl = json.load(f)
+        for x in fl["features"]:
+            x["verification"] = "ARA_WORKSPACE='/old/place' python3 -m ara gate %s my-paper" % x["id"][6:]
+        fl["features"][0]["state"] = "passing"
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(fl, f)
+        self.assertIn("WARNING", "\n".join(run.status("my-paper")))
+        self.assertIn("python3 -m ara run repin my-paper", "\n".join(run.status("my-paper")))
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(cli.main(["run", "repin", "my-paper"]), 0)
+        with open(p, encoding="utf-8") as f:
+            fl = json.load(f)
+        for x in fl["features"]:
+            self.assertEqual(x["verification"], run.verification("my-paper", x["id"][6:]))
+            self.assertTrue(x["verification"].startswith("ARA_WORKSPACE='%s' python3 -m ara gate " % paths.workspace()))
+        self.assertEqual(fl["features"][0]["state"], "passing")
+        self.assertNotIn("WARNING", "\n".join(run.status("my-paper")))
+
+    def test_repin_unknown_run_is_a_problem(self):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(cli.main(["run", "repin", "no-such-run"]), 1)
+        self.assertIn("no run no-such-run", err.getvalue())
 
 
 if __name__ == "__main__":

@@ -6,7 +6,8 @@
   apa [<doi>...] [--run SLUG]      cite <doi>... [--run SLUG]   (a/b suffixes for same author and year)
   title <doi> "<title>" | --clear
   verify <file.md>... [--matrix FILE] [--refs-only]
-  run new <slug> --topic T [...]     run status <slug>
+  run new <slug> --topic T [...]     run status <slug>     run repin <slug>
+  template <rq-brief|brief> <slug>   copy a template into the run (never overwrites)
   refs <slug>             APA references of the included papers
   corpus scan <slug>
   quotes check <slug>
@@ -36,7 +37,22 @@ def _next_raw(slug, qid):
     return os.path.join(d, "%s-%d.json" % (qid, n))
 
 
+def _check_out(out):
+    """--out must resolve (symlinks and .. followed) to a place under library/raw/ or a run's raw/ folder."""
+    real = os.path.realpath(out)
+    ws = os.path.realpath(paths.workspace())
+    parts = os.path.relpath(real, ws).split(os.sep) if real.startswith(ws + os.sep) else []
+    if (len(parts) >= 3 and parts[:2] == ["library", "raw"]) or (len(parts) >= 4 and parts[0] == "runs" and parts[2] == "raw"):
+        return
+    raise Problem("--out %s is outside the raw search folders" % out,
+                  "search results may only be saved under workspace/library/raw/ or workspace/runs/<slug>/raw/, so a "
+                  "search cannot overwrite the library, a run file or code",
+                  "use --out workspace/library/raw/<name>.json, or drop --out; with --run the file is placed for you")
+
+
 def cmd_search(args):
+    if args.out and not args.run:
+        _check_out(args.out)
     if args.run:
         manifest = run.load(args.run)
         if args.year_from is None:
@@ -164,8 +180,17 @@ def cmd_run(args):
         intake = {k: v for k, v in intake.items() if v is not None}
         d = run.new(args.slug, intake)
         print("created %s" % os.path.relpath(d, paths.root()))
+    elif args.run_cmd == "repin":
+        n = run.repin(args.slug)
+        print("repinned %s: %d stage verification%s rewritten to the pinned gate command" % (args.slug, n, "" if n == 1 else "s"))
     else:
         print("\n".join(run.status(args.slug)))
+    return 0
+
+
+def cmd_template(args):
+    target = run.template(args.slug, args.name)
+    print("wrote %s: fill every section" % os.path.relpath(target, paths.root()))
     return 0
 
 
@@ -258,6 +283,10 @@ def main(argv=None):
     rn.add_argument("--token-cap", dest="token_cap", type=int)
     rn.add_argument("--no-drafting", action="store_true")
     rsub.add_parser("status").add_argument("slug")
+    rsub.add_parser("repin").add_argument("slug")
+    tp = sub.add_parser("template")
+    tp.add_argument("name", choices=run.TEMPLATES)
+    tp.add_argument("slug")
     co = sub.add_parser("corpus")
     csub = co.add_subparsers(dest="corpus_cmd", required=True)
     csub.add_parser("scan").add_argument("slug")
@@ -281,7 +310,7 @@ def main(argv=None):
             ap.error("--out cannot be combined with --run (raw files go to runs/<slug>/raw/)")
     try:
         return {"search": cmd_search, "prisma": cmd_prisma, "refs": cmd_refs, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
-                "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "corpus": cmd_corpus, "quotes": cmd_quotes, "gate": cmd_gate,
+                "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "template": cmd_template, "corpus": cmd_corpus, "quotes": cmd_quotes, "gate": cmd_gate,
                 "recheck": cmd_recheck, "cost": cmd_cost}[args.cmd](args)
     except Problem as p:
         report(p)

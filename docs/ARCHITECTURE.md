@@ -55,6 +55,8 @@ runs `stage.sh reapprove`.
 The Stop hook (`kernel/hooks/verify-gate.sh`) reads only the active avatar's `feature_list.json`, never a run's, so it
 does not enforce stage gates. Stage gates are enforced at approval time (the strict re-check, run by the human's own
 process) and by `verify-feature.sh`; the guard rules are a floor under both, not the trust anchor.
+A `passing` state set by an agent-run `verify-feature.sh` is advisory (N-I1): approvals are the trust point, and later
+gates check approvals and their input hashes, not feature states.
 
 ## 4. Folder structure
 ```

@@ -342,6 +342,34 @@ class CorpusScanTest(unittest.TestCase):
         code, _ = self.scan()
         self.assertEqual(code, 1)
 
+    # N-I4: a recorded PDF whose text file is gone is re-extracted by the next scan
+    def test_rescan_recovers_a_recorded_pdf_whose_text_is_missing(self):
+        with self.fake_pdf("a.pdf", ["doi: 10.5555/m-1 text"]):
+            self.scan()
+        os.remove(os.path.join(self.src, "10-5555-m-1.txt"))
+        with self.fake_pdf("a.pdf", ["doi: 10.5555/m-1 text"]):
+            code, out = self.scan()
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.rows()), 1)
+        with open(os.path.join(self.src, "10-5555-m-1.txt"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "doi: 10.5555/m-1 text")
+        self.assertEqual([e["txt"] for e in self.manifest()], ["10-5555-m-1.txt"])
+        self.assertEqual(self.manifest()[0]["txt_sha256"], self.sha("10-5555-m-1.txt"))
+        self.assertIn("1 text files written", out)
+        self.assertIn("10-5555-m-1.txt", out)
+
+    def test_rescan_does_not_recover_text_for_a_duplicate_or_failed_pdf(self):
+        with self.fake_pdf("a.pdf", ["doi: 10.5555/m-1 text"]):
+            self.scan()
+        with self.fake_pdf("b.pdf", ["doi: 10.5555/m-1 same paper"]):
+            self.scan()
+        self.fake_pdf("c.pdf", [])
+        with mock.patch.object(corpus.pdf, "extract", side_effect=pdf.PdfProblem("SCAN_NO_TEXT", "c.pdf")):
+            self.scan()
+        before = sorted(os.listdir(self.src))
+        self.scan()
+        self.assertEqual(sorted(os.listdir(self.src)), before)
+
 
 if __name__ == "__main__":
     unittest.main()

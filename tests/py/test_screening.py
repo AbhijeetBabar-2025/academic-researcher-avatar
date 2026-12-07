@@ -254,6 +254,34 @@ class ScreeningTest(unittest.TestCase):
         self.assertEqual(d["identified"], {"search": 0, "corpus": 1})
         self.assertEqual(d["screened"], 1)
 
+    # minors: search --out may only write under library/raw/ or a run's raw/
+    def search_out(self, out):
+        o, e = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e):
+            code = cli.main(["search", "family firms", "--out", out])
+        return code, e.getvalue()
+
+    def test_search_out_allows_library_raw_and_run_raw(self):
+        for rel in ("library/raw/x.json", "runs/my-paper/raw/x.json"):
+            code, err = self.search_out(os.path.join(paths.workspace(), rel))
+            self.assertEqual(code, 0, err)
+            self.assertTrue(os.path.isfile(os.path.join(paths.workspace(), rel)))
+
+    def test_search_out_refuses_other_places(self):
+        ws = paths.workspace()
+        os.makedirs(os.path.join(ws, "library", "raw"), exist_ok=True)
+        os.symlink(self.tmp.name, os.path.join(ws, "library", "raw", "link"))
+        for out in (os.path.join(ws, "library", "refs.json"), os.path.join(ws, "runs", "my-paper", "run.json"),
+                    os.path.join(ws, "library", "raw", "..", "refs.json"),
+                    os.path.join(ws, "library", "raw", "link", "x.json"), os.path.join(ws, "..", "evil.json"),
+                    "evil.json"):
+            before = os.path.exists(out)
+            code, err = self.search_out(out)
+            self.assertEqual(code, 1, out)
+            self.assertIn("WHAT:", err)
+            self.assertIn("library/raw/", err)
+            self.assertEqual(os.path.exists(out), before, out)
+
 
 if __name__ == "__main__":
     unittest.main()

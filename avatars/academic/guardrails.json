@@ -12,7 +12,7 @@
     {
       "id": "academic-drafts-readonly",
       "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
-      "match": "workspace/(runs/[^/]+/)?drafts/",
+      "match": "(?i)workspace/(runs/[^/]+/)?drafts/",
       "what": "Writing in drafts/ blocked",
       "why": "drafts/ holds the user's own writing for assignments and the dissertation; the assistant reviews it and never changes it.",
       "fix": "Put your comments in workspace/feedback/<draft-name>-feedback.md, or draft your own section in the run folder outside drafts/."
@@ -148,7 +148,7 @@
     {
       "id": "academic-code-shell",
       "tool": "^Bash$",
-      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bperl\\b|\\bpython3?\\b(?!\\s+-m\\s+ara\\b)|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b|\\b(?:cc|gcc|clang)\\b[^;&|\\n]*\\s-o\\b))[\\s\\S]*(?:(?<![\\w.-])(?:ara|scripts|templates|\\.claude|kernel)/|\\b(?:cd|pushd)\\s+[\\\"']?(?:\\./)?(?:ara|scripts|templates|\\.claude|kernel)(?![\\w.-]))",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bperl\\b|\\bpython3?\\b(?!\\s+-m\\s+ara\\b)|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b|\\b(?:cc|gcc|clang)\\b[^;&|\\n]*\\s-o\\b))[\\s\\S]*(?:(?<![\\w.-])(?i:ara|scripts|templates|\\.claude|kernel)/|\\b(?:cd|pushd)\\s+[\\\"']?(?:[^\\s;&|\\\"']*/)?(?i:ara|scripts|templates|\\.claude|kernel)(?![\\w.-]))",
       "what": "Shell write to the harness code blocked",
       "why": "ara/, scripts/, templates/, .claude/ and kernel/ hold the gates, the guard and the approval script; a shell write there would let a gate pass without its checks.",
       "fix": "Read the code with cat or git diff. Hand code changes off: bash scripts/avatar.sh handoff academic work \"<brief>\""

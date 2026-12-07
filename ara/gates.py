@@ -50,7 +50,7 @@ def gate_research_plan(slug):
     path = os.path.join(paths.run_dir(slug), "rq-brief.md")
     if not os.path.isfile(path):
         return [Problem("rq-brief.md is missing for run %s" % slug, "%s does not exist" % path,
-                        "copy templates/rq-brief.md to %s and fill every section" % path)]
+                        "run: python3 -m ara template rq-brief %s, then fill every section in %s" % (slug, path))]
     with open(path, encoding="utf-8") as f:
         sections = _sections(f.read())
     fill = "fill it in %s" % path
@@ -59,7 +59,7 @@ def gate_research_plan(slug):
         if name not in sections:
             problems.append(Problem("rq-brief.md has no '## %s' section" % name,
                                     "the brief needs all six headings: %s" % ", ".join(BRIEF_HEADINGS),
-                                    "add a line '## %s' and its content, see templates/rq-brief.md" % name))
+                                    "add a line '## %s' and its content, see templates/rq-brief.md (python3 -m ara template rq-brief <slug> writes it into a new run)" % name))
         elif not sections[name]:
             problems.append(Problem("rq-brief.md '## %s' section is empty" % name,
                                     "a section with only template hints or blank lines counts as empty", fill))
@@ -214,8 +214,8 @@ def gate_research(slug):
     brief = os.path.join(d, "brief.md")
     if not os.path.isfile(brief):
         problems.append(Problem("brief.md is missing for run %s" % slug, "%s does not exist" % brief,
-                                "copy templates/brief.md to %s and fill every section; build References with: "
-                                "python3 -m ara refs %s" % (brief, slug)))
+                                "run: python3 -m ara template brief %s, then fill every section in %s; build "
+                                "References with: python3 -m ara refs %s" % (slug, brief, slug)))
         return problems
     with open(brief, encoding="utf-8") as f:
         text = f.read()

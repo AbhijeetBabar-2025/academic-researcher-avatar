@@ -282,7 +282,9 @@ def check_quotes(slug):
         if not os.path.isfile(path):
             problems.append(Problem("quote %s: no stored full text for %s" % (qid, doi),
                                     "full-text quotes are checked against sources/%s.txt" % dslug,
-                                    "put the PDF in runs/%s/sources/ and run python3 -m ara corpus scan %s" % (slug, slug)))
+                                    "put the PDF in runs/%s/sources/ and run python3 -m ara corpus scan %s (the same scan "
+                                    "writes the text again when the PDF is recorded but its text file was deleted)"
+                                    % (slug, slug)))
             continue
         if path not in trusted:
             trusted[path] = _source_problem(slug, dslug, path)

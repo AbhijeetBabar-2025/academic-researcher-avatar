@@ -197,6 +197,7 @@ class GateResearchTest(unittest.TestCase):
     def test_missing_brief_fails(self):
         os.remove(os.path.join(self.d, "brief.md"))
         self.assertIn("brief.md", self.text())
+        self.assertIn("python3 -m ara template brief my-paper", self.text())
 
     def test_missing_section_fails(self):
         path = os.path.join(self.d, "brief.md")

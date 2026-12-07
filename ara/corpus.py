@@ -4,7 +4,8 @@ The PDFs are never modified. Extracted text goes to sources/<doi-slug>.txt (page
 sources/<pdf-stem>.txt when the PDF has no DOI, so the user can find it and add the DOI.
 
 Re-scans are idempotent: every row written here carries "file=<pdf name>" in its note, and a PDF whose name
-is already in a corpus row is skipped.
+is already in a corpus row is skipped, except that a recorded PDF whose text file was removed is extracted again
+(text and manifest entry rewritten).
 
 sources/manifest.json lists {pdf, pdf_sha256, txt, txt_sha256} for every text file the scan wrote (C2): quotes are
 checked only against text with an entry whose hashes still match, so a text file written any other way is not
@@ -68,20 +69,35 @@ def _same_text(path, text):
 
 def _backfill(slug, src, name, row):
     """Report line for a recorded PDF whose existing text has no manifest entry, after recording it when the text
-    equals a fresh extraction; None when there is nothing to do."""
+    equals a fresh extraction. A recorded PDF whose text file is gone is extracted again and its text and manifest
+    entry rewritten (N-I4). Returns (report line or None, True when a text file was written)."""
     stem = _doi_slug(row["doi"]) if row["doi"] else name[:-4]
     txt = stem + ".txt"
-    if not os.path.isfile(os.path.join(src, txt)) or manifest_entry(slug, txt):
-        return None
+    path = os.path.join(src, name)
+    if not os.path.isfile(os.path.join(src, txt)):
+        if row["reason_code"] == "OTHER" or ".." in name or "/" in name or os.path.islink(path) or not os.path.isfile(path):
+            return None, False  # the PDF was never readable, or its name is unsafe: no text was ever written
+        try:
+            text = "\f".join(pdf.extract(path))
+        except pdf.PdfProblem as p:
+            if p.reason == "PYPDF_MISSING":
+                raise
+            return "%s: %s is missing and %s could not be read again (%s)" % (name, txt, name, p.reason), False
+        with open(os.path.join(src, txt), "w", encoding="utf-8") as f:
+            f.write(text)
+        record_source(slug, name, txt)
+        return "%s: %s written again from the PDF and recorded in sources/manifest.json" % (name, txt), True
+    if manifest_entry(slug, txt):
+        return None, False
     try:
         text = "\f".join(pdf.extract(os.path.join(src, name)))
     except pdf.PdfProblem as p:
-        return "%s: %s not recorded in sources/manifest.json (%s)" % (name, txt, p.reason)
+        return "%s: %s not recorded in sources/manifest.json (%s)" % (name, txt, p.reason), False
     if _same_text(os.path.join(src, txt), text):
         record_source(slug, name, txt)
-        return "%s: %s recorded in sources/manifest.json" % (name, txt)
+        return "%s: %s recorded in sources/manifest.json" % (name, txt), False
     return ("%s: %s differs from %s: not trusted (the user deletes %s, then runs corpus scan again)"
-            % (name, txt, name, txt))
+            % (name, txt, name, txt)), False
 
 
 def _doi_slug(doi):
@@ -121,7 +137,8 @@ def scan(slug):
         at = index.get(name)
         if at is not None and not rows[at]["note"].startswith("TIMEOUT"):
             skipped += 1
-            line = _backfill(slug, src, name, rows[at]) if rows[at]["decision"] != "duplicate" else None
+            line, wrote = _backfill(slug, src, name, rows[at]) if rows[at]["decision"] != "duplicate" else (None, False)
+            texts += wrote
             if line:
                 lines.append(line)
             continue
