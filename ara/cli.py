@@ -11,6 +11,9 @@
   refs <slug> [--paper]   APA references of the included papers (--paper: only those paper.md cites)
   draft record <slug> <section>... | --all [--author ai|user]   note who wrote a paper.md section
   corpus scan <slug>
+  screen <slug> decide <row-id|doi> include|exclude|duplicate [--reason CODE] [--note TEXT] [--override]
+  screen <slug> import <file.csv> [--override]   batch decisions (id or doi, decision, reason, note); all or nothing
+  screen <slug> list [--undecided|--include|--exclude] [--json]
   quotes check <slug>
   gate <name> <slug>
   integrity <slug>        the nine integrity checks of paper.md; writes integrity-1.json/.md (exit 1 on FAIL)
@@ -240,6 +243,38 @@ def cmd_corpus(args):
     return 0
 
 
+def _print_applied(slug, n, overrides):
+    for o in overrides:
+        print(o)
+    print("screening.csv of %s: %d decision%s recorded%s; undecided rows left: %d" % (
+        slug, n, "" if n == 1 else "s", " (%d changed with --override)" % len(overrides) if overrides else "",
+        len(screening.listing(slug, "undecided"))))
+
+
+def cmd_screen(args):
+    if args.screen_cmd == "decide":
+        n, overrides = screening.decide(args.slug, [("command line", args.target, args.decision, args.reason, args.note)],
+                                        args.override)
+        _print_applied(args.slug, n, overrides)
+        if args.decision == "include":
+            print("next: python3 -m ara add <doi> for each included paper, then python3 -m ara prisma %s" % args.slug)
+        return 0
+    if args.screen_cmd == "import":
+        n, overrides = screening.decide(args.slug, screening.read_import(args.file), args.override)
+        _print_applied(args.slug, n, overrides)
+        return 0
+    rows = screening.listing(args.slug, args.which)
+    if args.json:
+        print(json.dumps(rows, indent=2, ensure_ascii=False))
+        return 0
+    print("%4s  %-9s  %-23s  %-4s  %-30s  %s" % ("id", "decision", "reason", "year", "doi", "title"))
+    for r in rows:
+        print("%4d  %-9s  %-23s  %-4s  %-30s  %s" % (r["id"], r["decision"] or "-", r["reason"] or "-", r["year"],
+                                                    r["doi"], r["title"][:70]))
+    print("%d row%s" % (len(rows), "" if len(rows) == 1 else "s"))
+    return 0
+
+
 def cmd_quotes(args):
     problems = evidence.check_quotes(args.slug)
     for p in problems:
@@ -379,6 +414,23 @@ def main(argv=None):
     co = sub.add_parser("corpus")
     csub = co.add_subparsers(dest="corpus_cmd", required=True)
     csub.add_parser("scan").add_argument("slug")
+    sc = sub.add_parser("screen")
+    sc.add_argument("slug")
+    scsub = sc.add_subparsers(dest="screen_cmd", required=True)
+    sd = scsub.add_parser("decide")
+    sd.add_argument("target", metavar="row-id|doi")
+    sd.add_argument("decision", choices=screening.DECISIONS)
+    sd.add_argument("--reason", default="", metavar="CODE")
+    sd.add_argument("--note", default="")
+    sd.add_argument("--override", action="store_true")
+    si = scsub.add_parser("import")
+    si.add_argument("file")
+    si.add_argument("--override", action="store_true")
+    sl = scsub.add_parser("list")
+    which = sl.add_mutually_exclusive_group()
+    for w in ("undecided", "include", "exclude"):
+        which.add_argument("--" + w, dest="which", action="store_const", const=w)
+    sl.add_argument("--json", action="store_true")
     qu = sub.add_parser("quotes")
     qsub = qu.add_subparsers(dest="quotes_cmd", required=True)
     qsub.add_parser("check").add_argument("slug")
@@ -405,7 +457,7 @@ def main(argv=None):
         ap.error("give one or more section names, or --all (not both)")
     try:
         return {"search": cmd_search, "prisma": cmd_prisma, "refs": cmd_refs, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
-                "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "template": cmd_template, "draft": cmd_draft, "corpus": cmd_corpus, "quotes": cmd_quotes, "gate": cmd_gate,
+                "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "template": cmd_template, "draft": cmd_draft, "corpus": cmd_corpus, "screen": cmd_screen, "quotes": cmd_quotes, "gate": cmd_gate,
                 "integrity": cmd_integrity, "recheck": cmd_recheck, "cost": cmd_cost}[args.cmd](args)
     except Problem as p:
         report(p)

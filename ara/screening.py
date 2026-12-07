@@ -1,5 +1,7 @@
 """Run screening: screening.csv rows with reason codes, and prisma.json counts derived from them."""
 import csv
+import glob
+import io
 import json
 import os
 import re
@@ -139,3 +141,208 @@ def prisma(slug):
         json.dump(data, f, indent=2)
         f.write("\n")
     return data
+
+
+# ara screen: decisions recorded one row at a time or as a batch, and a listing for people and for a UI.
+# A row id is the row's 1-based position among the data rows of screening.csv (the header is not a row).
+LIST_FIELDS = ["id", "doi", "title", "year", "venue", "decision", "reason", "note"]
+IMPORT_DECISION_COLUMNS = ("decision", "reason", "note")
+
+
+def _raw_records(slug):
+    """screening.csv as (header text, [(record text, row dict)]); each text is exactly the bytes read, line ending
+    included, so rows that are not changed are written back unchanged. A record ends where its quotes balance."""
+    p = _csv_path(slug)
+    if not os.path.isfile(p):
+        raise Problem("run %s has no screening.csv" % slug, "screening starts from the rows that ara search adds",
+                      "check the slug (python3 -m ara run status %s), then run: python3 -m ara search \"<phrase>\" "
+                      "--run %s --qid Q1" % (slug, slug))
+    with open(p, encoding="utf-8", newline="") as f:
+        lines = f.read().splitlines(True)
+    texts, cur = [], ""
+    for ln in lines:
+        cur += ln
+        if cur.count('"') % 2 == 0:
+            texts.append(cur)
+            cur = ""
+    if cur:
+        texts.append(cur)
+    if not texts:
+        raise Problem("screening.csv of %s is empty" % slug, "it needs the header %s" % ",".join(COLUMNS),
+                      "run python3 -m ara search with --run %s to recreate the rows" % slug)
+    header = next(csv.reader([texts[0]]))
+    if header != COLUMNS:
+        raise Problem("screening.csv of %s has the columns %s" % (slug, ",".join(header)),
+                      "ara screen writes only the columns %s" % ",".join(COLUMNS),
+                      "restore the header of runs/%s/screening.csv" % slug)
+    records = []
+    for t in texts[1:]:
+        vals = next(csv.reader([t]), [])
+        records.append([t, {c: (vals[i] if i < len(vals) else "") for i, c in enumerate(COLUMNS)}])
+    return texts[0], records
+
+
+def _row_text(row, ending):
+    buf = io.StringIO()
+    csv.DictWriter(buf, fieldnames=COLUMNS, lineterminator=ending).writerow(row)
+    return buf.getvalue()
+
+
+def _write_atomic(slug, header, records):
+    p = _csv_path(slug)
+    tmp = "%s.tmp.%d" % (p, os.getpid())
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="") as f:
+            f.write(header + "".join(t for t, _ in records))
+        os.replace(tmp, p)
+    except OSError as e:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise Problem("could not write screening.csv of %s: %s" % (slug, e),
+                      "decisions are written to a temporary file that then replaces screening.csv; nothing was changed",
+                      "check that runs/%s/ is writable and the disk has space, then run the command again" % slug)
+
+
+def _find(records, target):
+    """(index, None) for a row id or DOI, or (None, problem text)."""
+    target = (target or "").strip()
+    if re.match(r"^\d+$", target):
+        n = int(target)
+        if 1 <= n <= len(records):
+            return n - 1, None
+        return None, "row %s does not exist (rows are 1-%d)" % (target, len(records))
+    doi = library.norm_doi(target)
+    hits = [i for i, (_, r) in enumerate(records) if doi and library.norm_doi(r["doi"]) == doi]
+    if not hits:
+        return None, "no row has the DOI %s" % target
+    if len(hits) > 1:
+        return None, "the DOI %s is on rows %s; give the row id instead" % (target, ", ".join(str(i + 1) for i in hits))
+    return hits[0], None
+
+
+def check_decision(decision, reason, note):
+    """The problems of one decision (empty when valid), by the rules that counts() applies."""
+    bad = []
+    if decision not in DECISIONS:
+        return ["decision %r is not one of %s" % (decision, ", ".join(DECISIONS))]
+    if reason and reason not in REASON_CODES:
+        bad.append("reason %r is not a reason code (%s)" % (reason, ", ".join(REASON_CODES)))
+    elif decision == "exclude" and not reason:
+        bad.append("exclude needs a reason code (%s)" % ", ".join(REASON_CODES))
+    elif decision == "exclude" and reason == "DUPLICATE":
+        bad.append("a DUPLICATE is recorded with the decision duplicate, not exclude")
+    elif decision == "include" and reason:
+        bad.append("include takes no reason code")
+    elif decision == "duplicate" and reason not in ("", "DUPLICATE"):
+        bad.append("duplicate takes only the reason DUPLICATE")
+    if reason == "OTHER" and not note.strip():
+        bad.append("the reason OTHER needs a note saying why")
+    return bad
+
+
+def decide(slug, changes, override=False):
+    """Apply [(where, target, decision, reason, note)] all or nothing. `where` labels a change in Problems (a line of
+    an import file, or the command line); target is a row id, a DOI, or a ValueError saying why the line names no row. A row that already has a different decision changes only with override.
+    Returns (applied count, override texts). Raises one Problem listing every problem; then nothing is written."""
+    header, records = _raw_records(slug)
+    bad, plan, seen = [], [], {}
+    for where, target, decision, reason, note in changes:
+        decision, reason, note = (decision or "").strip(), (reason or "").strip(), (note or "").strip()
+        if decision == "duplicate" and not reason:
+            reason = "DUPLICATE"
+        idx, miss = (None, str(target)) if isinstance(target, ValueError) else _find(records, target)
+        errs = ([miss] if miss else []) + check_decision(decision, reason, note)
+        if idx is not None and idx in seen:
+            errs.append("row %d is already decided by %s" % (idx + 1, seen[idx]))
+        if errs:
+            bad.append("%s: %s" % (where, "; ".join(errs)))
+            continue
+        seen[idx] = where
+        row = records[idx][1]
+        if row["decision"] and (row["decision"], row["reason_code"]) != (decision, reason) and not override:
+            bad.append("%s: row %d (%s) is already decided %s%s; add --override to change it"
+                       % (where, idx + 1, row["doi"] or row["title"], row["decision"],
+                          " " + row["reason_code"] if row["reason_code"] else ""))
+            continue
+        plan.append((idx, decision, reason, note))
+    if bad:
+        raise Problem("no screening decision was recorded for %s: %s" % (slug, " | ".join(bad)),
+                      "decisions are validated together and written all or nothing, so screening.csv stays countable",
+                      "fix the decisions named above (row ids: python3 -m ara screen %s list) and run the command "
+                      "again; reason codes: %s (OTHER needs a note)" % (slug, ", ".join(REASON_CODES)))
+    overrides = []
+    for idx, decision, reason, note in plan:
+        text, row = records[idx]
+        if row["decision"] and (row["decision"], row["reason_code"]) != (decision, reason):
+            overrides.append("override row %d (%s): %s%s -> %s%s" % (
+                idx + 1, row["doi"] or row["title"], row["decision"], " " + row["reason_code"] if row["reason_code"] else "",
+                decision, " " + reason if reason else ""))
+        new = dict(row, decision=decision, reason_code=reason, note=note)
+        if new != row:
+            ending = text[len(text.rstrip("\r\n")):] or "\n"
+            records[idx] = [_row_text(new, ending), new]
+    if plan:
+        _write_atomic(slug, header, records)
+    return len(plan), overrides
+
+
+def read_import(path):
+    """[(where, target, decision, reason, note)] from a decisions CSV with columns id and/or doi, decision, reason,
+    note. Each line names exactly one row, by id or by DOI."""
+    fix = "give a CSV with the header id,doi,decision,reason,note (id or doi may be left out), one decision per line"
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            reader = csv.DictReader(f)
+            cols = reader.fieldnames or []
+            lines = list(reader)
+    except (OSError, UnicodeDecodeError, csv.Error) as e:
+        raise Problem("cannot read decisions from %s" % path, str(e), fix)
+    if "decision" not in cols or not ({"id", "doi"} & set(cols)):
+        raise Problem("%s has the columns %s" % (path, ",".join(cols)),
+                      "a decisions file needs a decision column and an id or doi column", fix)
+    out = []
+    for n, r in enumerate(lines, start=2):
+        rid, doi = (r.get("id") or "").strip(), (r.get("doi") or "").strip()
+        if rid and doi:
+            target = ValueError("give the row id or the DOI, not both")
+        elif not (rid or doi):
+            target = ValueError("no row id or DOI")
+        else:
+            target = rid or doi
+        out.append(("line %d" % n, target, r.get("decision"), r.get("reason"), r.get("note")))
+    return out
+
+
+def _venues(slug):
+    """DOI -> venue: the library's journal, else the journal in the run's raw search files."""
+    v = {}
+    for p in sorted(glob.glob(os.path.join(paths.run_dir(slug), "raw", "*.json"))):
+        try:
+            with open(p, encoding="utf-8") as f:
+                results = json.load(f).get("results") or []
+        except (OSError, ValueError, AttributeError):
+            continue
+        for r in results:
+            if isinstance(r, dict) and r.get("doi") and r.get("journal"):
+                v.setdefault(library.norm_doi(r["doi"]), r["journal"])
+    for rec in library.load():
+        if rec.get("doi") and rec.get("journal"):
+            v[library.norm_doi(rec["doi"])] = rec["journal"]
+    return v
+
+
+def listing(slug, which=None):
+    """[{id, doi, title, year, venue, decision, reason, note}] for ara screen list; which is None, undecided, include
+    or exclude."""
+    _, records = _raw_records(slug)
+    venues = _venues(slug)
+    out = []
+    for i, (_, r) in enumerate(records, start=1):
+        if which == "undecided" and r["decision"] or which in DECISIONS and r["decision"] != which:
+            continue
+        out.append({"id": i, "doi": r["doi"], "title": r["title"], "year": r["year"],
+                    "venue": venues.get(library.norm_doi(r["doi"]), "") if r["doi"] else "",
+                    "decision": r["decision"], "reason": r["reason_code"], "note": r["note"]})
+    return out
