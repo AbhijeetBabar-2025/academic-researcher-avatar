@@ -21,7 +21,7 @@ runs/<slug>/run.json (1) ──► (n) approvals/<name>.json, cost.jsonl lines, 
 | year_from, year_to | int | search window |
 | citation_style | enum | apa7 (only value in v1) |
 | drafting | bool | default true |
-| disclosure | object | {ai_drafting: bool, statement: string}; required when drafting is true |
+| disclosure | object | {ai_drafting: bool, statement: string}; required when drafting is true, and then the statement must not be blank |
 | loops | object | {draft_retries: 0-3, revisions: 0-2, frozen: bool} |
 | token_cap | int | per-run cap for the cost meter |
 
@@ -167,14 +167,18 @@ Parsed by `ara/paper.py`: UTF-8 (a BOM is allowed), CRLF read as LF. A quote lin
 comment; any other comment starting with `q:` is a Problem whose FIX gives `<!-- q:Q1 --> <!-- q:Q2 -->`; other comments
 are ignored. A link on a line of its own belongs to the paragraph above. Gap tags follow the outline's rules. A
 paragraph is a blank-line separated block of non-heading lines. A stray `# ` line inside a section stays in that section
-(its hash includes it) and counts as a second title. Words are the tokens `[^\W_]+(?:['’-][^\W_]+)*` of paragraph prose:
+(its hash includes it) and counts as a second title. A heading is `#`s, a space, then text: a line of `#`s followed
+directly by text (`#Remote work…`, `##Results`) is a Problem naming the line. Only the `# ` title, comments and blank
+lines may come before the first `## ` section; any other text there is a Problem ("text before the first section"), as
+no rule would check, count or hash it. Words are the tokens `[^\W_]+(?:['’-][^\W_]+)*` of paragraph prose:
 comments, gap tags, headings, the title, the disclosure and the references are not counted.
 
 **Section hash**: the sha-256 of a `## ` section's text after its heading, up to the next `## `: comments kept, trailing
 whitespace stripped from each line, leading and trailing blank lines dropped, lines joined with LF, UTF-8.
 
 `ara gate draft <slug>` checks:
-1. paper.md exists and is UTF-8, with no code fence and no unclosed `<!--`.
+1. paper.md exists and is UTF-8, with no code fence, no unclosed `<!--`, no text before the first section and no
+   heading without a space after its `#`s.
 2. Exactly one `# ` title.
 3. The `## ` sections are the outline's sections in the same order (names compared trimmed and case-insensitively),
    then `AI Use Disclosure`, then `References` last. A missing section (the Problem names the expected order), an extra
@@ -187,16 +191,22 @@ whitespace stripped from each line, leading and trailing blank lines dropped, li
    `[MATERIAL GAP: …]` tag; the Introduction and Conclusion may have uncited framing paragraphs.
 7. Each section keeps at least as many well-formed gap tags as its outline section has `[MATERIAL GAP: …]` claims (a gap
    cannot be filled here: new evidence would change quotes.csv, a research approval input). A gap tag without text or
-   in the wrong case is a Problem.
+   in the wrong case is a Problem. Every gap tag must match a gap text of the same outline section (whitespace
+   normalised, case ignored); an unmatched tag is a Problem whose FIX says a new gap needs a new outline and a new plan
+   approval. Whether the prose around a matched gap claims more than the gap allows (an invented number next to a kept
+   tag) is a semantic question this gate cannot answer: it is left to the integrity gate.
 8. The body word total is within ±10% of run.json `target_words` (3000 allows 2700 to 3300).
 9. `## References` equals `ara refs <slug> --paper` line for line (whitespace normalised), and
    `citecheck.verify_file(paper, library, matrix, suffix_dois=included)` adds no Problem.
-10. With `drafting` true, `## AI Use Disclosure` contains `disclosure.statement` verbatim (whitespace normalised). With
+10. With `drafting` true, `disclosure.statement` must not be blank (its FIX: the user sets it, which means every
+    approval is given again), and the visible text of `## AI Use Disclosure` (comments aside, subheadings included)
+    equals the statement after whitespace is normalised: nothing may be added to qualify or contradict it. With
     `drafting` false, any provenance line with `author: ai` is a Problem.
 11. provenance.jsonl exists, is UTF-8 and every line is valid (below). For every outline section in paper.md, the latest
     line for that section holds the section's current sha-256; otherwise the Problem names the section and its FIX says:
     run `python3 -m ara draft record <slug> "<Section>"` when the AI drafted the change, or stop and tell the user to
-    run it with `--author user` when the user edited it (with drafting off, only the second).
+    run it with `--author user` when the user edited it (with drafting off, only the second). The Problem names the
+    previous author; when it is the user, the FIX starts with "stop and ask the user".
 12. The plan gate passes in the same mode (its Problems are passed through prefixed `plan gate: `), and
     `approvals/plan.json` is a current human approval of the plan (inputs: the research inputs and outline.md).
 
@@ -208,8 +218,19 @@ never fails the gate. There is no human approval after the draft: the next gate 
 `python3 -m ara draft record <slug> <Section>... | --all [--author ai|user]` (`--all`: every outline section; the default
 author is `ai`). `section` is the paper's own spelling, `sha256` the section hash above, `words` its word count, `ts` an
 ISO UTC time. Every name is checked before anything is written, so a wrong name writes nothing. Only `ara draft record`
-writes the file; the agent never records `--author user` (the user runs that for their own edits). The draft gate reads
-the latest line per section.
+writes the file. The draft gate reads the latest line per section.
+
+`--author user` is the user's own statement that they wrote the text. **Enforced:** before it writes, `record_many`
+(so the CLI and any Python caller) shows the sections on the controlling terminal (`/dev/tty`) and writes only when
+the answer there is `y`, as `scripts/stage.sh` confirms approvals. With no terminal (the assistant's commands have
+none) it is refused with a Problem telling the user to run it in their own terminal; there is no environment variable
+or file that skips the question (the tests answer through a real pseudo-terminal or replace the terminal function).
+**Best effort (guard only):** the guard denies `--author user` on the command line, pseudo-terminal tools (`pty`,
+`script`, `expect`, `unbuffer`, `socat`) that could type the answer, and shell writes to provenance.jsonl; a script
+file the agent writes and then runs can still append a line directly (see SECURITY.md).
+`--all` refuses to record a section as `ai` when its latest line is `user`; such a section is recorded as `ai` only
+when it is named, and the output says who wrote its last recorded version. A missing or invalid provenance.jsonl
+after drafting has begun is a reason to stop and ask the user, never to re-record every section.
 
 ### integrity-N.json (generated by `ara gate integrity`)
 `{verdict: PASS|FAIL, ts, paper_sha256, checks: [{id, name, passed: int, failed: int}], failures: [{check, location, what, why, fix}], checker_notes: [{location, judgement, note}]}`

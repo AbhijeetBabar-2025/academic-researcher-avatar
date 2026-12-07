@@ -20,7 +20,7 @@ Why: the user asked for a draft to learn from and edit; honesty about authorship
 `/paper new|status|next` (`.claude/commands/paper.md`) drives a run through the stages; each has a gate:
 `python3 -m ara gate <name> <slug>`. Stage 1 is intake -> research-plan -> (user approves) -> search -> screen ->
 matrix -> quotes -> brief -> research gate -> (user approves); stage 2 is outline -> plan gate -> (user approves);
-stage 3 is draft -> draft gate (no approval; the integrity gate comes next, in step 4).
+stage 3 is draft -> draft gate (no approval; the integrity gate comes in the next milestone, not built yet).
 Approvals are files written only by the user, in their own terminal (not as `!`), with
 `bash scripts/stage.sh approve <slug> <name>` (or `reapprove` after an input changed); never run it, never write
 `approvals/`. Stop and tell the user the exact line. The approval re-runs the gate in strict mode (no fixtures, PDFs
@@ -83,12 +83,14 @@ commit it before approving (uncommitted changes are not used; scripts/ or kernel
   themes, say so plainly.
 - Outline claims come only from the matrix and quotes; missing evidence is tagged `[MATERIAL GAP: ...]`, never invented.
 - `workspace/library/` is written only by `python3 -m ara`.
-- Draft stage: write `runs/<slug>/paper.md` from `python3 -m ara template paper <slug>`, one section at a time, only
+- Draft stage: write `workspace/runs/<slug>/paper.md` from `python3 -m ara template paper <slug>`, one section at a time, only
   from the outline's claims and quotes: a cited paragraph has `(Author, Year) <!-- q:Qn -->` (citation from `ara cite`).
-  Gap tags stay. After each section run `python3 -m ara draft record <slug> "<Section>"`; References are
+  Gap tags stay, word for word as in the outline; never add one. After each section run `python3 -m ara draft record <slug> "<Section>"`; References are
   `python3 -m ara refs <slug> --paper`; then `python3 -m ara gate draft <slug>` until it prints no Problems.
-  `provenance.jsonl` is written only by `ara draft record`. Never pass `--author user`: when the gate says the user
-  edited a section, tell them to run `python3 -m ara draft record <slug> "<Section>" --author user` themselves.
+  `provenance.jsonl` is written only by `ara draft record`. Never pass `--author user`: it asks the user to confirm on
+  their terminal and is refused without one. When the gate says the user edited a section, tell them to run
+  `python3 -m ara draft record <slug> "<Section>" --author user` in their own terminal. Never relabel a section the
+  user wrote; if provenance.jsonl is missing or invalid after drafting began, stop and ask the user.
 - Data analysis: put scripts beside the run and write outputs with the code that made them, so every number
   reproduces. New packages need the user's approval (the guard asks).
 - Write only inside `workspace/` and `avatars/academic/`. Never `git add` anything under `workspace/`.
