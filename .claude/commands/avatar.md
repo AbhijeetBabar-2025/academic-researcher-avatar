@@ -3,9 +3,13 @@ description: Switch, list, create or inspect harness avatars (list | status | sw
 argument-hint: list | status | switch <name> | new <name> "<description>" | handoffs
 ---
 
-Run `bash scripts/avatar.sh $ARGUMENTS` from the repo root and show the output.
+If the command is `switch <name>`, do not run it: switching is the human's decision and the guard blocks it
+(rule `core-avatar-switch`). Tell the human to run `bash scripts/avatar.sh switch <name>` in their own
+terminal (not as `!`: the sandbox denies writes to `.harness/`), then continue with the steps below once they confirm.
 
-If the command was `switch` and it succeeded:
+Otherwise run `bash scripts/avatar.sh $ARGUMENTS` from the repo root and show the output.
+
+After the human has switched:
 1. Read `avatars/<name>/INSTRUCTIONS.md`, `progress.md` and `feature_list.json` now.
    The CLAUDE.md import only refreshes in a new session, but the hooks already enforce
    the new avatar's guardrails from the next tool call.

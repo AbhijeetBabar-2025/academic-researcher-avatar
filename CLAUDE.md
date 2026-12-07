@@ -15,7 +15,7 @@ rules, never loosen them.
 
 @.harness/active/INSTRUCTIONS.md
 
-If the line above shows no avatar, run `bash scripts/avatar.sh switch work` (or `make setup`).
+If the line above shows no avatar, ask the human to run `make setup` in their own terminal.
 Switch with `/avatar switch <name>`; list with `/avatar list`.
 
 ### Hard rules (enforced by hooks in `kernel/hooks/`, not by this text)

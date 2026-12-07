@@ -29,6 +29,15 @@ ARA="python3 -m ara"
 
 echo "guardrails (must block and must allow)"
 check "academic avatar validates" bash "$H/scripts/avatar.sh" validate academic
+# kernel v0.2.0 rules use "field": "plain" (quote-stripped command); an avatar rule may use it too
+P="$H/avatars/plain-probe"; cp -R "$A" "$P"
+jq '.name = "plain-probe"' "$A/avatar.json" > "$P/avatar.json"
+jq '.deny += [{id:"plain-probe-rule", tool:"^Bash$", match:"probe", field:"plain", what:"w", why:"y", fix:"f"}]' \
+  "$A/guardrails.json" > "$P/guardrails.json"
+check "validate accepts an avatar rule with field plain" bash "$H/scripts/avatar.sh" validate plain-probe
+jq '.deny[-1].field = "bogus"' "$P/guardrails.json" > "$P/g.tmp" && mv "$P/g.tmp" "$P/guardrails.json"
+check "validate still refuses an unknown field" sh -c '! bash "$1/scripts/avatar.sh" validate plain-probe' _ "$H"
+rm -rf "$P"
 echo "  academic-write-scope"
 expect "denies writes outside workspace/ and avatars/academic/" deny "$(file_call Write "$H/src/app.py")"
 expect "denies editing the ara package" deny "$(file_call Edit "$H/ara/cli.py")"
