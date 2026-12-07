@@ -14,6 +14,8 @@
   quotes check <slug>
   gate <name> <slug>
   integrity <slug>        the nine integrity checks of paper.md; writes integrity-1.json/.md (exit 1 on FAIL)
+  integrity pairs <slug>  JSON of each linked paragraph and its quotes (what the integrity-checker reads)
+  integrity notes <slug> <file>   store the checker's [{location, judgement, note}]; the verdict never changes
   recheck <slug>          included references against live Crossref (run by stage.sh approve)
   cost <slug> <transcript>...
 """
@@ -266,6 +268,21 @@ def cmd_gate(args):
 
 
 def cmd_integrity(args):
+    if args.words[0] == "pairs":
+        print(json.dumps(integrity.pairs(args.words[1]), indent=2, ensure_ascii=False))
+        return 0
+    if args.words[0] == "notes":
+        slug, path = args.words[1:]
+        try:
+            with open(path, encoding="utf-8") as f:
+                notes = json.load(f)
+        except (OSError, ValueError) as e:
+            raise Problem("cannot read checker notes from %s" % path, str(e),
+                          "write the checker's JSON list to that file, then run this again")
+        stored = integrity.store_notes(slug, notes)
+        print("stored %d checker note(s) in %s of %s; the verdict is unchanged" % (len(stored), integrity.REPORT, slug))
+        return 0
+    args.slug = args.words[0]
     draft = gates.gate_draft(args.slug)
     blocking = [p for p in draft if not integrity.is_gap_problem(p)]
     if blocking:
@@ -368,7 +385,8 @@ def main(argv=None):
     g = sub.add_parser("gate")
     g.add_argument("name")
     g.add_argument("slug")
-    sub.add_parser("integrity").add_argument("slug")
+    it = sub.add_parser("integrity", usage="ara integrity <slug> | pairs <slug> | notes <slug> <file>")
+    it.add_argument("words", nargs="+", metavar="args")
     sub.add_parser("recheck").add_argument("slug")
     c = sub.add_parser("cost")
     c.add_argument("slug")
@@ -381,6 +399,8 @@ def main(argv=None):
             ap.error("--qid only applies with --run <slug>")
         if args.run and args.out:
             ap.error("--out cannot be combined with --run (raw files go to runs/<slug>/raw/)")
+    if args.cmd == "integrity" and len(args.words) != {"pairs": 2, "notes": 3}.get(args.words[0], 1):
+        ap.error("integrity takes <slug>, pairs <slug>, or notes <slug> <file>")
     if args.cmd == "draft" and bool(args.all) == bool(args.sections):
         ap.error("give one or more section names, or --all (not both)")
     try:

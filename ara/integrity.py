@@ -1,8 +1,9 @@
 """Integrity gate 1: nine deterministic checks of paper.md against the library, quotes.csv and the stored sources.
 
 run_checks(slug) builds the report (integrity-N.json shape plus `inputs`); write(slug, report) writes integrity-1.json,
-integrity-1.md and a line of integrity-1.history.jsonl; gate(slug) is `ara gate integrity`. Checker notes (the
-sub-agent's) are advisory and never change the verdict."""
+integrity-1.md and a line of integrity-1.history.jsonl; gate(slug) is `ara gate integrity`. pairs(slug) is what the
+integrity-checker sub-agent reads; store_notes(slug, notes) keeps its judgements in checker_notes, which are advisory
+and never change the verdict."""
 import csv
 import datetime
 import hashlib
@@ -28,6 +29,8 @@ REPORT = "integrity-1.json"
 REPORT_MD = "integrity-1.md"
 HISTORY = "integrity-1.history.jsonl"
 STOP_AFTER = 3
+JUDGEMENTS = ("supported", "partial", "unsupported")
+NOTE_KEYS = ("location", "judgement", "note")
 INPUT_FILES = ["quotes.csv", "outline.md", "screening.csv"]
 INLINE_MIN_WORDS = 3
 INLINE = re.compile(r'"([^"]+)"|“([^”]+)”')
@@ -391,6 +394,62 @@ def write(slug, report):
     with open(os.path.join(d, HISTORY), "a", encoding="utf-8") as f:
         f.write(json.dumps({"ts": report["ts"], "paper_sha256": report["paper_sha256"],
                             "verdict": report["verdict"]}, sort_keys=True) + "\n")
+
+
+def pairs(slug):
+    """Each body paragraph with a quote link: {location, paragraph (comments stripped), quotes: [{id, doi, quote}]},
+    for the integrity-checker sub-agent to judge. Link ids not in quotes.csv are left out (QUOTE_IN_SOURCE fails them)."""
+    quotes = _quotes(slug)
+    out = []
+    for s, i, p in _paragraphs(paper.read(slug)):
+        if p.links:
+            out.append({"location": _where(s, i), "paragraph": p.text,
+                        "quotes": [{"id": q, "doi": quotes[q][0], "quote": quotes[q][1]}
+                                   for q in p.links if q in quotes]})
+    return out
+
+
+def store_notes(slug, notes):
+    """Validate the sub-agent's [{location, judgement, note}] against pairs(slug) and store them as checker_notes of
+    integrity-1.json (and integrity-1.md). Nothing else in the report changes: notes never decide the verdict."""
+    fix = ("give a JSON list of {\"location\", \"judgement\", \"note\"}: location from python3 -m ara integrity pairs %s, "
+           "judgement one of %s, note one line" % (slug, ", ".join(JUDGEMENTS)))
+    why = "checker notes must name a paragraph the checker was shown and use the fixed judgements"
+    path = os.path.join(paths.run_dir(slug), REPORT)
+    if not os.path.isfile(path):
+        raise Problem("run %s has no %s" % (slug, REPORT), "notes are stored in the report of ara integrity",
+                      "run: python3 -m ara integrity %s" % slug)
+    try:
+        with open(path, encoding="utf-8") as f:
+            report = json.load(f)
+        if not isinstance(report, dict):
+            raise ValueError("not an object")
+    except ValueError as e:
+        raise Problem("%s of %s is not valid JSON" % (REPORT, slug), str(e),
+                      "it is generated: run python3 -m ara integrity %s" % slug)
+    if not isinstance(notes, list):
+        raise Problem("checker notes are not a JSON list", why, fix)
+    where = {x["location"] for x in pairs(slug)}
+    clean = []
+    for n, item in enumerate(notes, start=1):
+        if not isinstance(item, dict) or sorted(item) != sorted(NOTE_KEYS):
+            raise Problem("checker note %d does not have exactly the keys %s" % (n, ", ".join(NOTE_KEYS)), why, fix)
+        if item["judgement"] not in JUDGEMENTS:
+            raise Problem("checker note %d has judgement %r" % (n, item["judgement"]), why, fix)
+        if item["location"] not in where:
+            raise Problem("checker note %d names location %r, which is not in the pairs" % (n, item["location"]),
+                          why, fix)
+        note = " ".join(item["note"].split()) if isinstance(item["note"], str) else ""
+        if not note:
+            raise Problem("checker note %d has an empty note" % n, why, fix)
+        clean.append({"location": item["location"], "judgement": item["judgement"], "note": note})
+    report["checker_notes"] = clean
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    with open(os.path.join(paths.run_dir(slug), REPORT_MD), "w", encoding="utf-8") as f:
+        f.write(markdown(report))
+    return clean
 
 
 def failures_in_a_row(slug):

@@ -380,6 +380,105 @@ class IntegrityTest(unittest.TestCase):
         self.assertIn("draft gate: ", report["failures"][-1]["what"])
         self.assertEqual([c["failed"] for c in report["checks"] if c["id"] == "GAPS_RESOLVED"], [1])
 
+    # checker pairs and notes (the sub-agent's advisory judgements)
+    def notes_file(self, notes):
+        path = os.path.join(self.tmp.name, "checker-notes.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(notes if isinstance(notes, str) else json.dumps(notes))
+        return path
+
+    def saved(self):
+        with open(self.path("integrity-1.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_pairs(self):
+        code, out, err = self.cli("integrity", "pairs", SLUG)
+        self.assertEqual(code, 0, err)
+        pairs = json.loads(out)
+        self.assertEqual([p["location"] for p in pairs],
+                         ["Introduction ¶1", "Satisfaction ¶1", "Satisfaction ¶2", "Isolation ¶1", "Isolation ¶2",
+                          "Conclusion ¶1"])
+        first = pairs[1]
+        self.assertEqual(sorted(first), ["location", "paragraph", "quotes"])
+        self.assertNotIn("<!--", first["paragraph"])
+        self.assertIn("Smith (2020) found that", first["paragraph"])
+        self.assertEqual(first["quotes"], [{"id": "Q1", "doi": "10.1234/aaa", "quote": integrity._quotes(SLUG)["Q1"][1]}])
+        self.assertEqual(pairs[2]["quotes"][0]["id"], "Q3")
+
+    def test_notes_unsupported_leave_pass_as_pass(self):
+        self.assertEqual(self.cli("integrity", SLUG)[0], 0)
+        before = self.saved()
+        notes = [{"location": "Satisfaction ¶1", "judgement": "unsupported", "note": "the quote is about another group"},
+                 {"location": "Isolation ¶2", "judgement": "partial", "note": "COVID-19 is not in the quote"}]
+        code, out, err = self.cli("integrity", "notes", SLUG, self.notes_file(notes))
+        self.assertEqual(code, 0, out + err)
+        after = self.saved()
+        self.assertEqual(after["checker_notes"], notes)
+        for key in ("verdict", "ts", "paper_sha256", "inputs", "checks", "failures"):
+            self.assertEqual(after[key], before[key], key)
+        self.assertEqual(after["verdict"], "PASS")
+        with open(self.path("integrity-1.md"), encoding="utf-8") as f:
+            md = f.read()
+        self.assertIn("**Verdict: PASS**", md)
+        self.assertIn("- Satisfaction ¶1 (unsupported): the quote is about another group", md)
+        with open(self.path("integrity-1.history.jsonl"), encoding="utf-8") as f:
+            self.assertEqual(len(f.read().splitlines()), 1)
+        self.assertEqual(self.gate(), [])
+        self.assertEqual(self.cli("gate", "integrity", SLUG)[0], 0)
+
+    def test_notes_leave_fail_as_fail(self):
+        self.edit("47% preferred", "48% preferred")
+        self.assertEqual(self.cli("integrity", SLUG)[0], 1)
+        before = self.saved()
+        notes = [{"location": "Satisfaction ¶2", "judgement": "supported", "note": "the quote gives the share"}]
+        self.assertEqual(self.cli("integrity", "notes", SLUG, self.notes_file(notes))[0], 0)
+        after = self.saved()
+        self.assertEqual(after["verdict"], "FAIL")
+        self.assertEqual(after["failures"], before["failures"])
+        self.assertTrue(self.gate())
+
+    def test_notes_invalid_judgement(self):
+        self.assertEqual(self.cli("integrity", SLUG)[0], 0)
+        before = self.saved()
+        notes = [{"location": "Satisfaction ¶1", "judgement": "fine", "note": "x"}]
+        code, out, err = self.cli("integrity", "notes", SLUG, self.notes_file(notes))
+        self.assertEqual(code, 1)
+        self.assertIn("judgement", err)
+        self.assertEqual(self.saved(), before)
+
+    def test_notes_unknown_location(self):
+        self.assertEqual(self.cli("integrity", SLUG)[0], 0)
+        before = self.saved()
+        notes = [{"location": "Satisfaction ¶9", "judgement": "supported", "note": "x"}]
+        code, out, err = self.cli("integrity", "notes", SLUG, self.notes_file(notes))
+        self.assertEqual(code, 1)
+        self.assertIn("Satisfaction ¶9", err)
+        self.assertEqual(self.saved(), before)
+
+    def test_notes_bad_shape(self):
+        self.assertEqual(self.cli("integrity", SLUG)[0], 0)
+        before = self.saved()
+        for bad in ("{not json", {"location": "Satisfaction ¶1"},
+                    [{"location": "Satisfaction ¶1", "judgement": "supported"}],
+                    [{"location": "Satisfaction ¶1", "judgement": "supported", "note": "x", "verdict": "FAIL"}],
+                    [{"location": "Satisfaction ¶1", "judgement": "supported", "note": "  "}]):
+            code, out, err = self.cli("integrity", "notes", SLUG, self.notes_file(bad))
+            self.assertEqual(code, 1, bad)
+        self.assertEqual(self.saved(), before)
+
+    def test_notes_without_report(self):
+        notes = [{"location": "Satisfaction ¶1", "judgement": "supported", "note": "x"}]
+        code, out, err = self.cli("integrity", "notes", SLUG, self.notes_file(notes))
+        self.assertEqual(code, 1)
+        self.assertIn("integrity-1.json", err)
+        self.assertFalse(os.path.exists(self.path("integrity-1.json")))
+
+    def test_integrity_subcommand_usage_errors_exit_2(self):
+        for argv in (["integrity", "pairs"], ["integrity", "notes", SLUG], ["integrity", "a", "b"]):
+            with self.assertRaises(SystemExit) as cm, contextlib.redirect_stderr(io.StringIO()):
+                cli.main(argv)
+            self.assertEqual(cm.exception.code, 2, argv)
+
     def test_ts_is_utc_seconds(self):
         self.assertRegex(self.report()["ts"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 
