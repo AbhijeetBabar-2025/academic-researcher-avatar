@@ -24,7 +24,9 @@ stage 3 is draft -> draft gate (no approval); stage 4 is integrity -> integrity 
 comes in the next milestone, not built yet).
 Approvals are files written only by the user, in their own terminal (not as `!`), with
 `bash scripts/stage.sh approve <slug> <name>` (or `reapprove` after an input changed); never run it, never write
-`approvals/`. Stop and tell the user the exact line. The approval re-runs the gate in strict mode (no fixtures, PDFs
+`approvals/`. Stop and tell the user the exact line. When the user says they have approved, run `python3 -m ara run status <slug>`
+and continue only if that approval shows `given`; otherwise tell them in one plain line that nothing was written, and
+to look for the `WHAT:` line and answer `y`. The approval re-runs the gate in strict mode (no fixtures, PDFs
 re-extracted) and records hashes of its inputs, so a later edit to rq-brief.md or the brief needs a reapproval.
 The approval runs the code of the last commit, not the working tree: if code changed, tell the user to review and
 commit it before approving (uncommitted changes are not used; scripts/ or kernel/ changes make it refuse).

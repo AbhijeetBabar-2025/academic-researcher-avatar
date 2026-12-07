@@ -150,6 +150,30 @@ class RunTest(unittest.TestCase):
         self.assertIn("stale", out)
         self.assertIn("reapprove", out)
 
+    # I5: each approval shows when it was given, so a reapproval is visibly newer than the request
+    def test_status_shows_each_approval_time(self):
+        d = run.new("my-paper", self.intake())
+        with open(os.path.join(d, "rq-brief.md"), "w", encoding="utf-8") as f:
+            f.write("x\n")
+        inputs = {n: run.file_sha(os.path.join(d, n)) for n in run.APPROVAL_INPUTS["research-plan"]}
+        with open(os.path.join(d, "approvals", "research-plan.json"), "w", encoding="utf-8") as f:
+            json.dump({"stage": "research-plan", "approved_by": "human", "ts": "2026-12-07T21:24:42Z",
+                       "inputs": inputs}, f)
+        out = run.status("my-paper")
+        self.assertIn("  approval research-plan  given at 2026-12-07T21:24:42Z", out)
+        self.assertIn("  approval research       waiting", out)
+        with open(os.path.join(d, "rq-brief.md"), "w", encoding="utf-8") as f:
+            f.write("changed\n")
+        out = "\n".join(run.status("my-paper"))
+        self.assertIn("approval research-plan  given at 2026-12-07T21:24:42Z, stale (rq-brief.md changed)", out)
+
+    def test_status_approval_without_a_time(self):
+        d = run.new("my-paper", self.intake())
+        with open(os.path.join(d, "approvals", "research-plan.json"), "w", encoding="utf-8") as f:
+            json.dump({"stage": "research-plan", "approved_by": "human"}, f)
+        out = "\n".join(run.status("my-paper"))
+        self.assertIn("approval research-plan  given at an unknown time, stale", out)
+
     def test_approved_unknown_name_refused(self):
         run.new("my-paper", self.intake())
         for name in ("draft", "../run", "a/b"):
