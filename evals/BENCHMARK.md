@@ -1,7 +1,8 @@
 # Benchmark protocol (DRAFT, not approved)
 
-Status: topics and pilot budget approved by the user (2026-12-06). Still needed before any run: ARS install approval
-and the per-system cost cap (set after the pilot). Feature `ara-0b5` stays `blocked` until then.
+Status: topics, pilot budget and ARS install approved by the user (2026-12-06). ARS is installed at
+`~/Documents/work/ars-benchmark-sandbox` (commit 28a5f9f, plugin 3.24.5, QUICKSTART project install). Still needed before
+any run: the per-system cost cap (set after the pilot). Feature `ara-0b5` stays `blocked` until then.
 
 Purpose: back the PRD success claim with a published comparison of ARA, plain Claude and ARS on the same topics.
 Motivation: ARS's own showcase had problems in 21 of 68 references (31%) after three automated integrity rounds
