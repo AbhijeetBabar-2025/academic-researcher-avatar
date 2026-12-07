@@ -137,7 +137,7 @@ class RunTest(unittest.TestCase):
     def test_template_writes_each_template_into_the_run(self):
         d = run.new("my-paper", self.intake())
         repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        for name in ("rq-brief", "brief"):
+        for name in ("rq-brief", "brief", "outline"):
             code, out, _ = self.template(name, "my-paper")
             self.assertEqual(code, 0, name)
             with open(os.path.join(repo, "templates", name + ".md"), encoding="utf-8") as f, \

@@ -5,7 +5,7 @@ import json
 import os
 import re
 
-from ara import apa, citecheck, evidence, library, paths, run, screening
+from ara import apa, citecheck, evidence, library, outline, paths, run, screening
 from ara.adapters import http
 from ara.util import Problem, strict
 
@@ -125,41 +125,45 @@ def reject_fixtures():
     return strict() or not http.fixture_mode()
 
 
-def _approval_problem(slug, d):
-    """A Problem unless approvals/research-plan.json is a human approval of this exact run.json and rq-brief.md
-    (the input hashes it records, R28), else None."""
-    approval = os.path.join(d, "approvals", "research-plan.json")
-    line = "bash scripts/stage.sh approve %s research-plan" % slug
+_LABEL = {"research-plan": "research plan", "research": "research stage"}
+
+
+def _approval_problem(slug, d, name="research-plan"):
+    """A Problem unless approvals/<name>.json is a human approval of stage `name` whose recorded input hashes
+    (run.APPROVAL_INPUTS[name]) still match the files (R28), else None."""
+    approval = os.path.join(d, "approvals", name + ".json")
+    label = _LABEL[name]
+    line = "bash scripts/stage.sh approve %s %s" % (slug, name)
     try:
         with open(approval, encoding="utf-8") as f:
             data = json.load(f)
         if not isinstance(data, dict):
             raise ValueError("not an object")
     except (OSError, ValueError):
-        return Problem("the research plan has no human approval for %s" % slug, "%s is missing or unreadable" % approval,
+        return Problem("the %s has no human approval for %s" % (label, slug), "%s is missing or unreadable" % approval,
                        "stop and ask the user to run: %s" % line)
-    if data.get("approved_by") != "human" or data.get("stage") != "research-plan":
-        return Problem("the research-plan approval of %s is not a human approval of this stage" % slug,
-                       "approved_by is %r and stage is %r; it must be \"human\" and \"research-plan\""
-                       % (data.get("approved_by"), data.get("stage")),
+    if data.get("approved_by") != "human" or data.get("stage") != name:
+        return Problem("the %s approval of %s is not a human approval of this stage" % (name, slug),
+                       "approved_by is %r and stage is %r; it must be \"human\" and \"%s\""
+                       % (data.get("approved_by"), data.get("stage"), name),
                        "stop and ask the user to run: %s" % line)
     try:
         with open(os.path.join(d, "run.json"), "rb") as f:
             now = hashlib.sha256(f.read()).hexdigest()
     except OSError:
         return None  # the missing run is reported by the intake gate
-    again = "the user must approve again; stop and ask them to run: bash scripts/stage.sh reapprove %s research-plan" % slug
+    again = "the user must approve again; stop and ask them to run: bash scripts/stage.sh reapprove %s %s" % (slug, name)
     if data.get("run_sha256") != now:
-        return Problem("run.json changed after the research plan was approved for %s" % slug,
+        return Problem("run.json changed after the %s was approved for %s" % (label, slug),
                        "the approval records sha-256 %s but run.json is now %s" % (data.get("run_sha256"), now), again)
-    stale = run.stale_inputs(slug, "research-plan", data)
+    stale = run.stale_inputs(slug, name, data)
     if stale is None:
-        return Problem("the research-plan approval of %s has no input hashes" % slug,
+        return Problem("the %s approval of %s has no input hashes" % (name, slug),
                        "it was given before approvals recorded the sha-256 of %s"
-                       % " and ".join(run.APPROVAL_INPUTS["research-plan"]), again)
+                       % " and ".join(run.APPROVAL_INPUTS[name]), again)
     if stale:
-        return Problem("%s changed after the research plan was approved for %s" % (", ".join(stale), slug),
-                       "the approval records the sha-256 of each input; the current files differ", again)
+        return Problem("%s changed after the %s was approved for %s" % (", ".join(stale), label, slug),
+                       "the approval records the sha-256 of each %s input; the current files differ" % name, again)
     return None
 
 
@@ -280,7 +284,151 @@ def gate_research(slug):
     return problems
 
 
-_BUILT = {"intake": gate_intake, "research-plan": gate_research_plan, "research": gate_research}
+PLAN_FIRST, PLAN_LAST = "introduction", ("conclusion", "conclusions")
+PLAN_MIN_SECTIONS = 3
+PLAN_BUDGET_PCT = 10
+_POSITIVE_INT = re.compile(r"^[1-9]\d*$")
+
+
+def _quote_dois(slug):
+    """quotes.csv id -> normalised DOI ({} when the file is missing)."""
+    path = os.path.join(paths.run_dir(slug), "quotes.csv")
+    if not os.path.isfile(path):
+        return {}
+    with open(path, encoding="utf-8", newline="") as f:
+        return {(r.get("id") or "").strip(): library.norm_doi(r.get("doi") or "") for r in csv.DictReader(f)}
+
+
+def _outline_path(slug):
+    return os.path.join(paths.run_dir(slug), "outline.md")
+
+
+def _read_outline(slug):
+    with open(_outline_path(slug), encoding="utf-8") as f:
+        return outline.parse(f.read())
+
+
+def _plan_name(s):
+    return s.name.strip().lower()
+
+
+def _outline_problems(slug, o):
+    """Rules 1-7 of the outline format (docs/DATABASE.md, outline.md) on a parsed outline."""
+    problems = []
+    tpl = "see templates/outline.md (python3 -m ara template outline <slug> writes it into a new run)"
+    if len(o.titles) != 1:
+        problems.append(Problem("outline.md has %d '# ' titles, need exactly 1" % len(o.titles),
+                                "the outline starts with one '# <working title>' line",
+                                "keep a single '# ' line with the working title; %s" % tpl))
+    names = [_plan_name(s) for s in o.sections]
+    if len(names) < PLAN_MIN_SECTIONS:
+        problems.append(Problem("outline.md has %d '## ' sections, need at least %d" % (len(names), PLAN_MIN_SECTIONS),
+                                "an outline needs an Introduction, at least one body section and a Conclusion",
+                                "add '## ' sections; %s" % tpl))
+    if names and names[0] != PLAN_FIRST:
+        problems.append(Problem("outline.md's first section is %r, not Introduction" % o.sections[0].name,
+                                "the paper opens with an Introduction (compared without case)",
+                                "make '## Introduction' the first section"))
+    if names and names[-1] not in PLAN_LAST:
+        problems.append(Problem("outline.md's last section is %r, not Conclusion" % o.sections[-1].name,
+                                "the paper closes with a Conclusion (compared without case; Conclusions also counts)",
+                                "make '## Conclusion' the last section"))
+    for s in o.sections:
+        if _plan_name(s) == "references":
+            problems.append(Problem("outline.md has a '## %s' section" % s.name,
+                                    "references are generated from the included papers, never planned or written",
+                                    "remove the section; python3 -m ara refs %s builds the list" % slug))
+    qdoi = _quote_dois(slug)
+    included = set(screening.included_dois(slug))
+    total, budget_ok = 0, True
+    for s in o.sections:
+        where = "outline.md section '%s'" % s.name
+        if len(s.purposes) != 1 or not s.purposes[0]:
+            problems.append(Problem("%s has %d 'Purpose:' lines%s, need exactly 1 with text"
+                                    % (where, len(s.purposes), " (empty)" if len(s.purposes) == 1 else ""),
+                                    "every section states its purpose in one sentence",
+                                    "write one line 'Purpose: <one sentence>' under '## %s'" % s.name))
+        if len(s.words) != 1 or not _POSITIVE_INT.match(s.words[0]):
+            budget_ok = False
+            got = "'Words: %s'" % s.words[0] if len(s.words) == 1 else "%d 'Words:' lines" % len(s.words)
+            problems.append(Problem("%s has %s, need exactly one 'Words:' line holding a positive integer" % (where, got),
+                                    "the section budgets add up to the paper's length (run.json target_words)",
+                                    "write one line 'Words: <integer>' under '## %s', for example Words: 600" % s.name))
+        else:
+            total += int(s.words[0])
+        if not s.claims:
+            problems.append(Problem("%s has no claim line" % where,
+                                    "every section lists the claims it will make, one per '- ' line",
+                                    "add a line '- <claim> [Qn]' (or '[MATERIAL GAP: <what is missing>]') under '## %s'"
+                                    % s.name))
+        elif _plan_name(s) != PLAN_FIRST and _plan_name(s) not in PLAN_LAST and not any(c.qids for c in s.claims):
+            problems.append(Problem("%s has no claim carrying a quote id [Qn]" % where,
+                                    "every body section must rest on at least one verbatim quote from quotes.csv",
+                                    "add a quote id from quotes.csv to a claim of '## %s', or merge or drop the section"
+                                    % s.name))
+        for c in s.claims:
+            if not c.qids and not c.gaps:
+                problems.append(Problem("%s claim '%s' has neither a quote id nor a MATERIAL GAP tag" % (where, c.text),
+                                        "every claim shows its evidence, or says which evidence is missing",
+                                        "add a quote id like [Q3] from quotes.csv, or "
+                                        "[MATERIAL GAP: <what evidence is missing>]"))
+            if any(not g for g in c.gaps):
+                problems.append(Problem("%s claim '%s' has a MATERIAL GAP tag without text" % (where, c.text),
+                                        "a gap tag needs text after the colon saying which evidence is missing",
+                                        "write it as [MATERIAL GAP: <what evidence is missing>]"))
+            for q in c.qids:
+                if q not in qdoi:
+                    problems.append(Problem("outline.md cites %s (section '%s'), which is not in quotes.csv" % (q, s.name),
+                                            "quote ids must match an id in quotes.csv exactly",
+                                            "add %s to quotes.csv or cite an existing id" % q))
+                elif qdoi[q] not in included:
+                    problems.append(Problem("outline.md cites %s (section '%s'), whose paper %s is not included in "
+                                            "screening.csv" % (q, s.name, qdoi[q]),
+                                            "only papers that passed screening may support a claim",
+                                            "use a quote from an included paper, or mark the claim [MATERIAL GAP: ...]"))
+    try:
+        target = run.load(slug)["target_words"]
+    except Problem:
+        target = None  # the research gate reports the broken run.json
+    if budget_ok and target and o.sections and abs(total - target) * 100 > target * PLAN_BUDGET_PCT:
+        lo, hi = target - target * PLAN_BUDGET_PCT // 100, target + target * PLAN_BUDGET_PCT // 100
+        problems.append(Problem("outline.md plans %d words in total, but run.json target_words is %d" % (total, target),
+                                "the section budgets must add up to within %d%% of the target (%d to %d words)"
+                                % (PLAN_BUDGET_PCT, lo, hi),
+                                "change the Words: lines so their total is between %d and %d" % (lo, hi)))
+    return problems
+
+
+def gate_plan(slug):
+    """outline.md rules 1-7, the research gate in the same mode (8) and a current human research approval (9)."""
+    problems = []
+    path = _outline_path(slug)
+    if not os.path.isfile(path):
+        problems.append(Problem("outline.md is missing for run %s" % slug, "%s does not exist" % path,
+                                "run: python3 -m ara template outline %s, then fill it in %s" % (slug, path)))
+    else:
+        problems += _outline_problems(slug, _read_outline(slug))
+    problems += [Problem("research gate: " + p.what, p.why, p.fix) for p in gate_research(slug)]
+    p = _approval_problem(slug, paths.run_dir(slug), "research")
+    if p:
+        problems.append(p)
+    return problems
+
+
+def plan_warnings(slug):
+    """WARNING lines for ara gate plan (never Problems): matrix.csv DOIs that no quote id in outline.md comes from."""
+    path = os.path.join(paths.run_dir(slug), "matrix.csv")
+    if not os.path.isfile(_outline_path(slug)) or not os.path.isfile(path):
+        return []
+    qdoi = _quote_dois(slug)
+    used = {qdoi[q] for q in _read_outline(slug).quote_ids() if q in qdoi}
+    with open(path, encoding="utf-8", newline="") as f:
+        dois = sorted({library.norm_doi(r.get("doi") or "") for r in csv.DictReader(f)} - {""})
+    return ["WARNING %s in matrix.csv is never used in outline.md (no [Qn] quotes it): use it or drop it on purpose"
+            % doi for doi in dois if doi not in used]
+
+
+_BUILT = {"intake": gate_intake, "research-plan": gate_research_plan, "research": gate_research, "plan": gate_plan}
 
 
 def run_gate(stage, slug):

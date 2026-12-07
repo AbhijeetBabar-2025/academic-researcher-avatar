@@ -13,14 +13,15 @@ APPROVALS = {"research-plan": "research", "research": "plan", "plan": "draft", "
 # R28: files in the run folder whose sha-256 an approval records; the gates refuse when one changed afterwards.
 _RESEARCH_INPUTS = ["run.json", "rq-brief.md", "screening.csv", "prisma.json", "matrix.csv", "quotes.csv", "brief.md"]
 APPROVAL_INPUTS = {"research-plan": ["run.json", "rq-brief.md"], "research": _RESEARCH_INPUTS,
-                   # the plan and finalize gates are not built yet (they fail closed); they extend this list
-                   "plan": _RESEARCH_INPUTS, "finalize": _RESEARCH_INPUTS}
+                   "plan": _RESEARCH_INPUTS + ["outline.md"],
+                   # the finalize gate is not built yet (it fails closed); it extends this list
+                   "finalize": _RESEARCH_INPUTS}
 
 DEFAULT_STATEMENT = ("Parts of the text were drafted with AI assistance (Claude) under the author's direction "
                      "and checked against the cited sources.")
 SCHEMA_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "templates",
                            "run.schema.json")
-TEMPLATES = ["rq-brief", "brief"]
+TEMPLATES = ["rq-brief", "brief", "outline"]
 _TYPES = {"string": str, "integer": int, "boolean": bool, "object": dict}
 
 
