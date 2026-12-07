@@ -100,6 +100,23 @@
       "fix": "Run python3 -m ara integrity <slug> (or integrity notes <slug> <file>) as a command on its own. Reading with cat, jq or grep is fine."
     },
     {
+      "id": "academic-review-write",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "(?i)(?:^|/)runs/[^/]+/review-[^/]*/",
+      "what": "Editing a stored review or decision by hand blocked",
+      "why": "review-1/<role>.json and .md, decision.json, decision.md and rejects.jsonl are written only by python3 -m ara review record and decide; the floor, the gate and the STOP line trust them, and the sha256 on each rejects.jsonl recorded line is what catches a changed review, so a hand edit could lower the decision.",
+      "fix": "Save the reviewer's or editor's JSON in workspace/runs/<slug>/inbox/ and run: python3 -m ara review record <slug> <role> <file> (or review decide <slug> <file>). Reading review-1/ is fine."
+    },
+    {
+      "id": "academic-review-shell",
+      "tool": "^Bash$",
+      "field": "plain",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bpython3?\\b(?!\\s+-[A-Za-z]*m\\s*ara\\b)|\\bperl\\b|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b))[\\s\\S]*(?:(?<![\\w.-])(?i:review)[-*?\\[]|(?i:rejects\\.jsonl)|(?<![\\w.-])(?i:decision\\.(?:json|md))(?!\\w)|(?i:runs/)[^\\s;&|<>]*[*?\\[])|^(?=[\\s\\S]*(?i:runs\\b|review|reject|decision))[\\s\\S]*\\bfind\\b[^;&|\\n]*\\s-(?:delete|exec|execdir|ok|okdir)\\b|\\b(?:python3?|perl|node|ruby)\\b(?!\\s+-[A-Za-z]*m\\s*ara\\b)[\\s\\S]*(?<![\\w-])(?i:review)(?!\\w)",
+      "what": "Shell write to a run's review folder blocked",
+      "why": "The review-* folder of a run is written only by python3 -m ara review record and decide; the gate checks the stored reviews against the sha256 in rejects.jsonl and the decision against the floor, so a write, delete or replace by path, glob (review*, a glob under runs/) or find -delete/-exec is blocked.",
+      "fix": "Save JSON in workspace/runs/<slug>/inbox/ and run python3 -m ara review record|decide as a command on its own. Reading with cat, jq or grep is fine."
+    },
+    {
       "id": "academic-screening-write",
       "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
       "match": "(?i)(?:^|/)runs/[^/]+/screening\\.csv$",

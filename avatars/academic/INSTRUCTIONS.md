@@ -20,8 +20,8 @@ Why: the user asked for a draft to learn from and edit; honesty about authorship
 `/paper new|status|next` (`.claude/commands/paper.md`) drives a run through the stages; each has a gate:
 `python3 -m ara gate <name> <slug>`. Stage 1 is intake -> research-plan -> (user approves) -> search -> screen ->
 matrix -> quotes -> brief -> research gate -> (user approves); stage 2 is outline -> plan gate -> (user approves);
-stage 3 is draft -> draft gate (no approval); stage 4 is integrity -> integrity gate (no approval; review
-comes in the next milestone, not built yet).
+stage 3 is draft -> draft gate (no approval); stage 4 is integrity -> integrity gate (no approval); stage 5 is
+review -> review gate (no approval; revise comes in the next milestone, not built yet).
 Approvals are files written only by the user, in their own terminal (not as `!`), with
 `bash scripts/stage.sh approve <slug> <name>` (or `reapprove` after an input changed); never run it, never write
 `approvals/`. Stop and tell the user the exact line. When the user says they have approved, run `python3 -m ara run status <slug>`
@@ -102,6 +102,14 @@ commit it before approving (uncommitted changes are not used; scripts/ or kernel
   PASS, dispatch the read-only `integrity-checker` sub-agent, save its JSON as `checker-notes.json` in the run and run
   `python3 -m ara integrity notes <slug> <file>`. Its notes are advisory and never change the verdict; the gate is
   `python3 -m ara gate integrity <slug>`, then mark `stage-integrity` with `scripts/verify-feature.sh`.
+- Review stage: dispatch the five read-only reviewer sub-agents in parallel (`reviewer-journal-fit`, `reviewer-methods`,
+  `reviewer-domain`, `reviewer-writing`, `devils-advocate`; roles journal-fit, r1, r2, r3, devils-advocate). Save each
+  JSON verbatim to `inbox/<role>.json` in the run and run `python3 -m ara review record <slug> <role> <file>`; on a
+  refusal dispatch that reviewer once more with the Problem, and on `STOP:` ask the user. Then the `editor` sub-agent's
+  JSON goes to `inbox/editor.json` and `python3 -m ara review decide <slug> <file>`, which refuses a decision lighter
+  than the floor. `review-1/` is written only by `ara review` (never by hand or shell); never write or soften a review
+  or decision yourself. The gate is `python3 -m ara gate review <slug>`; mark `stage-review`, tell the user the
+  decision and its reasons in plain words, and stop (on `reject` the run ends there).
 - Data analysis: put scripts beside the run and write outputs with the code that made them, so every number
   reproduces. New packages need the user's approval (the guard asks).
 - Write only inside `workspace/` and `avatars/academic/`. Never `git add` anything under `workspace/`.
