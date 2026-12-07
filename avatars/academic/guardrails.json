@@ -83,6 +83,14 @@
       "fix": "Record a section you drafted with: python3 -m ara draft record <slug> \"<Section>\". If the user edited a section, tell them to run in their own terminal: python3 -m ara draft record <slug> \"<Section>\" --author user. Reading with cat or jq is fine."
     },
     {
+      "id": "academic-terminal-proxy",
+      "tool": "^Bash$",
+      "match": "\\b(?:pty|openpty|forkpty)\\b|IO::Pty|node-pty|(?:^|[;&|(`]|\\$\\(|\\b(?:sudo|env|exec|xargs|nohup|time|then|do|command)\\s)\\s*(?:script|expect|unbuffer|socat)(?=\\s)",
+      "what": "Running a command on a pseudo-terminal blocked",
+      "why": "python3 -m ara draft record --author user and scripts/stage.sh read the user's answer from the terminal; a pseudo-terminal (pty, script, expect, unbuffer, socat) would let the assistant type that answer itself.",
+      "fix": "Leave the question to the user: tell them to run the command in their own terminal."
+    },
+    {
       "id": "academic-corpus-readonly",
       "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
       "match": "(?i)workspace/runs/[^/]+/sources/",

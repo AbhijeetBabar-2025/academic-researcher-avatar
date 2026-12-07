@@ -10,6 +10,7 @@ import io
 import itertools
 import os
 import re
+from unittest import mock
 
 from ara import cli, paper, paths, provenance, run
 from tests.py.test_gate_plan import OUTLINE
@@ -72,7 +73,8 @@ def write_paper(slug, text):
 def record_all(slug="my-paper", author="ai"):
     """One provenance line per outline section, the way `ara draft record --all` writes them."""
     names = re.findall(r"^## (.+)$", OUTLINE, re.M)
-    return provenance.record_many(slug, names, author)
+    with mock.patch("ara.provenance._terminal_answer", return_value="y"):  # --author user: the user answers y
+        return provenance.record_many(slug, names, author)
 
 
 def make_draft(slug="my-paper", budgets=None):

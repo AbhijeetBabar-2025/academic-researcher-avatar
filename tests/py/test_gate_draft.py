@@ -386,8 +386,18 @@ class GateDraftTest(unittest.TestCase):
     def test_rule11_after_record_author_user_passes(self):
         self.write(draft_text({"Satisfaction": 1001}, refs=refs_paper()), record=False)
         self.assertEqual(len(self.gate()), 1)
-        provenance.record("my-paper", "Satisfaction", author="user")
+        with mock.patch("ara.provenance._terminal_answer", return_value="y"):
+            provenance.record("my-paper", "Satisfaction", author="user")
         self.assertEqual(self.whats(), [])
+
+    def test_rule11_section_the_user_wrote_names_the_user_and_asks_them_first(self):
+        with mock.patch("ara.provenance._terminal_answer", return_value="y"):
+            provenance.record("my-paper", "Satisfaction", author="user")
+        self.write(draft_text({"Satisfaction": 1001}, refs=refs_paper()), record=False)
+        p = self.gate()
+        self.assertEqual(len(p), 1, [x.what for x in p])
+        self.assertIn("user", p[0].what)
+        self.assertTrue(p[0].fix.startswith("stop and ask the user"), p[0].fix)
 
     def test_rule11_missing_provenance(self):
         os.remove(provenance.path("my-paper"))

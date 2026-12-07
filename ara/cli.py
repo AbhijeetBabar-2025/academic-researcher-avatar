@@ -210,9 +210,21 @@ def cmd_draft(args):
         names = [s.name for s in outline.read(args.slug).sections]
     else:
         names = args.sections
+    before = provenance.latest_authors(args.slug)
+    if args.all and args.author == "ai":
+        theirs = [n for n in names if before.get(paper.norm(n)) == "user"]
+        if theirs:
+            raise Problem("--all would record %s as ai, but the user wrote their last recorded version"
+                          % ", ".join(theirs),
+                          "--all must not relabel who wrote a section; a section changes author only when it is named",
+                          "name the sections instead: python3 -m ara draft record %s <section>...; name a section the "
+                          "user wrote only if the user asked the AI to rewrite it" % args.slug)
     lines = provenance.record_many(args.slug, names, args.author)
     for ln in lines:
-        print("recorded %s by %s: %d words, sha256 %s" % (ln["section"], ln["author"], ln["words"], ln["sha256"][:12]))
+        was = before.get(paper.norm(ln["section"]))
+        print("recorded %s by %s: %d words, sha256 %s%s" % (ln["section"], ln["author"], ln["words"], ln["sha256"][:12],
+                                                         "" if was in (None, ln["author"]) else
+                                                         " (its last recorded version was by the %s)" % was))
     return 0
 
 

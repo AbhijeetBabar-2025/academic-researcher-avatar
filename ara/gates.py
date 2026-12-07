@@ -721,14 +721,19 @@ def _draft_provenance(slug, doc, o, manifest):
         if ln is not None and ln["sha256"] == ps.sha256:
             continue
         rec = 'python3 -m ara draft record %s "%s"' % (slug, ps.name)
-        if drafting:
+        if ln is not None and ln["author"] == "user":
+            fix = ("stop and ask the user: the user wrote its last recorded version. If they edited it again, they run "
+                   "in their own terminal: %s --author user. Only if they asked the AI to rewrite it, run: %s"
+                   % (rec, rec))
+        elif drafting:
             fix = ("when the AI drafted the change, run: %s; when the user edited it, stop and tell the user to run "
                    "it themselves: %s --author user (the agent never records the user's text, and never records it "
                    "as its own)" % (rec, rec))
         else:
             fix = "drafting is off, so the user wrote it: stop and ask the user to run: %s --author user" % rec
         problems.append(Problem("paper.md '%s' %s" % (ps.name, "has no provenance line" if ln is None
-                                                       else "changed after its last provenance line"),
+                                                       else "changed after its last provenance line (by the %s)"
+                                                       % ("user" if ln["author"] == "user" else "AI")),
                                 "provenance.jsonl records who wrote each section; its latest line for the section "
                                 "must hold the section's current sha-256",
                                 fix))
