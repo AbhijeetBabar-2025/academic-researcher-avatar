@@ -275,6 +275,17 @@ def gate_research(slug):
                                             "a quote may only support a claim that cites the paper it came from",
                                             "cite that paper in paragraph %d (python3 -m ara cite --run %s %s) or use another quote"
                                             % (i, slug, qdoi[q])))
+    no_text = {doi for doi, ev in evidence._matrix_evidence(slug).items() if ev == "none"}
+    for name in ("Findings", "Gaps"):
+        body = _section_text(text, name) or ""
+        for doi in sorted({keymap[c] for c in citecheck.body_citations(body, {k[0] for k in keymap}) if c in keymap}
+                          & no_text):
+            problems.append(Problem("brief.md '## %s' cites %s, whose matrix row has evidence_from none" % (name, doi),
+                                    "no text of that paper was read (it was included on its title), so it cannot "
+                                    "support a finding or a gap",
+                                    "cite it only in Method, or add its abstract or full text (put its PDF in "
+                                    "runs/%s/sources/ and run python3 -m ara corpus scan %s) and update its matrix row"
+                                    % (slug, slug)))
     expected = [apa.reference(r, sfx.get(r["doi"], "")) for r in sorted(recs, key=apa.sort_key)]
     _, refs = citecheck.split_references(text)
     if refs is not None and [re.sub(r"\s+", " ", e) for e in refs] != expected:

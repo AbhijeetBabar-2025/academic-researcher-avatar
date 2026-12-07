@@ -142,6 +142,41 @@ class GateResearchTest(unittest.TestCase):
     def test_complete_run_passes(self):
         self.assertEqual([p.what for p in self.gate()], [])
 
+    # fix round 1 (M7): a paper included on its title (evidence_from none) has no text, so it cannot back a claim
+    def title_only_bbb(self):
+        mrows = []
+        for r in RECS:
+            m = {c: "x" for c in citecheck.MATRIX_COLUMNS}
+            m.update(doi=r["doi"], evidence_from="none" if r["doi"] == "10.1234/bbb" else "abstract",
+                     peer_review_confirmed="unknown")
+            mrows.append(m)
+        write_csv(os.path.join(self.d, "matrix.csv"), citecheck.MATRIX_COLUMNS, mrows)
+        write_csv(os.path.join(self.d, "quotes.csv"), ["id", "doi", "page", "quote", "used_for"], [
+            {"id": "Q1", "doi": "10.1234/aaa", "page": "", "quote": ABS_A, "used_for": "findings"}])
+
+    def test_title_only_paper_cannot_back_a_findings_claim(self):
+        self.title_only_bbb()
+        self.brief(findings="Workers with flexible schedules were more satisfied (Smith, 2020) [Q1].\n\n"
+                            "Isolation lowered wellbeing (Jones, 2021; Smith, 2020) [Q1].")
+        ps = [p for p in self.gate() if "10.1234/bbb" in p.what]
+        self.assertEqual(len(ps), 1, [p.what for p in self.gate()])
+        self.assertIn("Findings", ps[0].what)
+        self.assertIn("Method", ps[0].fix)
+
+    def test_title_only_paper_cannot_back_a_gaps_claim(self):
+        self.title_only_bbb()
+        self.brief(findings="Workers with flexible schedules were more satisfied (Smith, 2020) [Q1].\n\n"
+                            "Isolation also mattered (Smith, 2020) [Q1].", gaps="Isolation is unstudied (Jones, 2021).")
+        ps = [p for p in self.gate() if "10.1234/bbb" in p.what]
+        self.assertEqual(len(ps), 1, [p.what for p in self.gate()])
+        self.assertIn("Gaps", ps[0].what)
+
+    def test_title_only_paper_cited_in_method_passes(self):
+        self.title_only_bbb()
+        self.brief(findings="Workers with flexible schedules were more satisfied (Smith, 2020) [Q1].",
+                   method="Searched OpenAlex; 3 records were screened and 2 included; one had no abstract (Jones, 2021).")
+        self.assertEqual([p.what for p in self.gate()], [])
+
     def test_missing_approval_fails(self):
         os.remove(os.path.join(self.d, "approvals", "research-plan.json"))
         self.assertIn("research-plan", self.text())
