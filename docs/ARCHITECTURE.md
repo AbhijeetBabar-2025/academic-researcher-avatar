@@ -72,10 +72,10 @@ deterministic checks of `ara/integrity.py` (references, citations, quotes agains
 the linked quotes, cited paragraphs, gaps, retractions, disclosure), writes `integrity-1.json` and `integrity-1.md`,
 appends the verdict to `integrity-1.history.jsonl`, and exits 1 on FAIL. A draft with any `[MATERIAL GAP` tag fails
 (GAPS_RESOLVED): the gap is resolved with new evidence or by dropping the claim, and both routes need the user's
-reapproval. After FAIL verdicts on 3 different versions of paper.md in a row it prints a STOP line: the agent stops and
-asks the user (section 7). `ara gate integrity` passes only when the draft gate passes and the report is PASS and
-current: paper.md, quotes.csv, outline.md, screening.csv and the cited library records still have the hashes the
-report recorded. Checker notes are advisory and never change the verdict.
+reapproval. After FAIL verdicts on 3 different versions of paper.md in a row (since the latest plan approval) it
+prints a STOP line: the agent stops and asks the user (section 7). `ara gate integrity` passes only when the draft
+gate passes and the report is PASS and current: paper.md, quotes.csv, outline.md, screening.csv and the cited library
+records still have the hashes the report recorded. Checker notes are advisory and never change the verdict.
 
 The Stop hook (`kernel/hooks/verify-gate.sh`) reads only the active avatar's `feature_list.json`, never a run's, so it
 does not enforce stage gates. Stage gates are enforced at approval time (the strict re-check, run by the human's own

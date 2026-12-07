@@ -342,6 +342,50 @@ class IntegrityTest(unittest.TestCase):
         self.assertEqual(self.cli("integrity", SLUG)[0], 0)
         self.assertEqual(integrity.failures_in_a_row(SLUG), 0)
 
+    def history(self, *entries):
+        """Write integrity-1.history.jsonl from (ts, paper hash, verdict) triples (a fixture, not a real run)."""
+        with open(self.path("integrity-1.history.jsonl"), "w", encoding="utf-8") as f:
+            for ts, sha, verdict in entries:
+                f.write(json.dumps({"ts": ts, "paper_sha256": sha, "verdict": verdict}) + "\n")
+
+    THREE_FAILS = (("2026-02-01T10:00:00Z", "a", "FAIL"), ("2026-02-02T10:00:00Z", "b", "FAIL"),
+                   ("2026-02-03T10:00:00Z", "c", "FAIL"))
+
+    def test_fails_before_a_newer_plan_approval_do_not_count(self):
+        approve(self.d, "plan", ts="2026-03-01T00:00:00Z")
+        self.history(*self.THREE_FAILS)
+        self.assertEqual(integrity.failures_in_a_row(SLUG), 0)
+
+    def test_fails_after_the_plan_approval_count(self):
+        approve(self.d, "plan", ts="2026-01-15T00:00:00Z")
+        self.history(*self.THREE_FAILS)
+        self.assertEqual(integrity.failures_in_a_row(SLUG), 3)
+
+    def test_only_fails_since_the_plan_approval_count(self):
+        approve(self.d, "plan", ts="2026-02-02T10:00:00Z")
+        self.history(*self.THREE_FAILS)
+        self.assertEqual(integrity.failures_in_a_row(SLUG), 2)
+
+    def test_missing_or_unreadable_plan_approval_counts_all(self):
+        self.history(*self.THREE_FAILS)
+        plan = self.path(os.path.join("approvals", "plan.json"))
+        os.remove(plan)
+        self.assertEqual(integrity.failures_in_a_row(SLUG), 3)
+        with open(plan, "w", encoding="utf-8") as f:
+            f.write("{not json")
+        self.assertEqual(integrity.failures_in_a_row(SLUG), 3)
+        approve(self.d, "plan", ts=None)
+        self.assertEqual(integrity.failures_in_a_row(SLUG), 3)
+
+    def test_stop_after_a_newer_plan_approval_needs_three_new_fails(self):
+        self.history(*self.THREE_FAILS)
+        approve(self.d, "plan", ts="2026-03-01T00:00:00Z")
+        self.edit("47% preferred", "48% preferred")
+        code, out, err = self.cli("integrity", SLUG)
+        self.assertEqual(code, 1, err)
+        self.assertNotIn("STOP", out + err)
+        self.assertEqual(integrity.failures_in_a_row(SLUG), 1)
+
     # upstream
     def test_no_report_while_draft_gate_fails(self):
         write_paper(SLUG, self.read().replace("lowered wellbeing", "lowered the wellbeing"))  # not recorded

@@ -248,7 +248,8 @@ except Problems about a gap tag still in paper.md (malformed, repeated, or not a
 locate each tag; a Problem about a missing tag (an outline gap filled without new evidence) blocks the report. Each
 draft gate Problem let through is also recorded as a GAPS_RESOLVED failure at location `draft gate`, so the verdict is
 never PASS while the draft gate has Problems. When the FAIL verdicts since the last
-PASS cover 3 distinct `paper_sha256` values (re-runs on the same paper count once), it prints a `STOP:` line: the agent
+PASS and since the latest plan approval (`approvals/plan.json` `ts`; a missing or unreadable approval counts every
+FAIL) cover 3 distinct `paper_sha256` values (re-runs on the same paper count once), it prints a `STOP:` line: the agent
 stops and asks the user (ARCHITECTURE section 7).
 
 The checks (`ara/integrity.py`):

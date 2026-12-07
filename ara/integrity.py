@@ -455,14 +455,27 @@ def store_notes(slug, notes):
     return clean
 
 
+def _plan_approved_at(slug):
+    """The `ts` of approvals/plan.json, or None when the file is missing, unreadable or has no ts (then every FAIL
+    counts: fail closed)."""
+    try:
+        with open(os.path.join(paths.run_dir(slug), "approvals", "plan.json"), encoding="utf-8") as f:
+            ts = json.load(f).get("ts")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return ts if isinstance(ts, str) and ts else None
+
+
 def failures_in_a_row(slug):
-    """Distinct paper.md hashes among the FAIL verdicts since the last PASS (the same draft counts once)."""
+    """Distinct paper.md hashes among the FAIL verdicts since the last PASS and since the latest plan approval (a
+    user-approved change of plan starts a fresh count; the same draft counts once)."""
     path = os.path.join(paths.run_dir(slug), HISTORY)
     try:
         with open(path, encoding="utf-8") as f:
             lines = f.read().splitlines()
     except OSError:
         return 0
+    since = _plan_approved_at(slug)
     hashes = set()
     for ln in reversed(lines):
         try:
@@ -470,6 +483,8 @@ def failures_in_a_row(slug):
         except ValueError:
             continue
         if entry.get("verdict") != "FAIL":
+            break
+        if since is not None and str(entry.get("ts") or "") < since:  # ISO-8601 UTC strings sort by time
             break
         hashes.add(entry.get("paper_sha256"))
     return len(hashes)
