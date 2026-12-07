@@ -1,4 +1,5 @@
 """GET JSON. With ARA_FIXTURES set to a JSON file, answers from it by key and never touches the network."""
+import http.client
 import json
 import os
 import time
@@ -35,8 +36,9 @@ def get_json(url, fixture_key):
             if e.code == 404:
                 return None
             err = "HTTP %s" % e.code
-        except (urllib.error.URLError, TimeoutError) as e:
-            err = str(e)
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            # OSError covers URLError, socket.timeout (3.9), connection resets; ValueError covers a body that is not JSON
+            err = str(e) or type(e).__name__
         if attempt == 1:
             time.sleep(2)
     raise Problem("request to %s failed (%s)" % (urllib.parse.urlsplit(url).netloc, err),

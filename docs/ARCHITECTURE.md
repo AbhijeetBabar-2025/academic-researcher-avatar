@@ -37,9 +37,15 @@ Sub-agents (`.claude/agents/`) handle review and integrity judgement with fresh 
 User asks or approves → agent reads `run.json` and the stage instructions → agent runs `ara` commands
 (adapters fetch, verify, extract) and writes artifacts in the run folder (guard checks every write) → stage gate
 (`ara gate <stage>`) runs → `scripts/verify-feature.sh` marks the stage passing only if the gate exits 0 →
-user approves with `scripts/stage.sh approve`, which re-runs the gate in strict mode (R28: no fixtures, workspace
-pinned, full-text PDFs re-extracted) and records the sha-256 of the approved inputs; later gates refuse a changed input
-until the user runs `stage.sh reapprove`.
+user approves with `scripts/stage.sh approve`, which, in order: (1) in a git checkout refuses uncommitted or hidden
+changes anywhere outside `workspace/` and `.venv/` (untracked files, ignored `.py`/`.pth`/`sitecustomize`,
+assume-unchanged or skip-worktree flags; H4); (2) lists every earlier approval of the run with the code commits since
+the latest one and asks the human to confirm them on the terminal; (3) re-runs the gate in strict mode (R28: no
+fixtures, workspace pinned, full-text PDFs re-extracted) under the system python, isolated from the repo root and
+`.venv` (H3; only the PDF worker uses `.venv`); (4) for `research` and `finalize`, runs `ara recheck` the same way,
+re-fetching every included reference from Crossref and abstract evidence from OpenAlex (N-C1); and only then writes the
+approval with the sha-256 of the approved inputs and `rechecked`. Later gates refuse a changed input until the user
+runs `stage.sh reapprove`.
 
 The Stop hook (`kernel/hooks/verify-gate.sh`) reads only the active avatar's `feature_list.json`, never a run's, so it
 does not enforce stage gates. Stage gates are enforced at approval time (the strict re-check, run by the human's own

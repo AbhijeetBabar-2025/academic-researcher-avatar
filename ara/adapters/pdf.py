@@ -12,8 +12,9 @@ import sys
 from ara.util import Problem
 
 INSTALL = "python3 -m venv .venv && .venv/bin/pip install --require-hashes -r requirements.txt"
-_WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_pdf_worker.py")
-_REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# realpath: stage.sh imports ara through a symlink in a temp dir (H3); .venv and the worker live in the real repo
+_WORKER = os.path.join(os.path.dirname(os.path.realpath(__file__)), "_pdf_worker.py")
+_REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 
 _WHY = {
     "SCAN_NO_TEXT": "the PDF has no text layer (a scan or image-only file), so there is nothing to read",

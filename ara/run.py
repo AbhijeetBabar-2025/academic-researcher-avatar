@@ -18,7 +18,7 @@ APPROVAL_INPUTS = {"research-plan": ["run.json", "rq-brief.md"], "research": _RE
 
 DEFAULT_STATEMENT = ("Parts of the text were drafted with AI assistance (Claude) under the author's direction "
                      "and checked against the cited sources.")
-SCHEMA_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates",
+SCHEMA_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "templates",
                            "run.schema.json")
 _TYPES = {"string": str, "integer": int, "boolean": bool, "object": dict}
 

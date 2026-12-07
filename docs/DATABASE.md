@@ -128,8 +128,9 @@ ARA_FIXTURES unset, the workspace pinned). `inputs` covers `run.json`, `rq-brief
 inputs changed. `rechecked` is `true` when `python3 -m ara recheck` re-fetched every included reference from Crossref
 (and abstract evidence from OpenAlex) in the same strict environment and found no difference (research, finalize);
 `rechecked_at` is that UTC time. A research-plan approval has no included DOIs to recheck: `rechecked: false`,
-`rechecked_at: null`. Before writing, stage.sh also refuses uncommitted code changes in a git checkout and asks the
-human to confirm every earlier approval of the run (`--yes` confirms without a terminal). `reapprove` moves the old file
+`rechecked_at: null`. Before writing, stage.sh also refuses uncommitted or hidden changes outside `workspace/` and
+`.venv/` in a git checkout and asks the human to confirm every earlier approval of the run, listed with its
+`rechecked` state (`--yes` confirms without a terminal). `reapprove` moves the old file
 to `approvals/history/<name>-<UTC time>.json`.
 
 ### cost.jsonl

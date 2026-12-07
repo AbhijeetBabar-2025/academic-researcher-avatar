@@ -11,7 +11,7 @@ def workspace():
     env = os.environ.get("ARA_WORKSPACE")
     if env:
         return os.path.abspath(env)
-    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "workspace")
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "workspace")
 
 
 def root():
