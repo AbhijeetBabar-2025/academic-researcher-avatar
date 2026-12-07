@@ -12,8 +12,9 @@
 #  2. ara runs under a system python3 3.9+ found by a probe (never one under the repo), as -I -S with pycache in the
 #     temp folder (H3): neither the repo root nor .venv is on sys.path. Only the PDF worker runs .venv/bin/python.
 #  3. Every earlier approval of the run is listed with the code commits since its head_sha (head_sha..HEAD) and the
-#     human confirms them on /dev/tty (--yes confirms without one, except when the last approval has no head_sha or
-#     history was rewritten since it). No terminal and no --yes is a refusal: the agent runs as the same user.
+#     human confirms them on /dev/tty (--yes confirms without one, except when the last approval has no head_sha,
+#     history was rewritten since it, or more than 5000 commits followed it: then git log lists them, H9). Commits
+#     behind head_sha are never listed again. No terminal and no --yes is a refusal: the agent runs as the same user.
 #     Before any of this, .git must be a plain folder in the repo, info/grafts must not exist, git fsck --full must
 #     pass, and every commit, tree and blob used is hashed once and used as read (H6, H8). A .git git cannot read is
 #     refused; with no .git at all the terminal answer is required (--yes ignored). Control characters are stripped
@@ -25,7 +26,8 @@
 # approve writes once and never overwrites; reapprove moves the old approval to approvals/history/ first.
 # Honours ARA_WORKSPACE like the ara package does. Test-only seams, read only when ARA_TEST_MODE=1 (the guard denies
 # setting any of them): ARA_RECHECK_CMD replaces the live recheck, ARA_RECHECK_FIXTURES makes the real recheck answer
-# from a fixture file, ARA_TTY replaces /dev/tty, ARA_PY_CANDIDATES replaces the python3 search list.
+# from a fixture file, ARA_TTY replaces /dev/tty, ARA_PY_CANDIDATES replaces the python3 search list,
+# ARA_WALK_LIMIT lowers the commit walk limit (5000).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WS="${ARA_WORKSPACE:-$ROOT/workspace}"
@@ -133,21 +135,26 @@ FSCK_FIX="run git fsck yourself and restore from a clean clone or your remote"
 # its id; exit 4: an entry stage.sh does not copy.
 GIT_READER='
 import hashlib, os, subprocess, sys
-root, dest, fmt, head, prev = sys.argv[1:6]
+root, dest, fmt, head, prev, limit = sys.argv[1:7]
+limit = int(limit)
 H = hashlib.sha256 if fmt == "sha256" else hashlib.sha1
 N = H().digest_size
 CODE = (b"ara", b"scripts", b"kernel", b"templates", b".claude", b"avatars")
 git = subprocess.Popen(["git", "--no-replace-objects", "-C", root, "-c", "advice.graftFileDeprecated=false",
                         "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                        env=dict(os.environ, GIT_GRAFT_FILE="/dev/null"))
-seen = {}
+seen, at = {}, [head]
 def fail(code, msg):
     sys.stderr.write(msg + "\n"); sys.exit(code)
-def read(oid, typ):
+def read(oid, typ, optional=False):
     if oid in seen:
         return seen[oid]
     git.stdin.write(oid.encode() + b"\n"); git.stdin.flush()
     hdr = git.stdout.readline().split()
+    if optional and len(hdr) == 3 and hdr[0].decode() == oid and hdr[1].decode() != typ:
+        git.stdout.read(int(hdr[2]) + 1); return None
+    if optional and len(hdr) == 2 and hdr[1] == b"missing":
+        return None
     if len(hdr) != 3 or hdr[0].decode() != oid:
         fail(3, "%s %s is missing" % (typ, oid))
     t, n = hdr[1], int(hdr[2])
@@ -162,7 +169,8 @@ def tree(oid):
         sp = data.index(b" ", i); nul = data.index(b"\0", sp)
         name = data[sp + 1:nul]
         if not name or b"/" in name or name in (b".", b"..") or name.lower() == b".git":
-            fail(4, "tree %s has an entry named %r" % (oid, name))
+            fail(4 if at[0] == head else 5, "%scommit %s has a tree entry named %r" % (
+                "HEAD, " if at[0] == head else "", at[0], name))
         out.append((data[i:sp], name, data[nul + 1:nul + 1 + N].hex())); i = nul + 1 + N
     return out
 def commit(oid):
@@ -202,6 +210,7 @@ for name, copy in ((b"ara", True), (b"templates", True), (b"scripts", False), (b
     if name in entries and entries[name][0] == b"40000":
         walk(entries[name][1], name.decode(), copy)
 def code_ids(c):
+    at[0] = c
     t = dict((name, sub) for mode, name, sub in tree(commit(c)[0]))
     return tuple(t.get(n) for n in CODE)
 def touches(c):
@@ -210,20 +219,32 @@ def touches(c):
     return not parents or any(code_ids(p) != mine for p in parents)
 def line(c):
     return "log\t%s %s" % (c[:7], commit(c)[2])
-queue, visited, found, listed = [head], set(), False, []
-while queue and len(visited) < 5000:
+approved, todo = set(), []
+if prev and len(prev) == len(head) and read(prev, "commit", True) is not None:
+    todo = [prev]
+while todo and len(approved) < 20 * limit:
+    c = todo.pop()
+    if c not in approved:
+        approved.add(c); todo.extend(commit(c)[1])
+queue, visited, found, cut, listed = [head], set(), False, False, []
+while queue:
     c = queue.pop(0)
+    if c in approved:
+        found = found or c == prev
+        continue
     if c in visited:
         continue
+    if len(visited) >= limit:
+        cut = True
+        break
     visited.add(c)
-    if prev and c == prev:
-        found = True
-        continue
     if touches(c):
         listed.append(c)
     queue.extend(commit(c)[1])
 if not prev:
     print("state\tnohead"); listed = listed[:20]
+elif cut and approved:
+    print("state\tlimit"); listed = []
 elif not found:
     print("state\trewritten"); listed = listed[:20]
 else:
@@ -260,14 +281,19 @@ $(printf '%s\n' "$FSCK_OUT" | head -5)" "$FSCK_FIX"
   OBJFMT="$(git_ rev-parse --show-object-format 2>/dev/null)" || OBJFMT=sha1
   PREV_ARG="$PREV_HEAD"
   [ -z "$PREV_ARG" ] || [[ "$PREV_ARG" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || PREV_ARG="not-an-id"
-  "$SYSPY" -I -S -c "$GIT_READER" "$ROOT_REAL" "$SANDBOX/root" "$OBJFMT" "$HEAD_SHA" "$PREV_ARG" \
+  WALK_LIMIT=5000
+  [ "$TEST_MODE" = 1 ] && [[ "${ARA_WALK_LIMIT:-}" =~ ^[0-9]+$ ]] && WALK_LIMIT="$ARA_WALK_LIMIT"
+  "$SYSPY" -I -S -c "$GIT_READER" "$ROOT_REAL" "$SANDBOX/root" "$OBJFMT" "$HEAD_SHA" "$PREV_ARG" "$WALK_LIMIT" \
     > "$SANDBOX/reader.out" 2> "$SANDBOX/reader.err"
   case $? in
     0) ;;
     3) problem "repository objects do not match their ids ($(head -1 "$SANDBOX/reader.err")), so nothing was approved" \
          "the approval runs the committed code, read from git's object store; an object whose content does not hash to its id was changed after it was written" "$FSCK_FIX" ;;
     4) problem "$(head -1 "$SANDBOX/reader.err")" "the approval copies only plain files of ara/ and templates/ from the last commit" \
-         "replace it with a plain file and commit" ;;
+         "rename or replace that entry with a plain file and commit" ;;
+    5) problem "history contains an unsupported entry; approval refused ($(head -1 "$SANDBOX/reader.err"))" \
+         "the approval reads every commit since the last approval, and git refuses to check out such an entry" \
+         "look at that commit yourself (git show --stat <commit>); if it is not yours, restore from a clean clone or your remote" ;;
     *) problem "could not read the last commit in $ROOT_REAL" "$(tail -3 "$SANDBOX/reader.err")" "$FSCK_FIX" ;;
   esac
   BAD="$(sed -n 's/^bad	/  /p' "$SANDBOX/reader.out")"
@@ -276,6 +302,8 @@ $(printf '%s\n' "$FSCK_OUT" | head -5)" "$FSCK_FIX"
 $BAD" "review each change (git diff), then commit it or restore it (git restore <file>), and run this command again"
   STATE="$(sed -n 's/^state	//p' "$SANDBOX/reader.out")"
   LOG="$(sed -n 's/^log	/  /p' "$SANDBOX/reader.out")"
+  # Past the walk limit fsck has passed (the store is consistent, grafts and replace refs are off), so git log is honest.
+  [ "$STATE" = limit ] && LOG="$(git_ log --format='  %h %s' "$PREV_HEAD..$HEAD_SHA" -- $CODE_PATHS | clean)"
   [ -f "$SANDBOX/root/ara/cli.py" ] || problem "HEAD has no ara/cli.py" "the approval runs ara from the last commit" "commit the ara package"
   CHANGED="$(git_ status --porcelain --untracked-files=all -- ara templates)"
   [ -z "$CHANGED" ] || printf 'warning: approval uses the last commit; your uncommitted changes are not used:\n%s\n' "$CHANGED" | clean >&2
@@ -307,6 +335,9 @@ if [ -n "$EARLIER" ]; then
     rewritten) FORCE=1
       printf 'history was rewritten since the last approval (its head_sha %s is unknown or not behind HEAD); review the recent commits below\n%s:\n%s\n' \
         "$PREV_HEAD" "$RECENT" "$LOG" | clean ;;
+    limit) FORCE=1
+      printf 'more than %s commits since the last approval; code commits listed with git log (%s..HEAD -- %s):\n%s\n' \
+        "$WALK_LIMIT" "$PREV_HEAD" "$CODE_PATHS" "${LOG:-  none}" | clean ;;
     ok) printf 'commits to %s since the last approval (%s):\n%s\n' "$CODE_PATHS" "$PREV_HEAD" "${LOG:-  none}" | clean ;;
   esac
 fi

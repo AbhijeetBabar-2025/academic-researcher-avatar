@@ -423,6 +423,63 @@ check "the loud not-a-git-checkout warning is shown" grep -q "this folder is not
 TTYF="$YES" gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
 check "with .git renamed, a terminal yes approves" test "$rc" -eq 0
 mv "$G/zz" "$G/.git"
+
+echo "stage.sh commit list past the walk limit, approved ancestors, unsupported entries (H9)"
+TTYF="$YES" gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "baseline: a terminal-confirmed reapprove records head_sha again" test "$rc" -eq 0
+printf '\n# E evil\n' >> "$G/ara/library.py"; gitq add ara/library.py; gitq commit -q -m "E: evil"
+for n in 1 2 3 4 5 6; do gitq commit -q --allow-empty -m "empty $n"; done
+(cd "$G" && ARA_WORKSPACE="$WS4" ARA_WALK_LIMIT=3 bash scripts/stage.sh reapprove my-paper research --yes) >"$T/out" 2>&1
+check "ARA_WALK_LIMIT without ARA_TEST_MODE is ignored (the full walk lists the evil commit)" sh -c "grep -q 'E: evil' '$T/out' && ! grep -q 'listed with git log' '$T/out'"
+ARA_WALK_LIMIT=3 gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "past the walk limit --yes is not enough (no terminal: refused)" test "$rc" -eq 1
+check "past the walk limit it does not claim history was rewritten" sh -c "! grep -q 'history was rewritten' '$T/out'"
+check "past the walk limit the list is labelled as from git log" grep -q "more than 3 commits since the last approval; code commits listed with git log" "$T/out"
+check "past the walk limit the evil code commit is listed" grep -q "E: evil" "$T/out"
+check "past the walk limit empty commits are not listed" sh -c "! grep -q 'empty 3' '$T/out'"
+ARA_WALK_LIMIT=3 TTYF="$YES" gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "past the walk limit a terminal yes approves" test "$rc" -eq 0
+
+FORK="$(gitq rev-parse HEAD~3)"
+gitq checkout -q -b side "$FORK"
+printf '\n# side\n' >> "$G/ara/paths.py"; gitq add ara/paths.py; gitq commit -q -m "S: side code"
+gitq checkout -q -
+printf '\n# main\n' >> "$G/ara/library.py"; gitq add ara/library.py; gitq commit -q -m "M: main code"
+gitq merge -q --no-edit -m "merge side" side
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "a merge of a pre-approval fork: --yes is enough" test "$rc" -eq 0
+check "the merge lists the new side commit" grep -q "S: side code" "$T/out"
+check "the merge lists the new main commit" grep -q "M: main code" "$T/out"
+check "the merge does not re-list approved history" sh -c "! grep -q 'E: evil' '$T/out' && ! grep -q 'hidden change 1' '$T/out' && ! grep -q ' init$' '$T/out'"
+gitq branch -q -D side
+
+P5="$(gitq rev-parse HEAD)"; BLOB="$(gitq rev-parse HEAD:README.md)"
+ODD="$( (gitq ls-tree HEAD; printf '100644 blob %s\t.GIT\n' "$BLOB") | gitq mktree)"
+C1="$(gitq commit-tree "$ODD" -p "$P5" -m "odd tree")"
+C2="$(gitq commit-tree "$(gitq rev-parse 'HEAD^{tree}')" -p "$C1" -m "normal again")"
+gitq update-ref HEAD "$C2"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "an odd tree entry in history (not HEAD) is refused" test "$rc" -eq 1
+check "the refusal says history contains an unsupported entry" grep -q "history contains an unsupported entry; approval refused" "$T/out"
+check "the refusal names the commit" grep -q "$C1" "$T/out"
+check "the refusal does not suggest replacing a file" sh -c "! grep -q 'replace it with a plain file' '$T/out'"
+gitq update-ref HEAD "$C1"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "an odd tree entry at HEAD is refused" test "$rc" -eq 1
+check "the HEAD refusal names the commit and HEAD" sh -c "grep -q '$C1' '$T/out' && grep -q 'HEAD' '$T/out'"
+check "the HEAD refusal suggests a fix" grep -q "^FIX: .*commit" "$T/out"
+gitq update-ref HEAD "$P5"
+
+# The reader alone on a store whose object does not hash to its id: exit 3 (fsck in stage.sh normally stops this first).
+awk "/^GIT_READER='\$/{f=1; next} f && /^'\$/{exit} f" "$REPO/scripts/stage.sh" > "$T/reader.py"
+check "the reader was extracted from stage.sh" grep -q "def read(oid, typ" "$T/reader.py"
+R="$T/rrepo"; rm -rf "$R" "$T/rdest"; mkdir -p "$R/ara" "$T/rdest"; printf 'print(1)\n' > "$R/ara/cli.py"
+git -C "$R" init -q && git -C "$R" add -A && git -C "$R" -c user.name=t -c user.email=t@e.invalid -c commit.gpgsign=false commit -q -m r
+CLI="$(git -C "$R" rev-parse HEAD:ara/cli.py)"
+printf 'tampered\n' > "$T/tampered"; G="$R" put_obj "$CLI" blob "$T/tampered"
+python3 -I -S "$T/reader.py" "$R" "$T/rdest" "$(git -C "$R" rev-parse --show-object-format)" "$(git -C "$R" rev-parse HEAD)" "" 5000 >"$T/out" 2>"$T/err"; rc=$?
+check "the reader exits 3 on an object that does not match its id" test "$rc" -eq 3
+check "the reader names the object" grep -q "blob $CLI" "$T/err"
 unset https_proxy HTTPS_PROXY http_proxy HTTP_PROXY no_proxy NO_PROXY
 
 echo; echo "stage approve passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]

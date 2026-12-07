@@ -131,7 +131,8 @@ inputs changed. `rechecked` is `true` when `python3 -m ara recheck` re-fetched e
 `rechecked_at: null`. `head_sha` is the commit whose code ran the approval (ara/ and templates/ are copied from it;
 `null` outside a git checkout, where the human must always answer at the terminal); the next approval lists the code commits `head_sha..HEAD`, and asks at the terminal
 even with `--yes` when the last approval has no `head_sha` (made before the check existed) or that commit is
-gone or not behind HEAD (history rewritten). Before writing, stage.sh also refuses when scripts/ or kernel/ differ from HEAD (uncommitted, untracked and ignored
+gone or not behind HEAD (history rewritten), or when more than 5000 commits follow it (then the list comes from
+`git log head_sha..HEAD` over the code folders, run after `git fsck` passed). Commits behind `head_sha` are never listed again. Before writing, stage.sh also refuses when scripts/ or kernel/ differ from HEAD (uncommitted, untracked and ignored
 files elsewhere are only listed as warnings, since they cannot reach the approval's copy of the code) and asks the human to confirm every earlier approval of the run, listed with its
 `rechecked` state (`--yes` confirms without a terminal). `reapprove` moves the old file
 to `approvals/history/<name>-<UTC time>.json`.

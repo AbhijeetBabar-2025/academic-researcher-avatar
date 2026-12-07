@@ -116,7 +116,7 @@
     {
       "id": "academic-env-override",
       "tool": "^Bash$",
-      "match": "(?<![$\\w{])ARA_(?:FIXTURES|WORKSPACE|TEST_MODE|RECHECK_CMD|RECHECK_FIXTURES|TTY|ROOT|PY_CANDIDATES)\\b|\\$\\{ARA_(?:FIXTURES|WORKSPACE|TEST_MODE|RECHECK_CMD|RECHECK_FIXTURES|TTY|ROOT|PY_CANDIDATES)(?!\\})",
+      "match": "(?<![$\\w{])ARA_(?:FIXTURES|WORKSPACE|TEST_MODE|RECHECK_CMD|RECHECK_FIXTURES|TTY|ROOT|PY_CANDIDATES|WALK_LIMIT)\\b|\\$\\{ARA_(?:FIXTURES|WORKSPACE|TEST_MODE|RECHECK_CMD|RECHECK_FIXTURES|TTY|ROOT|PY_CANDIDATES|WALK_LIMIT)(?!\\})",
       "what": "Setting ARA_FIXTURES, ARA_WORKSPACE or a stage.sh test variable blocked",
       "why": "ARA_FIXTURES makes ara answer from a local file instead of Crossref, and ARA_WORKSPACE points ara and verify-feature at another folder; either lets invented data pass a gate. ARA_TEST_MODE, ARA_RECHECK_CMD, ARA_RECHECK_FIXTURES, ARA_TTY and ARA_PY_CANDIDATES are test-only seams in scripts/stage.sh that replace the live Crossref recheck, the human's confirmation and the python3 search; ARA_ROOT tells the approval's copy of ara where the repo is.",
       "fix": "Run python3 -m ara <command> as it is; it uses the real APIs and the repo's workspace/. Reading \"$ARA_WORKSPACE\" is fine."
