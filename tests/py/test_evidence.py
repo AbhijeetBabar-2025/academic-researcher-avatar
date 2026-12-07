@@ -202,6 +202,16 @@ class QuoteCheckTest(Base):
         self.quotes(["Q1", "10.1/aaa", "", SENT, ""])
         self.assertIn("abstract", self.text())
 
+    def test_no_text_read_row_cannot_be_quoted(self):
+        # real run 2: a paper included on its title (no abstract anywhere, full text not obtained) has evidence_from none
+        self.paper(evidence_from="none", abstract=SENT)
+        self.quotes(["Q1", "10.1/aaa", "", SENT, ""])
+        ps = self.check()
+        self.assertEqual(len(ps), 1)
+        self.assertIn("evidence_from for 10.1/aaa is none", ps[0].what)
+        self.assertIn("no text of 10.1/aaa was read", ps[0].why)
+        self.assertIn("corpus scan", ps[0].fix)
+
     # C2: stored source text is trusted only when ara corpus scan wrote it from a PDF that is still there
     def src(self, name):
         return os.path.join(self.dir, "sources", name)
@@ -506,6 +516,15 @@ class MatrixIncludedTest(Base):
     def test_included_matrix_is_clean(self):
         self.paper(doi="10.1/aaa")
         self.assertEqual(self.verify(), [])
+
+    def test_evidence_from_none_is_allowed_and_bad_values_name_it(self):
+        # real run 2: a paper included on its title, with no abstract and no full text, has no text to cite
+        self.paper(doi="10.1/aaa", evidence_from="none")
+        self.assertEqual(self.verify(), [])
+        self.paper(doi="10.1/bbb", evidence_from="title")
+        ps = self.verify()
+        self.assertEqual(len(ps), 1)
+        self.assertIn("abstract, full-text or none", ps[0].fix)
 
     def test_legacy_run_without_screening_csv_is_skipped(self):
         self.paper(doi="10.1/aaa", included=False)

@@ -63,7 +63,9 @@ each DOI or title). Counts are rows, so they always equal screening.csv:
 - Invariant: `screened = included + sum(excluded_by_reason)`.
 
 ### matrix.csv
-`doi, citation, research_question, method, sample, key_findings, limitations, evidence_from (abstract|full-text), peer_review_confirmed (yes|unknown)`
+`doi, citation, research_question, method, sample, key_findings, limitations, evidence_from (abstract|full-text|none), peer_review_confirmed (yes|unknown)`
+`none` means no text was read: the paper was included on its title (no abstract in OpenAlex or Crossref, full text
+not obtained); key_findings says so, and a quote from it is a Problem.
 
 ### quotes.csv
 `id (Q1..), doi, page, quote (verbatim), used_for` — columns exactly in this order; ids unique and `^Q\d+$`.

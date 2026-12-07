@@ -245,6 +245,13 @@ def check_quotes(slug):
                                     "the matrix row says whether the evidence came from the abstract or the full text",
                                     "add a row for %s to runs/%s/matrix.csv" % (doi, slug)))
             continue
+        if ev == "none":
+            problems.append(Problem("quote %s: matrix evidence_from for %s is none" % (qid, doi),
+                                    "no text of %s was read (it was included on its title), so nothing can be quoted"
+                                    % doi,
+                                    "quote another paper, or put its PDF in runs/%s/sources/, run python3 -m ara corpus "
+                                    "scan %s and set evidence_from to full-text" % (slug, slug)))
+            continue
         if ev not in ("abstract", "full-text"):
             problems.append(Problem("quote %s: matrix evidence_from for %s is %r" % (qid, doi, ev),
                                     "the checker needs to know where to look",

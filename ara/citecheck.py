@@ -10,6 +10,7 @@ from ara.util import Problem
 DOI_RE = re.compile(r"10\.\d{4,9}/[^\s<>\"')\]]+")
 MATRIX_COLUMNS = ["doi", "citation", "research_question", "method", "sample", "key_findings",
                   "limitations", "evidence_from", "peer_review_confirmed"]
+EVIDENCE_FROM = ("abstract", "full-text", "none")  # none: included on its title, no text read, cannot be quoted
 
 PAREN = re.compile(r"\(([^()]*?(?:\d{4}[a-z]?|n\.d\.)[^()]*)\)")
 PART = re.compile(r"^(?:(?:e\.g\.|i\.e\.|see also|see|cf\.),?\s+)?(.+?),\s*(\d{4}[a-z]?|n\.d\.)(?:,\s*.*)?$")
@@ -158,10 +159,11 @@ def verify_matrix(path, lib, needed):
         if d not in lib:
             problems.append(Problem("%s line %d: %s is not in the verified library" % (path, i, d),
                                     "matrix rows must be real papers", "run python3 -m ara add %s" % d))
-        if row["evidence_from"] not in ("abstract", "full-text"):
+        if row["evidence_from"] not in EVIDENCE_FROM:
             problems.append(Problem("%s line %d: evidence_from is %r" % (path, i, row["evidence_from"]),
                                     "readers must know whether a finding came from the abstract or the full text",
-                                    "set it to abstract or full-text"))
+                                    "set it to abstract, full-text or none (none: no text was read, the paper was "
+                                    "included on its title; say so in key_findings)"))
         if not row["key_findings"].strip():
             problems.append(Problem("%s line %d: key_findings is empty" % (path, i),
                                     "a paper with no findings recorded cannot support the brief",
