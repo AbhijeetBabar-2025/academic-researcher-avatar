@@ -100,6 +100,32 @@
       "fix": "Run python3 -m ara integrity <slug> (or integrity notes <slug> <file>) as a command on its own. Reading with cat, jq or grep is fine."
     },
     {
+      "id": "academic-screening-write",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "(?i)(?:^|/)runs/[^/]+/screening\\.csv$",
+      "what": "Editing screening.csv by hand blocked",
+      "why": "screening.csv holds the screening decisions that PRISMA counts and the research approval covers; ara screen checks every decision and never lets an existing one change silently, a hand edit does neither.",
+      "fix": "Record decisions with: python3 -m ara screen <slug> decide <row-id> include|exclude|duplicate [--reason CODE] [--note TEXT], or many with: python3 -m ara screen <slug> import <file.csv>. List rows with: python3 -m ara screen <slug> list. Reading the file is fine."
+    },
+    {
+      "id": "academic-screening-shell",
+      "tool": "^Bash$",
+      "field": "plain",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b))[\\s\\S]*(?<![\\w.-])(?i:screening\\.csv)|\\b(?:python3?|perl|node|ruby)\\b(?!\\s+-m\\s+ara\\b)[\\s\\S]*(?<![\\w-])(?i:screening)(?!\\w)",
+      "what": "Shell write to screening.csv blocked",
+      "why": "screening.csv is written only by python3 -m ara search (new rows) and python3 -m ara screen (decisions), which validate every decision and refuse silent changes; PRISMA and the research approval rely on it.",
+      "fix": "Use python3 -m ara screen <slug> decide|import|list as a command on its own. Reading with cat, head or grep is fine."
+    },
+    {
+      "id": "academic-screen-override",
+      "tool": "^Bash$",
+      "field": "plain",
+      "match": "(?:\\bpython[\\w.]*\\b[^;&|\\n]*\\bara\\b|-m\\s+ara\\b)[^;&|\\n]*\\sscreen\\b[^\\n]*\\s--o[a-z]*",
+      "what": "ara screen --override blocked",
+      "why": "Changing a screening decision that is already recorded is the user's call: --override replaces a decision, reason or note, and the agent's decisions are only proposals the user reviews.",
+      "fix": "Print the exact line for the user to run in their own terminal, e.g.: python3 -m ara screen <slug> decide <row-id> <decision> [--reason CODE] [--note TEXT] --override (prefix ARA_WORKSPACE=<path> for a run in another workspace). Deciding an undecided row needs no --override."
+    },
+    {
       "id": "academic-terminal-proxy",
       "tool": "^Bash$",
       "field": "plain",

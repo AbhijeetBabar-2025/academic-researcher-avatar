@@ -55,11 +55,15 @@ TEXT] [--override]` records one decision; `ara screen <slug> import <file.csv> [
 with an `id` and/or `doi` column (one of them per line) and `decision, reason, note`. The rules are those of `ara prisma`:
 exclude needs a reason code, include takes none, duplicate takes only DUPLICATE (filled in when left out), OTHER needs a
 note; a DOI found on two rows must be named by row id. A batch is validated whole and written all or nothing; a row that
-already has a different decision or reason changes only with `--override`, and every override is printed. Writes go to
-a temporary file that replaces screening.csv (`os.replace`); unchanged rows keep their exact bytes.
+already has a different decision, reason or note changes only with `--override`, and every override is printed.
+Writes go to a temporary file that replaces screening.csv (`os.replace`); unchanged rows keep their exact bytes.
 `ara screen <slug> list [--undecided|--include|--exclude] [--json]` prints a table, or for a UI a JSON list of
 `{id, doi, title, year, venue, decision, reason, note}` (venue from the library, else from the run's raw search files).
-The agent's decisions are proposals: the user sees the list and can override any of them.
+The agent's decisions are proposals: the user sees the list and can override any of them. An empty `--note` (or note
+cell) keeps the row's note; on a decided row, a different decision, reason or note needs `--override`. The guard
+denies the agent `--override` and any direct write to screening.csv (docs/SECURITY.md): only `ara search` (new rows)
+and `ara screen` write it. `ara screen` refuses a file whose rows it would split differently from a csv reader (a bare
+line break outside quotes); `save()` turns a carriage return in a field into a quoted newline.
 
 ### prisma.json (generated, never hand-written)
 `identified{search, corpus}, duplicates_removed, screened, excluded_by_reason{code: n}, included`
@@ -258,10 +262,10 @@ a Problem, 2 on a usage error. It writes nothing while `ara gate draft` has Prob
 except Problems about a gap tag still in paper.md (malformed, repeated, or not an outline gap), so GAPS_RESOLVED can
 locate each tag; a Problem about a missing tag (an outline gap filled without new evidence) blocks the report. Each
 draft gate Problem let through is also recorded as a GAPS_RESOLVED failure at location `draft gate`, so the verdict is
-never PASS while the draft gate has Problems. When the FAIL verdicts since the last
-PASS and since the latest plan approval (`approvals/plan.json` `ts`; a missing or unreadable approval counts every
-FAIL) cover 3 distinct `paper_sha256` values (re-runs on the same paper count once), it prints a `STOP:` line: the agent
-stops and asks the user (ARCHITECTURE section 7).
+never PASS while the draft gate has Problems. When the FAIL verdicts since the last PASS and since the latest plan
+approval (`approvals/plan.json` `ts`; a missing or unreadable approval, or a `ts` that is not `YYYY-MM-DDTHH:MM:SSZ`,
+counts every FAIL) cover 3 distinct `paper_sha256` values (re-runs on the same paper count once), it prints a `STOP:`
+line: the agent stops and asks the user (ARCHITECTURE section 7).
 
 The checks (`ara/integrity.py`):
 | Id | Passes when |
