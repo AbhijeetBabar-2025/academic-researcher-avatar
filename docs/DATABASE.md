@@ -306,16 +306,19 @@ not an int); `summary` is non-empty and at most 1500 characters after whitespace
 non-empty `text` of at most 1000 characters and a `location` from `ara review packet`: a body paragraph
 (`"<Section> ¶<n>"`, the integrity locations), a section heading, `Title`, `References`, `AI Use Disclosure` or `General`.
 
-The stored `<role>.json` is `{role, round: 1, paper_sha256, ts, scores, summary (collapsed), comments: [{id, location,
-severity, text}]}`, with `id` = `<role>-<n>` from 1 (`r1-3`); comment text is stored verbatim. `<role>.md` is a heading,
+The stored `<role>.json` is `{role, round: 1, paper_sha256, ts, scores, summary, comments: [{id, location,
+severity, text}]}`, with `id` = `<role>-<n>` from 1 (`r1-3`); the summary and comment text are stored verbatim
+(whitespace is collapsed only in `<role>.md`). `<role>.md` is a heading,
 a scores table, the summary and one line per comment, `- **<id>** (<severity>) <location>: <text>`. `record` refuses
-while `ara gate integrity` has Problems (prefixed `integrity gate: `). Recording a role again replaces both files and
-deletes `decision.json` and `decision.md`.
+while `ara gate integrity` has Problems (prefixed `integrity gate: `). Recording a role again first deletes
+`decision.json` and `decision.md`, then replaces both files.
 
 ### review-N/rejects.jsonl (append-only)
-One line `{ts, role, what}` per review that `ara review record` refused (unreadable file, not JSON, text after the JSON,
-or a schema Problem). A refusal because the integrity gate fails is not logged: the reviewer's output was not at fault.
-At 2 lines for a role, `record` prints `STOP: <role> review was refused twice; ask the user` after the Problem.
+One line `{ts, role, what}` per review that `ara review record` refused (unreadable file, not JSON or nested too deep,
+text after the JSON, or a schema Problem), and one line `{ts, role, recorded: true}` per successful record. A refusal
+because the integrity gate fails is not logged: the reviewer's output was not at fault. When a role has 2 refusals since
+its last successful record, `record` prints `STOP: <role> review was refused twice; ask the user` on stdout (as the
+integrity STOP line) after the Problem.
 
 `ara review status <slug> [--json]` gives `{round, roles: {role: recorded|missing}, decision, floor}`; `decision` and
 `floor` are read from a stored `decision.json` (null without one).

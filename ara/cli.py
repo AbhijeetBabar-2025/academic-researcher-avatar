@@ -366,7 +366,7 @@ def cmd_review(args):
         except review.Refused as p:
             report(p)
             if review.rejects(args.slug, args.role) >= review.STOP_AFTER:
-                print(review.stop_line(args.role), file=sys.stderr)
+                print(review.stop_line(args.role))
             return 1
         print("recorded %s review of %s: %d comment(s) (%s), in %s" % (
             args.role, args.slug, len(stored["comments"]),

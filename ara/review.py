@@ -62,11 +62,15 @@ def packet(slug):
             outline_text = f.read()
     except OSError:
         outline_text = ""
+    mpath = os.path.join(d, "matrix.csv")
     try:
-        with open(os.path.join(d, "matrix.csv"), encoding="utf-8", newline="") as f:
+        with open(mpath, encoding="utf-8", newline="") as f:
             matrix = [dict(r) for r in csv.DictReader(f)]
-    except OSError:
+    except FileNotFoundError:
         matrix = []
+    except (OSError, UnicodeDecodeError, csv.Error) as e:
+        raise Problem("cannot read matrix.csv of %s" % slug, "the review packet gives reviewers the matrix rows: %s" % e,
+                      "save %s as UTF-8 CSV with the matrix columns, then run this again" % mpath)
     try:
         with open(os.path.join(d, integrity.REPORT), encoding="utf-8") as f:
             notes = json.load(f).get("checker_notes") or []
@@ -130,11 +134,12 @@ def validate(slug, role, data):
             raise bad("score %s is %s, not a whole number from 1 to 5" % (c, json.dumps(v)))
     if not isinstance(data["summary"], str):
         raise bad("summary is not text (%s)" % type(data["summary"]).__name__)
-    summary = " ".join(data["summary"].split())
-    if not summary:
+    collapsed = " ".join(data["summary"].split())  # the limit is measured collapsed; the summary is stored as given
+    if not collapsed:
         raise bad("summary is empty")
-    if len(summary) > MAX_SUMMARY:
-        raise bad("summary has %d characters (at most %d)" % (len(summary), MAX_SUMMARY))
+    if len(collapsed) > MAX_SUMMARY:
+        raise bad("summary has %d characters after whitespace is collapsed (at most %d)"
+                  % (len(collapsed), MAX_SUMMARY))
     comments = data["comments"]
     if not isinstance(comments, list):
         raise bad("comments is not a list")
@@ -159,13 +164,13 @@ def validate(slug, role, data):
         clean.append({"id": "%s-%d" % (role, n), "location": c["location"], "severity": c["severity"],
                       "text": c["text"]})
     return {"role": role, "round": ROUND, "paper_sha256": integrity._sha_file(paper.path(slug)), "ts": _now(),
-            "scores": {c: scores[c] for c in CRITERIA[role]}, "summary": summary, "comments": clean}
+            "scores": {c: scores[c] for c in CRITERIA[role]}, "summary": data["summary"], "comments": clean}
 
 
 def markdown(stored):
     out = ["# Review: %s" % stored["role"], "", "| Criterion | Score |", "|---|---|"]
     out += ["| %s | %d |" % (c, v) for c, v in stored["scores"].items()]
-    out += ["", stored["summary"], "", "## Comments", ""]
+    out += ["", " ".join(stored["summary"].split()), "", "## Comments", ""]
     out += ["- **%s** (%s) %s: %s" % (c["id"], c["severity"], c["location"], " ".join(c["text"].split()))
             for c in stored["comments"]] or ["None."]
     return "\n".join(out) + "\n"
@@ -182,23 +187,24 @@ def _read(path):
     text = text.lstrip("﻿").strip()
     try:
         data, end = json.JSONDecoder().raw_decode(text)
-    except ValueError as e:
-        raise Problem("the review in %s is not valid JSON" % path, str(e), fix)
+    except (ValueError, RecursionError) as e:  # RecursionError: nesting too deep to parse
+        raise Problem("the review in %s is not valid JSON" % path, str(e) or type(e).__name__, fix)
     if text[end:].strip():
         raise Problem("the review in %s has text after the JSON: %r" % (path, text[end:].strip()[:60]),
                       "the file must hold only the reviewer's JSON, so nothing else is read as part of it", fix)
     return data
 
 
-def _log_reject(slug, role, what):
+def _log(slug, line):
     d = review_dir(slug)
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, REJECTS), "a", encoding="utf-8") as f:
-        f.write(json.dumps({"ts": _now(), "role": role, "what": what}, ensure_ascii=False, sort_keys=True) + "\n")
+        f.write(json.dumps(dict(line, ts=_now()), ensure_ascii=False, sort_keys=True) + "\n")
 
 
 def rejects(slug, role):
-    """How many times record refused role's review in this round."""
+    """How many times record refused role's review since its last successful record in this round (a success logs
+    {ts, role, recorded: true}, so a later attempt gets a fresh regenerate-once-then-ask count)."""
     try:
         with open(os.path.join(review_dir(slug), REJECTS), encoding="utf-8") as f:
             lines = f.read().splitlines()
@@ -207,9 +213,12 @@ def rejects(slug, role):
     n = 0
     for ln in lines:
         try:
-            n += json.loads(ln).get("role") == role
+            entry = json.loads(ln)
+            if entry.get("role") != role:
+                continue
         except (ValueError, AttributeError):
             continue
+        n = 0 if entry.get("recorded") is True else n + 1
     return n
 
 
@@ -233,18 +242,19 @@ def record(slug, role, path):
     try:
         stored = validate(slug, role, _read(path))
     except Problem as p:
-        _log_reject(slug, role, p.what)
+        _log(slug, {"role": role, "what": p.what})
         raise Refused(p.what, p.why, p.fix)
     d = review_dir(slug)
     os.makedirs(d, exist_ok=True)
-    write_atomic(os.path.join(d, role + ".json"), json.dumps(stored, indent=2, ensure_ascii=False) + "\n",
-                 "review-%d/%s.json of %s" % (ROUND, role, slug))
-    write_atomic(os.path.join(d, role + ".md"), markdown(stored), "review-%d/%s.md of %s" % (ROUND, role, slug))
-    for name in DECISION_FILES:  # the decision was about the earlier reviews
+    for name in DECISION_FILES:  # first: the decision was about the earlier reviews, even if a write below fails
         try:
             os.remove(os.path.join(d, name))
         except FileNotFoundError:
             pass
+    write_atomic(os.path.join(d, role + ".json"), json.dumps(stored, indent=2, ensure_ascii=False) + "\n",
+                 "review-%d/%s.json of %s" % (ROUND, role, slug))
+    write_atomic(os.path.join(d, role + ".md"), markdown(stored), "review-%d/%s.md of %s" % (ROUND, role, slug))
+    _log(slug, {"role": role, "recorded": True})
     return stored
 
 

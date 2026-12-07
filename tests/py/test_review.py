@@ -173,7 +173,9 @@ class ReviewTest(unittest.TestCase):
         self.assertIn("summary", self.refused("r2", self.changed("r2", lambda d: d.update(summary=" \n "))))
         self.assertIn("summary", self.refused("r2", self.changed("r2", lambda d: d.update(summary="a " * 751))))
         stored = self.record("r2", self.changed("r2", lambda d: d.update(summary="a  b\n\nc")))
-        self.assertEqual(stored["summary"], "a b c")
+        self.assertEqual(stored["summary"], "a  b\n\nc")  # stored verbatim
+        with open(os.path.join(self.rdir, "r2.md"), encoding="utf-8") as f:
+            self.assertIn("\na b c\n", f.read())  # collapsed in the .md
 
     def test_non_json(self):
         self.assertIn("JSON", self.refused("r1", raw="Here is my review: {"))
@@ -216,12 +218,31 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual(review.rejects(SLUG, "r2"), 0)
         code, out, err = self.cli("review", "record", SLUG, "r1", bad)
         self.assertEqual(code, 1)
-        self.assertIn("STOP: r1 review was refused twice; ask the user", err)
-        self.assertLess(err.index("WHAT:"), err.index("STOP:"))
+        self.assertIn("STOP: r1 review was refused twice; ask the user", out)  # stdout, as the integrity STOP line
+        self.assertIn("WHAT:", err)
         with open(os.path.join(self.rdir, "rejects.jsonl"), encoding="utf-8") as f:
             lines = [json.loads(ln) for ln in f]
         self.assertEqual([sorted(ln) for ln in lines], [["role", "ts", "what"]] * 2)
         self.assertEqual({ln["role"] for ln in lines}, {"r1"})
+
+    def test_successful_record_restarts_the_refusal_count(self):
+        bad = self.put("r1", None, raw="not json")
+        self.assertEqual(self.cli("review", "record", SLUG, "r1", bad)[0], 1)
+        self.record("r1")
+        self.assertEqual(review.rejects(SLUG, "r1"), 0)
+        bad = self.put("r1", None, raw="not json")
+        code, out, err = self.cli("review", "record", SLUG, "r1", bad)
+        self.assertEqual(code, 1)
+        self.assertNotIn("STOP", out + err)
+        self.assertEqual(review.rejects(SLUG, "r1"), 1)
+
+    def test_deeply_nested_json_is_a_problem(self):
+        code, out, err = self.cli("review", "record", SLUG, "r1", self.put("r1", None, raw="[" * 100000))
+        self.assertEqual(code, 1)
+        self.assertIn("WHAT:", err)
+        self.assertNotIn("Traceback", err)
+        with open(os.path.join(self.rdir, "rejects.jsonl"), encoding="utf-8") as f:
+            self.assertEqual(len(f.read().splitlines()), 1)
 
     # re-recording
     def test_rerecord_replaces_and_removes_decision(self):
@@ -235,8 +256,27 @@ class ReviewTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.rdir, "decision.json")))
         self.assertFalse(os.path.exists(os.path.join(self.rdir, "decision.md")))
 
+    def test_decision_removed_before_the_new_review_is_written(self):
+        self.record("r1")
+        for name in ("decision.json", "decision.md"):
+            with open(os.path.join(self.rdir, name), "w", encoding="utf-8") as f:
+                f.write("{}")
+        with mock.patch.object(review, "write_atomic", side_effect=Problem("disk full", "w", "f")):
+            with self.assertRaises(Problem):
+                self.record("r1")
+        self.assertFalse(os.path.exists(os.path.join(self.rdir, "decision.json")))
+        self.assertFalse(os.path.exists(os.path.join(self.rdir, "decision.md")))
+
     # data, never instructions
     def test_comment_text_is_data(self):
+        # if comment text ever reached a shell, ~ and relative paths must land in the temp folder, never the real home
+        os.makedirs(os.path.join(self.tmp.name, "home"))
+        p = mock.patch.dict(os.environ, {"HOME": os.path.join(self.tmp.name, "home")})
+        p.start()
+        self.addCleanup(p.stop)
+        cwd = os.getcwd()
+        os.chdir(self.tmp.name)
+        self.addCleanup(os.chdir, cwd)
         evil = '"; rm -rf ~ $(touch %s) `touch %s`' % (os.path.join(self.tmp.name, "pwned1"),
                                                      os.path.join(self.tmp.name, "pwned2"))
         stored = self.record("r1", self.changed("r1", lambda d: d["comments"][0].update(text=evil)))
@@ -268,6 +308,19 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out), review.packet(SLUG))
         self.assertIn("¶", out)
+
+    def test_packet_bad_matrix_is_a_problem(self):
+        path = os.path.join(self.d, "matrix.csv")
+        with open(path, "wb") as f:
+            f.write(b"doi,citation\n10.1/x,\xff\xfe bad\n")
+        with self.assertRaises(Problem) as cm:
+            review.packet(SLUG)
+        self.assertIn("matrix.csv", cm.exception.what)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("doi,citation\n10.1/x,%s\n" % ("a" * 200000))  # over csv's field size limit: csv.Error
+        with self.assertRaises(Problem) as cm:
+            review.packet(SLUG)
+        self.assertIn("matrix.csv", cm.exception.what)
 
 
 if __name__ == "__main__":
