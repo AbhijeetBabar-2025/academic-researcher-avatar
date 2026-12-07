@@ -630,6 +630,15 @@ def _draft_evidence(slug, doc, o):
                                         "cite a paper and link its quote (%s), or tag the missing evidence "
                                         "[MATERIAL GAP: <what is missing>], or fold it into another paragraph" % cite))
         if k in planned:
+            known = {_ws(g).lower() for c in planned[k].claims for g in c.gaps if outline.has_letter(g)}
+            for g in s.gaps:
+                if _ws(g).lower() not in known:
+                    problems.append(Problem("paper.md '%s' has the gap tag [MATERIAL GAP: %s], which is not a gap of "
+                                            "its outline section" % (s.name, g),
+                                            "a gap tag marks evidence the outline already found missing; a new tag "
+                                            "would let an uncited claim pass the evidence rule",
+                                            "use a gap text of the outline's '%s' exactly, or cite the claim; a new "
+                                            "gap needs a new outline and a new plan approval" % s.name))
             want = sum(1 for c in planned[k].claims if any(outline.has_letter(g) for g in c.gaps))
             if len(s.gaps) < want:
                 problems.append(Problem("paper.md '%s' has %d [MATERIAL GAP: ...] tag(s), but its outline section has "

@@ -207,8 +207,9 @@ class GateDraftTest(unittest.TestCase):
         self.edit("## Conclusion\n", "## Conclusion\n%s\n\n" % self.UNCITED)
         self.assertEqual(self.whats(), [])
 
-    def test_rule6_a_gap_tag_is_enough(self):
-        self.edit("## Satisfaction\n", "## Satisfaction\n%s [MATERIAL GAP: no counts by sector]\n\n" % self.UNCITED)
+    def test_rule6_a_gap_tag_from_the_outline_is_enough(self):
+        self.edit("## Isolation\n", "## Isolation\n%s [MATERIAL GAP: no longitudinal studies of remote newcomers]\n\n"
+                  % self.UNCITED)
         self.assertEqual(self.whats(), [])
 
     # rule 7: gaps kept
@@ -226,6 +227,24 @@ class GateDraftTest(unittest.TestCase):
         self.edit("Long-term effects are unknown. [MATERIAL GAP: no longitudinal studies of remote newcomers]",
                   "Long-term effects are small (Jones, 2021). <!-- q:Q2 -->")
         self.assertIn("Isolation", self.one())
+
+    def test_rule7_gap_tag_not_in_the_outline_section_fails(self):
+        self.edit("## Satisfaction\n", "## Satisfaction\nRemote work cuts burnout by 40 percent. "
+                  "[MATERIAL GAP: invented]\n\n")
+        t = self.one()
+        self.assertIn("Satisfaction", t)
+        self.assertIn("invented", t)
+        self.assertIn("plan approval", t)
+
+    def test_rule7_gap_tag_from_another_section_fails(self):
+        self.edit("## Satisfaction\n", "## Satisfaction\nSome say more. "
+                  "[MATERIAL GAP: no longitudinal studies of remote newcomers]\n\n")
+        self.assertIn("Satisfaction", self.one())
+
+    def test_rule7_gap_match_ignores_case_and_whitespace(self):
+        self.edit("[MATERIAL GAP: no longitudinal studies of remote newcomers]",
+                  "[MATERIAL GAP:  No longitudinal\nstudies of REMOTE newcomers ]")
+        self.assertEqual(self.whats(), [])
 
     def test_rule7_bad_gap_tags(self):
         for bad in ("[MATERIAL GAP: ]", "[material gap: no longitudinal studies of remote newcomers]"):
