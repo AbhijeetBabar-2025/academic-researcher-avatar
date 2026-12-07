@@ -11,8 +11,14 @@
   refs <slug> [--paper]   APA references of the included papers (--paper: only those paper.md cites)
   draft record <slug> <section>... | --all [--author ai|user]   note who wrote a paper.md section
   corpus scan <slug>
+  screen <slug> decide <row-id|doi> include|exclude|duplicate [--reason CODE] [--note TEXT] [--override]
+  screen <slug> import <file.csv> [--override]   batch decisions (id or doi, decision, reason, note); all or nothing
+  screen <slug> list [--undecided|--include|--exclude] [--json]
   quotes check <slug>
   gate <name> <slug>
+  integrity <slug>        the nine integrity checks of paper.md; writes integrity-1.json/.md (exit 1 on FAIL)
+  integrity pairs <slug>  JSON of each linked paragraph and its quotes (what the integrity-checker reads)
+  integrity notes <slug> <file>   store the checker's [{location, judgement, note}]; the verdict never changes
   recheck <slug>          included references against live Crossref (run by stage.sh approve)
   cost <slug> <transcript>...
 """
@@ -22,9 +28,10 @@ import datetime
 import json
 import os
 import re
+import shlex
 import sys
 
-from ara import apa, citecheck, corpus, cost, evidence, gates, library, outline, paper, paths, provenance, run, screening, verify_live
+from ara import apa, citecheck, corpus, cost, evidence, gates, integrity, library, outline, paper, paths, provenance, run, screening, verify_live
 from ara.adapters import http, openalex
 from ara.util import Problem, report
 
@@ -237,6 +244,49 @@ def cmd_corpus(args):
     return 0
 
 
+def _print_applied(slug, n, overrides):
+    for o in overrides:
+        print(o)
+    print("screening.csv of %s: %d decision%s recorded%s; undecided rows left: %d" % (
+        slug, n, "" if n == 1 else "s", " (%d changed with --override)" % len(overrides) if overrides else "",
+        len(screening.listing(slug, "undecided"))))
+
+
+def _own_terminal_line(*words):
+    """The exact command for the user to run in their own terminal, with the workspace pinned when one is set."""
+    ws = os.environ.get("ARA_WORKSPACE")
+    line = " ".join(shlex.quote(w) for w in ("python3", "-m", "ara") + words)
+    return "ARA_WORKSPACE=%s %s" % (shlex.quote(os.path.abspath(ws)), line) if ws else line
+
+
+def cmd_screen(args):
+    if args.screen_cmd == "decide":
+        words = ["screen", args.slug, "decide", args.target, args.decision]
+        words += (["--reason", args.reason] if args.reason else []) + (["--note", args.note] if args.note else [])
+        n, overrides = screening.decide(args.slug, [("command line", args.target, args.decision, args.reason, args.note)],
+                                        args.override, _own_terminal_line(*(words + ["--override"])))
+        _print_applied(args.slug, n, overrides)
+        if args.decision == "include":
+            print("next: python3 -m ara add <doi> for each included paper, then python3 -m ara prisma %s" % args.slug)
+        return 0
+    if args.screen_cmd == "import":
+        n, overrides = screening.decide(args.slug, screening.read_import(args.file), args.override,
+                                        _own_terminal_line("screen", args.slug, "import", os.path.abspath(args.file),
+                                                           "--override"))
+        _print_applied(args.slug, n, overrides)
+        return 0
+    rows = screening.listing(args.slug, args.which)
+    if args.json:
+        print(json.dumps(rows, indent=2, ensure_ascii=False))
+        return 0
+    print("%4s  %-9s  %-23s  %-4s  %-30s  %s" % ("id", "decision", "reason", "year", "doi", "title"))
+    for r in rows:
+        print("%4d  %-9s  %-23s  %-4s  %-30s  %s" % (r["id"], r["decision"] or "-", r["reason"] or "-", r["year"],
+                                                    r["doi"], r["title"][:70]))
+    print("%d row%s" % (len(rows), "" if len(rows) == 1 else "s"))
+    return 0
+
+
 def cmd_quotes(args):
     problems = evidence.check_quotes(args.slug)
     for p in problems:
@@ -262,6 +312,45 @@ def cmd_gate(args):
     if not problems:
         print("gate %s passed for %s" % (args.name, args.slug))
     return 1 if problems else 0
+
+
+def cmd_integrity(args):
+    if args.words[0] == "pairs":
+        print(json.dumps(integrity.pairs(args.words[1]), indent=2, ensure_ascii=False))
+        return 0
+    if args.words[0] == "notes":
+        slug, path = args.words[1:]
+        try:
+            with open(path, encoding="utf-8") as f:
+                notes = json.load(f)
+        except (OSError, ValueError) as e:
+            raise Problem("cannot read checker notes from %s" % path, str(e),
+                          "write the checker's JSON list to that file, then run this again")
+        stored = integrity.store_notes(slug, notes)
+        print("stored %d checker note(s) in %s of %s; the verdict is unchanged" % (len(stored), integrity.REPORT, slug))
+        return 0
+    args.slug = args.words[0]
+    draft = gates.gate_draft(args.slug)
+    blocking = [p for p in draft if not integrity.is_gap_problem(p)]
+    if blocking:
+        for p in blocking:
+            report(Problem("draft gate: " + p.what, p.why, p.fix))
+        print("no integrity report for %s: the draft gate has %d Problem(s) (above); fix them first"
+              % (args.slug, len(blocking)), file=sys.stderr)
+        return 1
+    rep = integrity.with_draft_problems(integrity.run_checks(args.slug), draft)
+    integrity.write(args.slug, rep)
+    print("integrity %s for %s" % (rep["verdict"], args.slug))
+    for c in rep["checks"]:
+        print("  %-18s passed %d  failed %d" % (c["id"], c["passed"], c["failed"]))
+    for f in rep["failures"]:
+        print("- %s %s: %s\n  WHY: %s\n  FIX: %s" % (f["check"], f["location"], f["what"], f["why"], f["fix"]))
+    print("report: %s" % os.path.join(paths.run_dir(args.slug), integrity.REPORT_MD))
+    if rep["verdict"] == "PASS":
+        return 0
+    if integrity.failures_in_a_row(args.slug) >= integrity.STOP_AFTER:
+        print(integrity.stop_line(args.slug))
+    return 1
 
 
 def cmd_recheck(args):
@@ -337,12 +426,31 @@ def main(argv=None):
     co = sub.add_parser("corpus")
     csub = co.add_subparsers(dest="corpus_cmd", required=True)
     csub.add_parser("scan").add_argument("slug")
+    sc = sub.add_parser("screen")
+    sc.add_argument("slug")
+    scsub = sc.add_subparsers(dest="screen_cmd", required=True)
+    sd = scsub.add_parser("decide")
+    sd.add_argument("target", metavar="row-id|doi")
+    sd.add_argument("decision", choices=screening.DECISIONS)
+    sd.add_argument("--reason", default="", metavar="CODE")
+    sd.add_argument("--note", default="")
+    sd.add_argument("--override", action="store_true")
+    si = scsub.add_parser("import")
+    si.add_argument("file")
+    si.add_argument("--override", action="store_true")
+    sl = scsub.add_parser("list")
+    which = sl.add_mutually_exclusive_group()
+    for w in ("undecided", "include", "exclude"):
+        which.add_argument("--" + w, dest="which", action="store_const", const=w)
+    sl.add_argument("--json", action="store_true")
     qu = sub.add_parser("quotes")
     qsub = qu.add_subparsers(dest="quotes_cmd", required=True)
     qsub.add_parser("check").add_argument("slug")
     g = sub.add_parser("gate")
     g.add_argument("name")
     g.add_argument("slug")
+    it = sub.add_parser("integrity", usage="ara integrity <slug> | pairs <slug> | notes <slug> <file>")
+    it.add_argument("words", nargs="+", metavar="args")
     sub.add_parser("recheck").add_argument("slug")
     c = sub.add_parser("cost")
     c.add_argument("slug")
@@ -355,12 +463,14 @@ def main(argv=None):
             ap.error("--qid only applies with --run <slug>")
         if args.run and args.out:
             ap.error("--out cannot be combined with --run (raw files go to runs/<slug>/raw/)")
+    if args.cmd == "integrity" and len(args.words) != {"pairs": 2, "notes": 3}.get(args.words[0], 1):
+        ap.error("integrity takes <slug>, pairs <slug>, or notes <slug> <file>")
     if args.cmd == "draft" and bool(args.all) == bool(args.sections):
         ap.error("give one or more section names, or --all (not both)")
     try:
         return {"search": cmd_search, "prisma": cmd_prisma, "refs": cmd_refs, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
-                "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "template": cmd_template, "draft": cmd_draft, "corpus": cmd_corpus, "quotes": cmd_quotes, "gate": cmd_gate,
-                "recheck": cmd_recheck, "cost": cmd_cost}[args.cmd](args)
+                "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "template": cmd_template, "draft": cmd_draft, "corpus": cmd_corpus, "screen": cmd_screen, "quotes": cmd_quotes, "gate": cmd_gate,
+                "integrity": cmd_integrity, "recheck": cmd_recheck, "cost": cmd_cost}[args.cmd](args)
     except Problem as p:
         report(p)
         return 1

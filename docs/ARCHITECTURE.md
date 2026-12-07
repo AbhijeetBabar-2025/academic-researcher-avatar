@@ -52,6 +52,11 @@ re-fetching every included reference from Crossref and abstract evidence from Op
 approval with the sha-256 of the approved inputs and `rechecked`. Later gates refuse a changed input until the user
 runs `stage.sh reapprove`.
 
+Screening decisions in the research stage go through `ara screen` (decide one row, import a batch all or nothing,
+list as a table or JSON): the agent proposes a decision for each row, the user sees the list and may override any
+decision with `--override`, and the command checks each decision by the rules `ara prisma` counts with. The JSON list is
+the interface a future UI uses (docs/DATABASE.md, screening.csv).
+
 The plan stage (`outline.md`) follows the same path: `ara template outline` writes the skeleton, the agent fills it from
 the matrix and quotes, `ara gate plan` checks it (every claim carries a `[Qn]` or a `[MATERIAL GAP: ...]` tag), and
 `stage.sh approve <slug> plan` records the sha-256 of the research inputs plus `outline.md` with `rechecked: false`
@@ -65,6 +70,19 @@ writes only after the user answers `y` on their own terminal, which the assistan
 rules around it are best effort, see SECURITY.md). `ara gate draft` checks the format, the quote links against the citations, the gaps, the word total, the
 references, the disclosure and that every section's latest provenance line matches its current hash, and it runs the
 plan gate and checks the plan approval (docs/DATABASE.md, paper.md). There is no human approval after the draft.
+
+The integrity stage reads the draft directly. `python3 -m ara integrity <slug>` refuses while `ara gate draft` has
+Problems (printed prefixed `draft gate: `), except Problems that only concern gap tags. It then runs the nine
+deterministic checks of `ara/integrity.py` (references, citations, quotes against the stored sources, numbers against
+the linked quotes, cited paragraphs, gaps, retractions, disclosure), writes `integrity-1.json` and `integrity-1.md`,
+appends the verdict to `integrity-1.history.jsonl`, and exits 1 on FAIL. A draft with any `[MATERIAL GAP` tag fails
+(GAPS_RESOLVED): the gap is resolved with new evidence or by dropping the claim, and both routes need the user's
+reapproval. After FAIL verdicts on 3 different versions of paper.md in a row (since the latest plan approval) it
+prints a STOP line: the agent stops and asks the user (section 7). `ara gate integrity` passes only when the draft
+gate passes and the report is PASS and current: paper.md, quotes.csv, outline.md, screening.csv and the cited library
+records still have the hashes the report recorded. The gate also runs the nine checks again and fails on any failure,
+so the checks decide, not the stored verdict (a report edited or copied into place, or a source text changed after the
+report, cannot pass). Checker notes are advisory and never change the verdict.
 
 The Stop hook (`kernel/hooks/verify-gate.sh`) reads only the active avatar's `feature_list.json`, never a run's, so it
 does not enforce stage gates. Stage gates are enforced at approval time (the strict re-check, run by the human's own

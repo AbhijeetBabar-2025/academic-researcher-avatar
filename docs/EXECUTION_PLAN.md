@@ -70,6 +70,17 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
   + 423 Python + shell suites (academic guard 278/0); ara-3 passed via `verify-feature.sh`. Notes:
   `docs/notes/real-run-3.md`. Open follow-ups: per-gap-text count cap; `field: plain` on the terminal-proxy rule and
   wider SECURITY Limits wording; narrower `pty` match
+- [x] Step 4 (integrity gate 1) done (2026-12-07): `ara integrity` (nine deterministic checks, report + history,
+  STOP after 3 FAILs since the plan approval), `ara integrity pairs|notes`, read-only integrity-checker sub-agent
+  (advisory notes), `ara screen` (structured screening; `--override` needs the user's `y` on the terminal), guard
+  rules for integrity files, screening.csv and overrides; the gate re-runs the checks rather than trusting the
+  stored verdict. Real run remote-work-wellbeing: gaps resolved by user decision (gap 1 dropped, 6 unconfirmed
+  venues excluded by the user, gaps 2-4 narrowed or stated as limitations); research and plan re-approved by the
+  user; 66 included, 34 quotes; integrity PASS on the first run after re-approval, 3037 words, 28 references;
+  checker overreach fixed, notes stored (26 partial / 2 supported). `make check` = 194 core + 36 project + 520
+  Python + shell suites (academic guard 375/0); ara-4 passed via `verify-feature.sh`. Notes:
+  `docs/notes/real-run-4.md`. Open follow-ups: `-Bmara` combined-flag guard gap and override-prompt title
+  sanitising (N1, N3); STOP-count reset variants; year-range check (Q35 dated 2025); `--json` output for the UI
 
 ## 4. Stage gates
 | Before | Must be true |

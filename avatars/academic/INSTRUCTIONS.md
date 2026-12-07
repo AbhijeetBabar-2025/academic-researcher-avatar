@@ -20,10 +20,13 @@ Why: the user asked for a draft to learn from and edit; honesty about authorship
 `/paper new|status|next` (`.claude/commands/paper.md`) drives a run through the stages; each has a gate:
 `python3 -m ara gate <name> <slug>`. Stage 1 is intake -> research-plan -> (user approves) -> search -> screen ->
 matrix -> quotes -> brief -> research gate -> (user approves); stage 2 is outline -> plan gate -> (user approves);
-stage 3 is draft -> draft gate (no approval; the integrity gate comes in the next milestone, not built yet).
+stage 3 is draft -> draft gate (no approval); stage 4 is integrity -> integrity gate (no approval; review
+comes in the next milestone, not built yet).
 Approvals are files written only by the user, in their own terminal (not as `!`), with
 `bash scripts/stage.sh approve <slug> <name>` (or `reapprove` after an input changed); never run it, never write
-`approvals/`. Stop and tell the user the exact line. The approval re-runs the gate in strict mode (no fixtures, PDFs
+`approvals/`. Stop and tell the user the exact line. When the user says they have approved, run `python3 -m ara run status <slug>`
+and continue only if that approval shows `given`; otherwise tell them in one plain line that nothing was written, and
+to look for the `WHAT:` line and answer `y`. The approval re-runs the gate in strict mode (no fixtures, PDFs
 re-extracted) and records hashes of its inputs, so a later edit to rq-brief.md or the brief needs a reapproval.
 The approval runs the code of the last commit, not the working tree: if code changed, tell the user to review and
 commit it before approving (uncommitted changes are not used; scripts/ or kernel/ changes make it refuse).
@@ -91,6 +94,14 @@ commit it before approving (uncommitted changes are not used; scripts/ or kernel
   their terminal and is refused without one. When the gate says the user edited a section, tell them to run
   `python3 -m ara draft record <slug> "<Section>" --author user` in their own terminal. Never relabel a section the
   user wrote; if provenance.jsonl is missing or invalid after drafting began, stop and ask the user.
+- Integrity stage: `python3 -m ara integrity <slug>` runs the deterministic checks and writes `integrity-1.json`,
+  `integrity-1.md` and `integrity-1.history.jsonl`; those files are written only by `ara integrity` (never by hand or
+  shell). On FAIL, fix paper.md, re-record the edited sections, run it again; after 3 failures (`STOP:`) stop and ask the
+  user. A `[MATERIAL GAP` tag fails: resolve it with new evidence or by dropping the claim from the outline; both need
+  the user's reapproval (`reapprove <slug> research` and/or `plan`) in their own terminal, so stop and tell them. On
+  PASS, dispatch the read-only `integrity-checker` sub-agent, save its JSON as `checker-notes.json` in the run and run
+  `python3 -m ara integrity notes <slug> <file>`. Its notes are advisory and never change the verdict; the gate is
+  `python3 -m ara gate integrity <slug>`, then mark `stage-integrity` with `scripts/verify-feature.sh`.
 - Data analysis: put scripts beside the run and write outputs with the code that made them, so every number
   reproduces. New packages need the user's approval (the guard asks).
 - Write only inside `workspace/` and `avatars/academic/`. Never `git add` anything under `workspace/`.

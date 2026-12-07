@@ -219,8 +219,7 @@ class GateDraftTest(unittest.TestCase):
         self.assertEqual(self.whats(), [])
 
     def test_rule6_a_gap_tag_from_the_outline_is_enough(self):
-        self.edit("## Isolation\n", "## Isolation\n%s [MATERIAL GAP: no longitudinal studies of remote newcomers]\n\n"
-                  % self.UNCITED)
+        self.edit("Long-term effects are unknown. [MATERIAL GAP:", "%s [MATERIAL GAP:" % self.UNCITED)
         self.assertEqual(self.whats(), [])
 
     # rule 7: gaps kept
@@ -256,6 +255,13 @@ class GateDraftTest(unittest.TestCase):
         self.edit("[MATERIAL GAP: no longitudinal studies of remote newcomers]",
                   "[MATERIAL GAP:  No longitudinal\nstudies of REMOTE newcomers ]")
         self.assertEqual(self.whats(), [])
+
+    def test_rule7_a_real_gap_copied_onto_a_new_paragraph_fails(self):
+        self.edit("## Isolation\n", "## Isolation\n%s [MATERIAL GAP: no longitudinal studies of remote newcomers]\n\n"
+                  % self.UNCITED)
+        t = self.one()
+        self.assertIn("Isolation", t)
+        self.assertIn("no longitudinal studies of remote newcomers", t)
 
     def test_rule7_bad_gap_tags(self):
         for bad in ("[MATERIAL GAP: ]", "[material gap: no longitudinal studies of remote newcomers]"):

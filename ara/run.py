@@ -3,6 +3,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 
 from ara import paths
 from ara.util import Problem
@@ -230,6 +231,9 @@ def approved(slug, name):
     return os.path.isfile(os.path.join(paths.run_dir(slug), "approvals", name + ".json"))
 
 
+_APPROVAL_TS = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")  # as stage.sh writes it; anything else is not shown
+
+
 def status(slug):
     """Lines describing stage state and approvals for ara run status."""
     m = load(slug)
@@ -252,12 +256,16 @@ def status(slug):
             continue
         try:
             with open(os.path.join(d, "approvals", name + ".json"), encoding="utf-8") as f:
-                stale = stale_inputs(slug, name, json.load(f))
+                data = json.load(f)
+            stale = stale_inputs(slug, name, data)
         except (OSError, ValueError):
-            stale = None
+            data, stale = None, None
+        ts = data.get("ts") if isinstance(data, dict) else None
+        when = ts if isinstance(ts, str) and _APPROVAL_TS.fullmatch(ts) else "an unknown time"
         if stale == []:
-            lines.append("  approval %-14s given" % name)
+            lines.append("  approval %-14s given at %s" % (name, when))
         else:
-            lines.append("  approval %-14s given, stale (%s): ask the user to run: bash scripts/stage.sh reapprove %s %s"
-                         % (name, ", ".join(stale) + " changed" if stale else "no input hashes", slug, name))
+            lines.append("  approval %-14s given at %s, stale (%s): ask the user to run: bash scripts/stage.sh "
+                         "reapprove %s %s" % (name, when, ", ".join(stale) + " changed" if stale else "no input hashes",
+                                              slug, name))
     return lines
