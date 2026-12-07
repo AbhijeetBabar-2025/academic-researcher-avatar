@@ -179,3 +179,49 @@ rows). Proposed: 34 include, 73 exclude (OFF_TOPIC 66, OTHER 7).
   well-being, Finland, 2024), 10.3390/socsci13060303 (remote and hybrid preferences, interviews 2021-2022).
 
 New quote ids: none. PRISMA: not rerun. `ara gate research`: FAIL (undecided screening rows).
+
+### Task 5b: screening through `ara screen`, research gate passes
+The user unblocked screening by asking for a screening command (`feat(4): ara screen ...`: `decide`, `import` all or
+nothing with `--override`, `list` with `--json` for a future UI). They dropped gap 1 at the outline step and narrowed
+gaps 2-4 to what the sources show. The proposal became `$ARA_WORKSPACE/proposals/task5b-screening-decisions.csv`, with
+the gap 1 prevalence-only papers excluded as OFF_TOPIC. `python3 -m ara screen remote-work-wellbeing import <that file>`
+recorded 107 decisions (0 overrides, 0 undecided left).
+
+The remaining /paper steps were then run:
+- `ara add` for the 34 new includes (all found in Crossref);
+- `ara prisma`;
+- 34 matrix.csv rows;
+- 14 quotes;
+- `ara quotes check`: 36 quotes ok.
+
+`ara title` fixed capitalisation only, for 9 titles. brief.md now has an updated Method (second search round, new
+PRISMA counts), three new Findings paragraphs (gaps 2, 3 and 4), updated Gaps and References pasted from `ara refs`.
+`ara verify` passes on it.
+
+PRISMA (prisma.json): 156 identified, 1 duplicate removed, 155 screened, 83 excluded (OFF_TOPIC 72, OTHER 9,
+NOT_IN_CROSSREF 1, LANGUAGE 1), 72 included (38 before, 34 new).
+
+| Gap | Included from its searches | New quotes (id: DOI) | Backed? |
+|---|---|---|---|
+| 1 Prevalence across countries | 0 qualifying | none | No. 3 prevalence articles were excluded (no wellbeing outcome); the claim is to be dropped at the outline step |
+| 2 Job satisfaction beyond 2022 | Q9-Q12: 12 includes | Q23, Q24: 10.1093/ser/mwae009; Q25: 10.1108/ijm-02-2023-0089; Q26, Q27: 10.3389/fpsyg.2023.1258750; Q28: 10.3390/socsci13060303 | Partly. Panels end in 2021, and post-pandemic studies are cross-sectional |
+| 3 Hybrid vs remote vs on-site over time | Q13-Q16: 8 includes | Q29, Q30: 10.33642/ijbass.v10n1p1; Q31: 10.3390/info12080293 | Partly. The comparisons are cross-sectional; none is longitudinal |
+| 4 Chosen remote work after 2022 | Q17-Q20: 12 includes | Q32, Q33: 10.1108/er-10-2021-0441; Q34: 10.1108/jkm-01-2021-0003; Q35: 10.1108/jcre-04-2024-0016 (autumn 2022 data); Q36: 10.3390/socsci13060303 | Partly. No longitudinal or post-2022 study of chosen remote work |
+
+The gap 1 searches (Q5-Q8) also yielded 2 includes, neither on prevalence.
+
+Peer review unconfirmed. These are kept as includes with "peer review unconfirmed" in the screening note, for the user
+to review:
+- 10.4038/sljbf.v7i1.54 (Sri Lankan Journal of Banking and Finance)
+- 10.55544/sjmars.3.1.6 (Stallion Journal)
+- 10.55299/ijec.v3i1.818 (International Journal of Economics)
+- 10.15294/jdm.v15i1.50277 (Jurnal Dinamika Manajemen)
+- 10.56642/brdu.v03i04.017 (Poonam Shodh Rachna)
+- 10.52783/cana.v31.1003 (Communications on Applied Nonlinear Analysis)
+- 10.6007/ijarbss/v14-i6/21842 (IJARBSS)
+- 10.33642/ijbass.v10n1p1 (IJBASS; it backs gap 3 through Q29 and Q30)
+- 10.18613/deudfd.1459049 (Dokuz Eylül Maritime Faculty journal)
+- 10.24193/subbnegotia.2022.2.01 (Studia UBB Negotia)
+
+`python3 -m ara gate research remote-work-wellbeing`: passed (exit 0). Stopped here for the user's research
+reapproval. outline.md, paper.md and the plan were not touched.
