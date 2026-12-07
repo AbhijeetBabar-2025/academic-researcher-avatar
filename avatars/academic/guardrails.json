@@ -116,9 +116,9 @@
     {
       "id": "academic-env-override",
       "tool": "^Bash$",
-      "match": "(?<![$\\w{])ARA_(?:FIXTURES|WORKSPACE|TEST_MODE|RECHECK_CMD|RECHECK_FIXTURES|TTY)\\b|\\$\\{ARA_(?:FIXTURES|WORKSPACE|TEST_MODE|RECHECK_CMD|RECHECK_FIXTURES|TTY)(?!\\})",
+      "match": "(?<![$\\w{])ARA_(?:FIXTURES|WORKSPACE|TEST_MODE|RECHECK_CMD|RECHECK_FIXTURES|TTY|ROOT|PY_CANDIDATES)\\b|\\$\\{ARA_(?:FIXTURES|WORKSPACE|TEST_MODE|RECHECK_CMD|RECHECK_FIXTURES|TTY|ROOT|PY_CANDIDATES)(?!\\})",
       "what": "Setting ARA_FIXTURES, ARA_WORKSPACE or a stage.sh test variable blocked",
-      "why": "ARA_FIXTURES makes ara answer from a local file instead of Crossref, and ARA_WORKSPACE points ara and verify-feature at another folder; either lets invented data pass a gate. ARA_TEST_MODE, ARA_RECHECK_CMD, ARA_RECHECK_FIXTURES and ARA_TTY are test-only seams in scripts/stage.sh that replace the live Crossref recheck and the human's confirmation.",
+      "why": "ARA_FIXTURES makes ara answer from a local file instead of Crossref, and ARA_WORKSPACE points ara and verify-feature at another folder; either lets invented data pass a gate. ARA_TEST_MODE, ARA_RECHECK_CMD, ARA_RECHECK_FIXTURES, ARA_TTY and ARA_PY_CANDIDATES are test-only seams in scripts/stage.sh that replace the live Crossref recheck, the human's confirmation and the python3 search; ARA_ROOT tells the approval's copy of ara where the repo is.",
       "fix": "Run python3 -m ara <command> as it is; it uses the real APIs and the repo's workspace/. Reading \"$ARA_WORKSPACE\" is fine."
     },
     {
@@ -148,7 +148,7 @@
     {
       "id": "academic-code-shell",
       "tool": "^Bash$",
-      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bperl\\b|\\bpython3?\\b(?!\\s+-m\\s+ara\\b)|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b))[\\s\\S]*(?:(?<![\\w.-])(?:ara|scripts|templates|\\.claude|kernel)/|\\b(?:cd|pushd)\\s+[\\\"']?(?:\\./)?(?:ara|scripts|templates|\\.claude|kernel)(?![\\w.-]))",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bperl\\b|\\bpython3?\\b(?!\\s+-m\\s+ara\\b)|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b|\\b(?:cc|gcc|clang)\\b[^;&|\\n]*\\s-o\\b))[\\s\\S]*(?:(?<![\\w.-])(?:ara|scripts|templates|\\.claude|kernel)/|\\b(?:cd|pushd)\\s+[\\\"']?(?:\\./)?(?:ara|scripts|templates|\\.claude|kernel)(?![\\w.-]))",
       "what": "Shell write to the harness code blocked",
       "why": "ara/, scripts/, templates/, .claude/ and kernel/ hold the gates, the guard and the approval script; a shell write there would let a gate pass without its checks.",
       "fix": "Read the code with cat or git diff. Hand code changes off: bash scripts/avatar.sh handoff academic work \"<brief>\""
@@ -156,7 +156,7 @@
     {
       "id": "academic-venv-shell",
       "tool": "^Bash$",
-      "match": "^(?!\\s*python3\\s+-m\\s+venv\\s+\\.venv\\s+&&\\s+\\.venv/bin/pip\\s+install\\s+--require-hashes\\s+-r\\s+requirements\\.txt\\s*\\z)(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bperl\\b|\\bpython3?\\b(?!\\s+-m\\s+ara\\b)|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b|\\bpip3?\\b))[\\s\\S]*(?<![\\w.-])\\.venv(?![\\w-])",
+      "match": "^(?!\\s*python3\\s+-m\\s+venv\\s+\\.venv\\s+&&\\s+\\.venv/bin/pip\\s+install\\s+--require-hashes\\s+-r\\s+requirements\\.txt\\s*\\z)(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bperl\\b|\\bpython3?\\b(?!\\s+-m\\s+ara\\b)|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b|\\bpip3?\\b(?!\\s+(?:list|show|freeze|check)\\b)))[\\s\\S]*(?<![\\w.-])\\.venv(?![\\w-])",
       "what": "Shell write to .venv/ blocked",
       "why": "The PDF worker runs .venv/bin/python with pypdf; a planted interpreter, .pth file or edited package there could fake what a PDF says (H3). Only the documented install command may write it.",
       "fix": "To install, run exactly: python3 -m venv .venv && .venv/bin/pip install --require-hashes -r requirements.txt. Anything else in .venv/ is a change the user makes."
@@ -167,7 +167,15 @@
       "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bperl\\b|\\bpython3?\\b(?!\\s+-m\\s+ara\\b)|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b))[\\s\\S]*(?<![\\w./~$-])(?:\\./)?[\\w-]+\\.(?:py|pth)(?![\\w.-])",
       "what": "Shell write to a top-level .py or .pth file blocked",
       "why": "A json.py or sitecustomize.py next to where Python starts can shadow the standard library and fake a gate or recheck result (H3). The agent cannot track the working directory, so a bare name like json.py counts as the repo root.",
-      "fix": "Write scratch Python inside workspace/ (for example workspace/runs/<slug>/notes/x.py) or ask the user; code changes in the repo are the user's."
+      "fix": "Run scripts by path instead of from their folder (for example python3 tests/fixtures/make_pdfs.py), and write scratch Python inside workspace/ (for example workspace/runs/<slug>/notes/x.py); code changes in the repo are the user's."
+    },
+    {
+      "id": "academic-git-internals",
+      "tool": "^Bash$",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bperl\\b|\\bpython3?\\b(?!\\s+-m\\s+ara\\b)|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b))[\\s\\S]*(?:(?<![\\w.-])\\.git/|\\b(?:cd|pushd)\\s+[\\\"']?(?:\\./)?\\.git(?![\\w.-]))|\\bgit\\b[^;&|\\n]*\\sconfig\\b(?![^;&|\\n]*\\s--(?:get|get-all|get-regexp|list|show-origin)\\b)[^;&|\\n]*\\s(?i:filter\\.|core\\.(?:checkstat|trustctime|fsmonitor|hookspath|ignorestat|untrackedcache|attributesfile|excludesfile)\\b|include(?:if)?\\.)|\\bgit\\b[^;&|\\n]*\\sreplace\\b",
+      "what": "Change to git internals blocked",
+      "why": "Git config, info/attributes, info/exclude, hooks and replace refs can hide a changed file from git status or change what git returns; the human's approval relies on git to read the committed code (H5).",
+      "fix": "Read-only git is fine (git status, git diff, git log, git config --get). Ask the user for any change to git configuration."
     },
     {
       "id": "academic-avatar-switch",

@@ -57,5 +57,28 @@ class SymlinkImportTest(unittest.TestCase):
         self.assertEqual(out, [ROOT, "True", "True"])
 
 
+class AraRootTest(unittest.TestCase):
+    """stage.sh runs ara from a copy of HEAD in a temp folder and passes the real repo as ARA_ROOT (H5)."""
+
+    def test_pdf_worker_python_from_ara_root(self):
+        from ara.adapters import pdf
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, ".venv", "bin"))
+            exe = os.path.join(tmp, ".venv", "bin", "python")
+            open(exe, "w").close()
+            with mock.patch.dict(os.environ, {"ARA_ROOT": tmp}):
+                self.assertEqual(pdf.python_exe(), exe)
+
+    def test_workspace_from_ara_root_when_not_pinned(self):
+        from ara import paths
+        env = {k: v for k, v in os.environ.items() if k != "ARA_WORKSPACE"}
+        env["ARA_ROOT"] = "/some/repo"
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(paths.workspace(), "/some/repo/workspace")
+        env["ARA_WORKSPACE"] = "/pinned/ws"
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(paths.workspace(), "/pinned/ws")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -7,7 +7,9 @@ reviewers, and a process record.
 Each stage ends in a deterministic gate (a script, not an instruction the model can ignore), and the human approves
 each stage with a command, run in their own shell, that re-runs that gate in strict mode (no test fixtures, source
 PDFs re-extracted). Guard rules block the known ways around this, but only as a floor: the agent runs in the same
-shell as the tools, so the human's strict re-check is what an approval rests on. References come only from
+shell as the tools, so the human's strict re-check is what an approval rests on. That re-check runs the code of
+the last commit (not the working tree) and re-fetches every included reference from Crossref, so commit code changes
+before approving: uncommitted changes are not used. References come only from
 Crossref-verified metadata, and every claim in a brief links to a quote checked against stored source text.
 
 ARA is built on the avatar-harness-skills template (https://github.com/AbhijeetBabar-2025/avatar-harness-skills).

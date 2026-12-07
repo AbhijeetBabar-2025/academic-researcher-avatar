@@ -45,7 +45,8 @@ class PdfProblem(Problem):
 
 
 def python_exe():
-    venv = os.path.join(_REPO, ".venv", "bin", "python")
+    # ARA_ROOT: stage.sh runs a copy of ara from HEAD in a temp folder and names the real repo, which holds .venv (H5)
+    venv = os.path.join(os.environ.get("ARA_ROOT") or _REPO, ".venv", "bin", "python")
     return venv if os.path.exists(venv) else sys.executable
 
 

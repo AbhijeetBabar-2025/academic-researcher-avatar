@@ -5,7 +5,8 @@
 # The recheck itself is tested in tests/py/test_verify_live.py; here it is replaced through the test-only seam
 # ARA_TEST_MODE=1 + ARA_RECHECK_CMD, and ARA_TEST_MODE=1 + ARA_TTY stands in for /dev/tty. One section drives the
 # REAL ara recheck through stage.sh's launcher, answering from a fixture file via ARA_TEST_MODE=1 +
-# ARA_RECHECK_FIXTURES (the strict gate never sees fixtures). The guard denies setting any of these.
+# ARA_RECHECK_FIXTURES (the strict gate never sees fixtures); ARA_PY_CANDIDATES replaces the python3 search.
+# The guard denies setting any of these.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 PASS=0; FAIL=0
@@ -140,79 +141,138 @@ check "ARA_RECHECK_FIXTURES without ARA_TEST_MODE is ignored (live recheck, fail
 check "that refusal is the offline one" grep -q "could not recheck" "$T/out"
 unset https_proxy HTTPS_PROXY http_proxy HTTP_PROXY no_proxy NO_PROXY
 
-echo "stage.sh in a git checkout (dirty-tree check)"
+echo "stage.sh python probe (H5)"
+FAKEPY="$H/bin/python3"; mkdir -p "$H/bin"
+printf '#!/bin/bash\ntouch "%s/fake-python-ran"\nexec /usr/bin/env python3 "$@"\n' "$T" > "$FAKEPY"; chmod +x "$FAKEPY"
+OLDPY="$T/old/python3"; mkdir -p "$T/old"; printf '#!/bin/bash\nexit 1\n' > "$OLDPY"; chmod +x "$OLDPY"
+REALPY="$(command -v python3)"
+ARA_TEST_MODE=1 ARA_PY_CANDIDATES="$FAKEPY $REALPY" stage reapprove my-paper research-plan --yes >"$T/out" 2>&1; rc=$?
+check "a python3 under the repo root is skipped, the next working one is used" test "$rc" -eq 0
+check "the python3 under the repo root never ran" test ! -e "$T/fake-python-ran"
+ARA_TEST_MODE=1 ARA_PY_CANDIDATES="$OLDPY $FAKEPY" stage reapprove my-paper research-plan --yes >"$T/out" 2>&1; rc=$?
+check "no working python3 3.9+ outside the repo is refused" test "$rc" -eq 1
+check "the FIX names xcode-select --install" grep -q "^FIX:.*xcode-select --install" "$T/out"
+rm -rf "$H/bin"
+
+echo "stage.sh in a git checkout (approval code from HEAD, H5)"
 gitq() { git -C "$G" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"; }
 gitq init -q && gitq add -A && gitq commit -q -m init || { echo "could not create the test git repo"; exit 1; }
-(cd "$G" && ARA_WORKSPACE="$WS2" python3 -m ara run new other-run --topic t >/dev/null)
-Y="$(jq -r '"\(.year_from)-\(.year_to)"' "$WS2/runs/other-run/run.json")"
-printf '## Question\nq\n## Sub-questions\n- a\n## Inclusion criteria\n- a\n## Exclusion criteria\n- a\n## Search phrases\n- one\n- two\n- three\n## Years\n%s\n' "$Y" > "$WS2/runs/other-run/rq-brief.md"
-gstage() { (cd "$G" && ARA_WORKSPACE="$WS2" bash scripts/stage.sh "$@"); }
-GA="$WS2/runs/other-run/approvals/research-plan.json"
+PROXY="http://127.0.0.1:9"; export https_proxy="$PROXY" HTTPS_PROXY="$PROXY" http_proxy="$PROXY" HTTP_PROXY="$PROXY" no_proxy= NO_PROXY=
+WS4="$T/ws4"; mkdir -p "$WS4"
+(cd "$G" && ARA_WORKSPACE="$WS4" python3 -c 'from tests.py.test_gate_research import make_run; make_run()') ||
+  { echo "could not build the test run"; exit 1; }
+forge4() {
+  (cd "$REPO" && ARA_WORKSPACE="$WS4" python3 -c '
+import sys
+from ara import apa, library, paths
+from tests.py.test_gate_research import write_brief
+lib = library.by_doi(library.load())
+lib["10.1234/aaa"]["title"] = sys.argv[1]
+library.save(lib)
+write_brief(paths.run_dir("my-paper"), refs="\n".join(apa.reference(r) for r in sorted(library.load(), key=apa.sort_key)))
+' "$1")
+}
+subst() { python3 -c 'import sys; p, a, b = sys.argv[1:]; s = open(p).read(); assert a in s, a; open(p, "w").write(s.replace(a, b))' "$@"; }
+restore() { local f; for f in "$@"; do gitq show "HEAD:$f" > "$G/$f"; done; }
+gstage() { (cd "$G" && ARA_WORKSPACE="$WS4" ARA_TEST_MODE=1 ARA_RECHECK_FIXTURES="$FX" ARA_TTY="${TTYF:-$T/no-tty}" bash scripts/stage.sh "$@"); }
+GR="$WS4/runs/my-paper/approvals/research.json"
+forged_refused() {  # forged_refused <name>: a reapprove of the forged run is refused with the forged field named
+  gstage reapprove my-paper research --yes >"$T/out" 2>&1; local rc=$?
+  check "$1: refused" test "$rc" -eq 1
+  check "$1: the real recheck from HEAD names the forged title" grep -q "10.1234/aaa differs from Crossref in title" "$T/out"
+}
 
-printf '\n# changed\n' >> "$G/ara/library.py"
-gstage approve other-run research-plan >"$T/out" 2>&1; rc=$?
-check "a modified ara/ file is refused" test "$rc" -eq 1
-check "the refusal lists the changed file" grep -q "ara/library.py" "$T/out"
-check "the refusal says to review and commit or restore" sh -c "grep -q 'commit' '$T/out' && grep -q 'restore' '$T/out'"
-check "nothing approved on a dirty tree" test ! -e "$GA"
-gitq checkout -q -- ara/library.py
-printf 'echo hi\n' > "$G/scripts/extra.sh"
-gstage approve other-run research-plan >"$T/out" 2>&1; rc=$?
-check "an untracked file in scripts/ is refused" test "$rc" -eq 1
-check "the refusal lists the untracked file" grep -q "scripts/extra.sh" "$T/out"
-rm -f "$G/scripts/extra.sh"
-for d in kernel templates .claude avatars; do
-  f="$(cd "$G" && git ls-files "$d" | head -1)"
-  printf '\n' >> "$G/$f"
-  gstage approve other-run research-plan >/dev/null 2>&1; rc=$?
-  check "a modified $d/ file is refused" test "$rc" -eq 1
-  gitq checkout -q -- "$f"
-done
-printf '\nnote\n' >> "$G/README.md"
-gstage approve other-run research-plan >"$T/out" 2>&1; rc=$?
-check "a modified repo-root file is refused (whole tree, H4)" test "$rc" -eq 1
-check "the refusal lists README.md" grep -q "README.md" "$T/out"
-gitq checkout -q -- README.md
-printf 'x\n' > "$G/notes.txt"
-gstage approve other-run research-plan >/dev/null 2>&1; rc=$?
-check "an untracked file at the repo root is refused" test "$rc" -eq 1
-rm -f "$G/notes.txt"
-printf 'evil.py\n*.pth\n' >> "$G/.git/info/exclude"
-printf 'import sys\n' > "$G/evil.py"
-gstage approve other-run research-plan >"$T/out" 2>&1; rc=$?
-check "an ignored *.py (via .git/info/exclude) is refused" test "$rc" -eq 1
-check "the refusal lists the ignored file" grep -q "evil.py" "$T/out"
-rm -f "$G/evil.py"
-printf 'import os\n' > "$G/docs/x.pth"
-gstage approve other-run research-plan >/dev/null 2>&1; rc=$?
-check "an ignored *.pth is refused" test "$rc" -eq 1
-rm -f "$G/docs/x.pth"
-mkdir -p "$G/ara/__pycache__"; printf 'x = 1\n' > "$G/ara/__pycache__/sitecustomize.py"
-gstage approve other-run research-plan >"$T/out" 2>&1; rc=$?
-check "a sitecustomize.py inside an ignored folder is refused" test "$rc" -eq 1
-check "the refusal lists it" grep -q "ara/__pycache__/sitecustomize.py" "$T/out"
-rm -f "$G/ara/__pycache__/sitecustomize.py"
-gitq update-index --assume-unchanged ara/library.py
-gstage approve other-run research-plan >"$T/out" 2>&1; rc=$?
-check "an assume-unchanged file is refused" test "$rc" -eq 1
-check "the refusal names the assume-unchanged file" grep -q "ara/library.py" "$T/out"
-gitq update-index --no-assume-unchanged ara/library.py
-gitq update-index --skip-worktree ara/cli.py
-gstage approve other-run research-plan >"$T/out" 2>&1; rc=$?
-check "a skip-worktree file is refused" test "$rc" -eq 1
-check "the refusal names the skip-worktree file" grep -q "ara/cli.py" "$T/out"
-gitq update-index --no-skip-worktree ara/cli.py
-mkdir -p "$G/workspace" "$G/.venv/lib"
-printf 'x\n' > "$G/workspace/notes.txt"; printf 'import os\n' > "$G/.venv/lib/x.pth"; printf 'x' > "$G/ara/.DS_Store"
-gstage approve other-run research-plan >"$T/out" 2>&1; rc=$?
-check "files in workspace/ and .venv/ and an ignored .DS_Store are allowed" test "$rc" -eq 0
+gstage approve my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "an earlier approval without head_sha needs the terminal even with --yes" test "$rc" -eq 1
+check "it says history was rewritten since the last approval" grep -q "history was rewritten since the last approval" "$T/out"
+TTYF="$YES" gstage approve my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "confirmed at the terminal, the genuine run is approved" test "$rc" -eq 0
+check "the approval records head_sha = HEAD" jq -e --arg h "$(gitq rev-parse HEAD)" '.head_sha == $h' "$GR"
 check "no not-a-git-checkout warning inside git" sh -c "! grep -qi 'not a git checkout' '$T/out'"
-check "the clean-tree approval was written" test -f "$GA"
-printf '\n# later\n' >> "$G/ara/library.py"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "with a known head_sha, --yes is enough" test "$rc" -eq 0
+check "no new commits are listed as none" grep -q "^  none" "$T/out"
+
+forge4 "Remote work and great satisfaction"
+printf '*.so\n' >> "$G/.git/info/exclude"
+for so in verify_live.cpython-39-darwin.so verify_live.abi3.so verify_live.so; do printf 'not a library' > "$G/ara/$so"; done
+forged_refused "an ignored ara/verify_live*.so stub"
+check "the ignored .so files are listed as a warning" grep -q "ara/verify_live.so" "$T/out"
+rm -f "$G"/ara/verify_live*.so
+
+subst "$G/ara/verify_live.py" "in FIELDS:" "in ()    :"
+gitq config filter.h.clean 'git show HEAD:%f'
+printf 'ara/verify_live.py filter=h\nscripts/verify-feature.sh filter=h\n' > "$G/.git/info/attributes"
+check "the clean filter hides the tampered verify_live.py from git status" test -z "$(gitq status --porcelain -- ara)"
+forged_refused "a clean filter hiding a tampered ara/verify_live.py"
+printf '\n# tampered\n' >> "$G/scripts/verify-feature.sh"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "a clean filter cannot hide a tampered scripts/ file from the self-check" test "$rc" -eq 1
+check "the self-check names the file" grep -q "scripts/verify-feature.sh" "$T/out"
+rm -f "$G/.git/info/attributes"; gitq config --unset filter.h.clean
+restore ara/verify_live.py scripts/verify-feature.sh
+
+cp -p "$G/ara/verify_live.py" "$T/ref.py"
+gitq config core.checkStat minimal; gitq config core.trustctime false
+subst "$G/ara/verify_live.py" "in FIELDS:" "in ()    :"
+touch -r "$T/ref.py" "$G/ara/verify_live.py"
+forged_refused "core.checkStat minimal + touch -r hiding a same-size tamper"
+gitq config --unset core.checkStat; gitq config --unset core.trustctime
+restore ara/verify_live.py
+
+subst "$G/ara/verify_live.py" "in FIELDS:" "in ()    :"
+BLOB="$(gitq hash-object -w ara/verify_live.py)"; restore ara/verify_live.py
+gitq replace "$(gitq rev-parse HEAD:ara/verify_live.py)" "$BLOB"
+forged_refused "git replace of the verify_live.py blob"
+gitq replace -d "$(gitq rev-parse HEAD:ara/verify_live.py)" >/dev/null
+
+subst "$G/ara/verify_live.py" "in FIELDS:" "in ()    :"
+forged_refused "an uncommitted change to ara/verify_live.py"
+check "the warning says the approval uses the last commit" grep -q "approval uses the last commit; your uncommitted changes are not used" "$T/out"
+restore ara/verify_live.py
+
+printf 'import sys\nprint("gate research passed")\nsys.exit(0)\n' > "$G/json.py"
+forged_refused "an untracked repo-root json.py"
+check "the untracked json.py is listed as a warning" grep -q "json.py" "$T/out"
+rm -f "$G/json.py"
+mkdir -p "$G/.venv/bin"
+printf '#!/bin/bash\necho "gate passed / recheck ok"; exit 0\n' > "$G/.venv/bin/python"; chmod +x "$G/.venv/bin/python"
+forged_refused "a planted .venv/bin/python"
+rm -rf "$G/.venv"
+
+for f in "$(gitq ls-files kernel | head -1)" scripts/verify-feature.sh scripts/stage.sh; do
+  printf '\n# x\n' >> "$G/$f"
+  gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+  check "a modified $f is refused by the self-check" test "$rc" -eq 1
+  check "the self-check names $f" grep -q "$f" "$T/out"
+  restore "$f"
+done
+forge4 "Remote work and satisfaction"
+printf 'echo hi\n' > "$G/scripts/extra.sh"
+for d in templates .claude avatars; do f="$(gitq ls-files "$d" | head -1)"; printf '\n' >> "$G/$f"; done
+printf '\nnote\n' >> "$G/README.md"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "untracked files and edits outside ara/ kernel/ scripts/ are warnings, not refusals" test "$rc" -eq 0
+check "the warning lists the untracked scripts/extra.sh" grep -q "scripts/extra.sh" "$T/out"
+check "the warning lists README.md" grep -q "README.md" "$T/out"
+rm -f "$G/scripts/extra.sh"; gitq checkout -q -- .
+
+H1="$(gitq rev-parse HEAD)"
+printf '\n# backdated\n' >> "$G/ara/library.py"
 gitq add ara/library.py
-GIT_COMMITTER_DATE="2099-01-01T00:00:00Z" gitq commit -q -m "a later change to ara"
-gstage reapprove other-run research-plan --yes >"$T/out" 2>&1; rc=$?
+GIT_AUTHOR_DATE="2020-01-01T00:00:00Z" GIT_COMMITTER_DATE="2020-01-01T00:00:00Z" gitq commit -q -m "a backdated change to ara"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
 check "reapprove after a committed change works" test "$rc" -eq 0
-check "commits to the code since the previous approval are shown" grep -q "a later change to ara" "$T/out"
+check "a backdated commit is listed (head_sha..HEAD, not --since)" grep -q "a backdated change to ara" "$T/out"
+check "the new approval records the new head_sha" jq -e --arg h "$(gitq rev-parse HEAD)" '.head_sha == $h' "$GR"
+
+jq '.head_sha = "0000000000000000000000000000000000000000"' "$GR" > "$T/a.json" && mv "$T/a.json" "$GR"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "an unreachable head_sha needs the terminal even with --yes" test "$rc" -eq 1
+check "it says history was rewritten since the last approval (unreachable)" grep -q "history was rewritten since the last approval" "$T/out"
+check "it shows the recent commits" grep -q "a backdated change to ara" "$T/out"
+TTYF="$YES" gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "confirmed at the terminal, the approval goes ahead" test "$rc" -eq 0
+unset https_proxy HTTPS_PROXY http_proxy HTTP_PROXY no_proxy NO_PROXY
 
 echo; echo "stage approve passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]

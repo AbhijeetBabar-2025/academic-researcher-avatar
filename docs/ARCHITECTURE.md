@@ -37,12 +37,14 @@ Sub-agents (`.claude/agents/`) handle review and integrity judgement with fresh 
 User asks or approves → agent reads `run.json` and the stage instructions → agent runs `ara` commands
 (adapters fetch, verify, extract) and writes artifacts in the run folder (guard checks every write) → stage gate
 (`ara gate <stage>`) runs → `scripts/verify-feature.sh` marks the stage passing only if the gate exits 0 →
-user approves with `scripts/stage.sh approve`, which, in order: (1) in a git checkout refuses uncommitted or hidden
-changes anywhere outside `workspace/` and `.venv/` (untracked files, ignored `.py`/`.pth`/`sitecustomize`,
-assume-unchanged or skip-worktree flags; H4); (2) lists every earlier approval of the run with the code commits since
-the latest one and asks the human to confirm them on the terminal; (3) re-runs the gate in strict mode (R28: no
-fixtures, workspace pinned, full-text PDFs re-extracted) under the system python, isolated from the repo root and
-`.venv` (H3; only the PDF worker uses `.venv`); (4) for `research` and `finalize`, runs `ara recheck` the same way,
+user approves with `scripts/stage.sh approve`, which, in order: (1) in a git checkout copies `ara/` and `templates/`
+from HEAD's blobs into a temp folder (no index, attributes, filters or replace refs) and refuses unless `scripts/`
+and `kernel/` equal HEAD byte for byte; other uncommitted, untracked or ignored files are listed as warnings because
+they cannot reach that copy (H5); the approval records the commit as `head_sha`; (2) lists every earlier approval of the run with the code commits since
+the latest approval's `head_sha` (`head_sha..HEAD`, so a backdated commit still shows) and asks the human to confirm
+them on the terminal; (3) re-runs the gate in strict mode (R28: no fixtures, workspace pinned, full-text PDFs
+re-extracted) from that copy under a probed system python3 3.9+ that is not inside the repo, isolated from the repo
+root and `.venv` (H3; only the PDF worker uses `.venv`, found through `ARA_ROOT`); (4) for `research` and `finalize`, runs `ara recheck` the same way,
 re-fetching every included reference from Crossref and abstract evidence from OpenAlex (N-C1); and only then writes the
 approval with the sha-256 of the approved inputs and `rechecked`. Later gates refuse a changed input until the user
 runs `stage.sh reapprove`.

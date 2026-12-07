@@ -1,4 +1,4 @@
-"""Where ara reads and writes. ARA_WORKSPACE overrides the default <repo>/workspace."""
+"""Where ara reads and writes. ARA_WORKSPACE overrides the default <repo>/workspace; ARA_ROOT names <repo>."""
 import os
 import re
 
@@ -11,6 +11,8 @@ def workspace():
     env = os.environ.get("ARA_WORKSPACE")
     if env:
         return os.path.abspath(env)
+    if os.environ.get("ARA_ROOT"):  # stage.sh's copy of ara from HEAD lives in a temp folder (H5)
+        return os.path.join(os.path.abspath(os.environ["ARA_ROOT"]), "workspace")
     return os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "workspace")
 
 
