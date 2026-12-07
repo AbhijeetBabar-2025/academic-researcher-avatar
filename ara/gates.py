@@ -321,11 +321,15 @@ def _outline_problems(slug, o):
         hashes = "##" if line.startswith("##") else "#"
         problems.append(Problem("outline.md line %d %r has no space after %s" % (n, line, hashes),
                                 "a title is '# <title>' and a section heading '## <heading>'",
-                                "add a space after %s on line %d: %s %s" % (hashes, n, hashes, line[len(hashes):])))
+                                "add a space after %s on line %d: %s %s" % (hashes, n, hashes, line[len(hashes):].lstrip())))
     if o.unclosed_comment:
         problems.append(Problem("outline.md has an unclosed '<!--' comment",
                                 "everything after an unclosed '<!--' is hidden, so its sections would not be checked",
                                 "close the comment with '-->' or remove the '<!--'"))
+    if o.unclosed_fence:
+        problems.append(Problem("outline.md has an unclosed code fence opened at line %d" % o.unclosed_fence,
+                                "everything after an unclosed fence is hidden, so its sections would not be checked",
+                                "close the fence with the same ``` or ~~~ marker, or remove the marker on line %d" % o.unclosed_fence))
     tpl = "see templates/outline.md (python3 -m ara template outline <slug> writes it into a new run)"
     if len(o.titles) != 1:
         problems.append(Problem("outline.md has %d '# ' titles, need exactly 1" % len(o.titles),

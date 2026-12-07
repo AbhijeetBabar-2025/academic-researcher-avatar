@@ -266,6 +266,14 @@ class GatePlanTest(unittest.TestCase):
         self.outline(OUTLINE + "<!-- forgot to close\n- hidden claim\n")
         self.assertIn("<!--", self.one())
 
+    def test_unclosed_fence_is_a_problem(self):
+        self.outline(OUTLINE + "```\n- hidden claim\n")
+        self.assertIn("unclosed code fence opened at line %d" % (OUTLINE.count("\n") + 1), self.one())
+
+    def test_tab_after_hashes_is_a_problem(self):
+        self.edit("## Satisfaction", "##\tSatisfaction")
+        self.assertIn("no space after ##", self.one())
+
     def test_fenced_code_is_not_evidence(self):
         self.edit("- Workers who chose their schedules were more satisfied [Q1]\n",
                   "```\n- Workers who chose their schedules were more satisfied [Q1]\n```\n")

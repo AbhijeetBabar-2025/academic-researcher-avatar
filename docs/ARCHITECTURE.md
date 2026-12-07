@@ -52,6 +52,11 @@ re-fetching every included reference from Crossref and abstract evidence from Op
 approval with the sha-256 of the approved inputs and `rechecked`. Later gates refuse a changed input until the user
 runs `stage.sh reapprove`.
 
+The plan stage (`outline.md`) follows the same path: `ara template outline` writes the skeleton, the agent fills it from
+the matrix and quotes, `ara gate plan` checks it (every claim carries a `[Qn]` or a `[MATERIAL GAP: ...]` tag), and
+`stage.sh approve <slug> plan` records the sha-256 of the research inputs plus `outline.md` with `rechecked: false`
+(the plan adds no DOIs; the research approval already rechecked them).
+
 The Stop hook (`kernel/hooks/verify-gate.sh`) reads only the active avatar's `feature_list.json`, never a run's, so it
 does not enforce stage gates. Stage gates are enforced at approval time (the strict re-check, run by the human's own
 process) and by `verify-feature.sh`; the guard rules are a floor under both, not the trust anchor.

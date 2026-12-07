@@ -1,7 +1,8 @@
 """outline.md (the plan stage): parse(text) splits it into the title, sections, fields and claims; the plan gate checks them."""
 import re
 
-_COMMENT = re.compile(r"<!--.*?-->", re.S)
+_INLINE_CODE = re.compile(r"`[^`\n]*`")
+_RULE = re.compile(r"^[-*_ ]+$")  # a horizontal rule such as '* * *' is not a claim
 QID = re.compile(r"\[(Q\d+)\]")
 GAP = re.compile(r"\[MATERIAL GAP(?::([^\]]*))?\]")
 # tags the gate cannot read as evidence, reported with the exact spelling to use
@@ -9,7 +10,7 @@ QID_LIST = re.compile(r"\[Q\d+(?:\s*,\s*Q\d+)+\]")
 GAP_CASE = re.compile(r"\[(?!MATERIAL GAP\b)(?i:material\s+gap)\b[^\]]*\]")
 _BULLET = re.compile(r"^[-*+] ")
 _FENCE = re.compile(r"^(```|~~~)")
-_NO_SPACE = re.compile(r"^#{1,2}[^#\s]")
+_NO_SPACE = re.compile(r"^#{1,2}(?:\t|[^#\s])")
 _LETTER = re.compile(r"[^\W\d_]")
 
 
@@ -43,29 +44,58 @@ class Outline(object):
         self.sections = []
         self.bad_headings = []  # (line number, line) of '#x' / '##x' with no space after the hashes
         self.unclosed_comment = False
+        self.unclosed_fence = None  # line number where a code fence was opened and never closed
 
     def quote_ids(self):
         """Every distinct [Qn] in the outline, sorted by number."""
         return sorted({q for s in self.sections for c in s.claims for q in c.qids}, key=lambda q: int(q[1:]))
 
 
+def _visible_lines(text, out):
+    """(line number, text) pairs outside HTML comments and fenced code blocks. A fence opens on a line starting
+    with ``` or ~~~ and closes only on the same marker; '<!--' inside a fence or inline backticks does not open a
+    comment, and a fence marker inside a comment does not open a fence. Sets out.unclosed_comment and
+    out.unclosed_fence."""
+    lines, fence, fence_line, in_comment = [], None, 0, False
+    for n, raw in enumerate(text.splitlines(), start=1):
+        if fence:
+            if raw.strip().startswith(fence):
+                fence = None
+            continue
+        m = None if in_comment else _FENCE.match(raw.strip())
+        if m:
+            fence, fence_line = m.group(1), n
+            continue
+        scan = _INLINE_CODE.sub(lambda m: "_" * len(m.group(0)), raw)
+        kept, pos = "", 0
+        while pos < len(raw):
+            if in_comment:
+                end = raw.find("-->", pos)
+                if end < 0:
+                    pos = len(raw)
+                else:
+                    in_comment, pos = False, end + 3
+            else:
+                start = scan.find("<!--", pos)
+                if start < 0:
+                    kept, pos = kept + raw[pos:], len(raw)
+                else:
+                    kept, in_comment, pos = kept + raw[pos:start], True, start + 4
+        lines.append((n, kept))
+    out.unclosed_comment = in_comment
+    out.unclosed_fence = fence_line if fence else None
+    return lines
+
+
 def parse(text):
     """An Outline from outline.md text. HTML comments and fenced code blocks are ignored (an unclosed '<!--' hides
-    the rest and sets unclosed_comment); lines that are not a title, heading, field or claim carry no evidence. A
-    heading with no space after the hashes is recorded in bad_headings and still read as a heading, so its lines are
-    not merged into the previous section."""
-    out, current, fenced = Outline(), None, False
-    text = _COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)  # keep line numbers
-    if "<!--" in text:
-        out.unclosed_comment = True
-        text = text[:text.index("<!--")]
-    for n, raw in enumerate(text.splitlines(), start=1):
+    the rest and sets unclosed_comment; an unclosed fence hides the rest and sets unclosed_fence to its line); lines
+    that are not a title, heading, field or claim carry no evidence. A heading with no space (or a tab) after the
+    hashes is recorded in bad_headings and still read as a heading, so its lines are not merged into the previous
+    section."""
+    out, current = Outline(), None
+    for n, raw in _visible_lines(text, out):
         line = raw.strip()
-        if _FENCE.match(line):
-            fenced = not fenced
-            continue
-        if fenced:
-            continue
         if _NO_SPACE.match(raw):
             out.bad_headings.append((n, raw.rstrip()))
             hashes = "##" if raw.startswith("##") else "#"
@@ -81,6 +111,6 @@ def parse(text):
             current.purposes.append(line[len("Purpose:"):].strip())
         elif line.startswith("Words:"):
             current.words.append(line[len("Words:"):].strip())
-        elif _BULLET.match(line):
+        elif _BULLET.match(line) and not _RULE.match(line):
             current.claims.append(Claim(line[2:].strip()))
     return out

@@ -79,6 +79,7 @@ commit it before approving (uncommitted changes are not used; scripts/ or kernel
   text, use the `oa_url` from search results, or ask the user to open the DOI through their library.
 - A brief synthesises; listing papers one by one is a failure. If papers are too few or too varied for
   themes, say so plainly.
+- Outline claims come only from the matrix and quotes; missing evidence is tagged `[MATERIAL GAP: ...]`, never invented.
 - `workspace/library/` is written only by `python3 -m ara`.
 - Data analysis: put scripts beside the run and write outputs with the code that made them, so every number
   reproduces. New packages need the user's approval (the guard asks).

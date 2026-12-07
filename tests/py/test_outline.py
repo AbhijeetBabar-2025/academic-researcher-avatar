@@ -103,6 +103,43 @@ class OutlineParseTest(unittest.TestCase):
         self.assertEqual(c.bad_tags, ["[Q1,Q2]", "[Q3, Q4]", "[material gap: y]", "[Material Gap: z]"])
         self.assertEqual(c.qids, [])
         self.assertEqual(c.gaps, [])
+    # task 2 parser minors
+    def test_horizontal_rules_are_not_claims(self):
+        o = outline.parse("# T\n## A\n* * *\n- - -\n_ _ _\n- real [Q1]\n")
+        self.assertEqual([c.text for c in o.sections[0].claims], ["real [Q1]"])
+
+    def test_fence_closes_only_on_its_own_marker(self):
+        o = outline.parse("# T\n## A\n```\n~~~\n- hidden [Q9]\n```\n- real [Q1]\n")
+        self.assertEqual([c.text for c in o.sections[0].claims], ["real [Q1]"])
+        self.assertIsNone(o.unclosed_fence)
+        o = outline.parse("# T\n## A\n~~~\n```\n- hidden [Q9]\n~~~\n- real [Q1]\n")
+        self.assertEqual([c.text for c in o.sections[0].claims], ["real [Q1]"])
+
+    def test_unclosed_fence_is_flagged_with_its_line(self):
+        o = outline.parse("# T\n## A\n- c [Q1]\n```\n- hidden [Q2]\n")
+        self.assertEqual(o.unclosed_fence, 4)
+        self.assertEqual([c.text for c in o.sections[0].claims], ["c [Q1]"])
+        o = outline.parse("# T\n~~~\n```\n")
+        self.assertEqual(o.unclosed_fence, 2)
+
+    def test_comment_opener_in_a_fence_or_backticks_is_not_a_comment(self):
+        o = outline.parse("# T\n## A\n```\n<!-- example\n```\n- one [Q1]\n")
+        self.assertFalse(o.unclosed_comment)
+        self.assertEqual([c.text for c in o.sections[0].claims], ["one [Q1]"])
+        o = outline.parse("# T\n## A\nUse `<!--` to comment.\n- one [Q1]\n")
+        self.assertFalse(o.unclosed_comment)
+        self.assertEqual([c.text for c in o.sections[0].claims], ["one [Q1]"])
+
+    def test_real_comment_still_hides_and_fence_in_comment_is_ignored(self):
+        o = outline.parse("# T\n## A\n<!--\n```\n-->\n- one [Q1]\n")
+        self.assertIsNone(o.unclosed_fence)
+        self.assertEqual([c.text for c in o.sections[0].claims], ["one [Q1]"])
+
+    def test_tab_after_hashes_is_no_space(self):
+        o = outline.parse("#\tTitle\n##\tHeading\n- c [Q1]\n")
+        self.assertEqual(o.bad_headings, [(1, "#\tTitle"), (2, "##\tHeading")])
+        self.assertEqual(o.titles, ["Title"])
+        self.assertEqual([s.name for s in o.sections], ["Heading"])
 
     def test_utf8_bom_is_not_part_of_the_title(self):
         self.assertEqual(outline.parse(b"\xef\xbb\xbf# T\n".decode("utf-8-sig")).titles, ["T"])
