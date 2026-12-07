@@ -167,6 +167,29 @@ class RunTest(unittest.TestCase):
         out = "\n".join(run.status("my-paper"))
         self.assertIn("approval research-plan  given at 2026-12-07T21:24:42Z, stale (rq-brief.md changed)", out)
 
+    def test_status_lines_match_what_paper_md_tells_the_agent_to_look_for(self):
+        """The /paper STOP rows quote these lines (padded name, `given at <ts>`, `stale` when an input changed)."""
+        repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        with open(os.path.join(repo, ".claude", "commands", "paper.md"), encoding="utf-8") as f:
+            stops = [l for l in f.read().splitlines() if l.startswith("| STOP")]
+        self.assertTrue(stops)
+        for row in stops:
+            self.assertIn("given at", row)
+            self.assertIn("stale", row)
+        d = run.new("my-paper", self.intake())
+        with open(os.path.join(d, "rq-brief.md"), "w", encoding="utf-8") as f:
+            f.write("x\n")
+        inputs = {n: run.file_sha(os.path.join(d, n)) for n in run.APPROVAL_INPUTS["research-plan"]}
+        with open(os.path.join(d, "approvals", "research-plan.json"), "w", encoding="utf-8") as f:
+            json.dump({"stage": "research-plan", "approved_by": "human", "ts": "2026-12-07T21:24:42Z",
+                       "inputs": inputs}, f)
+        given = [l for l in run.status("my-paper") if "approval research-plan" in l]
+        self.assertRegex(given[0], r"^\s+approval research-plan\s+given at 2026-12-07T21:24:42Z$")
+        with open(os.path.join(d, "rq-brief.md"), "w", encoding="utf-8") as f:
+            f.write("changed\n")
+        stale = [l for l in run.status("my-paper") if "approval research-plan" in l]
+        self.assertRegex(stale[0], r"^\s+approval research-plan\s+given at 2026-12-07T21:24:42Z, stale \(")
+
     def test_status_approval_without_a_time(self):
         d = run.new("my-paper", self.intake())
         with open(os.path.join(d, "approvals", "research-plan.json"), "w", encoding="utf-8") as f:
