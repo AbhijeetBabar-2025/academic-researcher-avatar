@@ -5,7 +5,7 @@ import os
 import re
 
 from ara import apa, citecheck, library, paths, screening
-from ara.outline import _FENCE, _INLINE_CODE, GAP, GAP_CASE, has_letter
+from ara.outline import GAP, GAP_CASE, has_letter, scan_lines
 from ara.util import Problem
 
 QUOTE_LINK = re.compile(r"\s*q:\s*(Q\d+)\s*")  # the text between '<!--' and '-->'
@@ -100,46 +100,6 @@ class Paper(object):
         return "\n\n".join(p.text for s in self.sections if norm(s.name) not in NOT_BODY for p in s.paragraphs)
 
 
-def _scan(text):
-    """[(raw line, visible text, started inside a comment, [comments closed on this line], in a fence)] per line.
-    A fence opens on a line of 3+ backticks or tildes (indent at most 3) and closes on the same character, at least as
-    long; '<!--' inside a fence or inline code opens nothing, and a fence marker inside a comment opens nothing."""
-    out, fence, in_comment, buf, fences = [], None, False, "", []
-    for n, raw in enumerate(text.split("\n"), start=1):
-        if fence:
-            close, indent = raw.strip(), len(raw) - len(raw.lstrip(" "))
-            if indent <= 3 and close and close == close[0] * len(close) and close[0] == fence[0] \
-                    and len(close) >= len(fence):
-                fence = None
-            out.append((raw, "", False, [], True))
-            continue
-        m = None if in_comment else _FENCE.match(raw)
-        if m:
-            fence = m.group(1)
-            fences.append(n)
-            out.append((raw, "", False, [], True))
-            continue
-        started = in_comment
-        scan = _INLINE_CODE.sub(lambda mm: "_" * len(mm.group(0)), raw)
-        kept, closed, pos = "", [], 0
-        while pos < len(raw):
-            if in_comment:
-                end = raw.find("-->", pos)
-                if end < 0:
-                    buf, pos = buf + raw[pos:] + "\n", len(raw)
-                else:
-                    closed.append(buf + raw[pos:end])
-                    in_comment, buf, pos = False, "", end + 3
-            else:
-                start = scan.find("<!--", pos)
-                if start < 0:
-                    kept, pos = kept + raw[pos:], len(raw)
-                else:
-                    kept, in_comment, pos = kept + raw[pos:start], True, start + 4
-        out.append((raw, kept, started, closed, False))
-    return out, fences, in_comment
-
-
 def parse(text):
     """A Paper from paper.md text (a leading BOM is dropped and CRLF read as LF). HTML comments are kept in a
     section's raw text (they are hashed) but are not prose. A comment 'q:Q3' is a quote link and attaches to the
@@ -147,9 +107,9 @@ def parse(text):
     'q:' is malformed."""
     text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     paper = Paper()
-    lines, paper.fences, paper.unclosed_comment = _scan(text)
+    lines, paper.fences, _, paper.unclosed_comment = scan_lines(text.split("\n"))
     current, para = None, None
-    for n, (raw, vis, started, comments, fenced) in enumerate(lines, start=1):
+    for n, raw, vis, started, comments, fenced in lines:
         if not started and not fenced and raw.startswith("## ") and vis.startswith("## "):
             current, para = Section(vis[3:].strip(), n), None
             paper.sections.append(current)
