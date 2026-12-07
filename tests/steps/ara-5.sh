@@ -14,12 +14,15 @@ STEP="review gate is in the built-gates list"; step $PY -c 'from ara import gate
 STEP="review unit tests"; step $PY -m unittest tests.py.test_review
 STEP="academic guard tests pass"; step bash tests/sh/academic-guard.sh
 STEP="review guard rules exist"; step sh -c 'jq -e "[.deny[].id] | index(\"academic-review-write\") and index(\"academic-review-shell\")" avatars/academic/guardrails.json'
+REVIEWER_TOOLS='tools: Read, Bash(python3 -m ara review packet:*)'
+EDITOR_TOOLS='tools: Read, Bash(python3 -m ara review packet:*), Bash(python3 -m ara review status:*)'
 for a in reviewer-journal-fit reviewer-methods reviewer-domain reviewer-writing devils-advocate editor; do
   AG=".claude/agents/$a.md"
+  want="$REVIEWER_TOOLS"; [ "$a" = editor ] && want="$EDITOR_TOOLS"
   STEP="$a agent exists and is named"; step grep -q "^name: $a\$" "$AG"
-  STEP="$a has no Write or Edit tool"; step sh -c '
-    tools="$(sed -n "/^---$/,/^---$/p" "$1" | grep "^tools:")" && [ -n "$tools" ] &&
-    ! printf "%s" "$tools" | grep -Eq "Write|Edit"' _ "$AG"
+  # the exact line: no Write or Edit, and no unscoped Bash (a missing tools: line would inherit every tool)
+  STEP="$a has exactly its read-only tools"; step sh -c '
+    [ "$(sed -n "/^---$/,/^---$/p" "$1" | grep "^tools:")" = "$2" ]' _ "$AG" "$want"
 done
 STEP="paper.md mentions ara review record"; step grep -q "ara review record" "$P"
 STEP="paper.md mentions ara review decide"; step grep -q "ara review decide" "$P"
