@@ -9,7 +9,7 @@ GAP = re.compile(r"\[MATERIAL GAP(?::([^\]]*))?\]")
 QID_LIST = re.compile(r"\[Q\d+(?:\s*,\s*Q\d+)+\]")
 GAP_CASE = re.compile(r"\[(?!MATERIAL GAP\b)(?i:material\s+gap)\b[^\]]*\]")
 _BULLET = re.compile(r"^[-*+] ")
-_FENCE = re.compile(r"^(`{3,}|~{3,})")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")  # CommonMark: at most 3 spaces of indent
 _NO_SPACE = re.compile(r"^#{1,2}(?:\t|[^#\s])")
 _LETTER = re.compile(r"[^\W\d_]")
 
@@ -53,18 +53,19 @@ class Outline(object):
 
 def _visible_lines(text, out):
     """(line number, text) pairs outside HTML comments and fenced code blocks. A fence opens on a line starting
-    with 3 or more backticks or tildes and closes only on a line made of the same character, at least as long as
-    the opener, with nothing else on it (CommonMark); '<!--' inside a fence or inline backticks does not open a
+    with 3 or more backticks or tildes, indented at most 3 spaces, and closes only on a line (also indented at most
+    3 spaces) made of the same character, at least as long as the opener, with nothing else on it (CommonMark); '<!--' inside a fence or inline backticks does not open a
     comment, and a fence marker inside a comment does not open a fence. Sets out.unclosed_comment and
     out.unclosed_fence."""
     lines, fence, fence_line, in_comment = [], None, 0, False
     for n, raw in enumerate(text.splitlines(), start=1):
         if fence:
-            close = raw.strip()
-            if close and close == close[0] * len(close) and close[0] == fence[0] and len(close) >= len(fence):
+            close, indent = raw.strip(), len(raw) - len(raw.lstrip(" "))
+            if indent <= 3 and close and close == close[0] * len(close) and close[0] == fence[0] \
+                    and len(close) >= len(fence):
                 fence = None
             continue
-        m = None if in_comment else _FENCE.match(raw.strip())
+        m = None if in_comment else _FENCE.match(raw)
         if m:
             fence, fence_line = m.group(1), n
             continue

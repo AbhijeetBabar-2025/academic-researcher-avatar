@@ -142,6 +142,19 @@ class OutlineParseTest(unittest.TestCase):
         self.assertEqual([c.text for c in o.sections[0].claims], ["c [Q1]"])
         self.assertEqual(outline.parse("# T\n```\n```python\n").unclosed_fence, 2)
 
+    # fix round 1: CommonMark allows at most 3 spaces before a fence; 4 or more is not a fence
+    def test_fence_indented_four_spaces_is_not_a_fence(self):
+        o = outline.parse("# T\n## A\n    ```\n- one [Q1]\n    ```\n- two [Q2]\n")
+        self.assertEqual([c.text for c in o.sections[0].claims], ["one [Q1]", "two [Q2]"])
+        self.assertIsNone(o.unclosed_fence)
+        o = outline.parse("# T\n## A\n   ```\n- hidden [Q9]\n   ```\n- real [Q1]\n")  # 3 spaces still fence
+        self.assertEqual([c.text for c in o.sections[0].claims], ["real [Q1]"])
+
+    def test_closer_indented_four_spaces_does_not_close(self):
+        o = outline.parse("# T\n## A\n```\n- hidden [Q9]\n    ```\n- still hidden [Q8]\n```\n- real [Q1]\n")
+        self.assertEqual([c.text for c in o.sections[0].claims], ["real [Q1]"])
+        self.assertIsNone(o.unclosed_fence)
+
     def test_comment_opener_in_a_fence_or_backticks_is_not_a_comment(self):
         o = outline.parse("# T\n## A\n```\n<!-- example\n```\n- one [Q1]\n")
         self.assertFalse(o.unclosed_comment)
