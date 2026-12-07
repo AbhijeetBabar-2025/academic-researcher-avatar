@@ -49,6 +49,17 @@ DUPLICATE, NO_ACCESS, LANGUAGE, OTHER` (OTHER requires a note).
 `NO_ACCESS` means the user cannot obtain the full text (not through the library, the publisher or an open-access copy),
 and the paper's title and abstract cannot carry the decision. A record that only lacks an abstract is screened on its
 title, or left for the full text; it is never excluded only for lacking an abstract.
+Decisions are recorded with `ara screen` (ara/screening.py), never by editing the file. A row id is the row's 1-based
+position among the data rows. `ara screen <slug> decide <row-id|doi> include|exclude|duplicate [--reason CODE] [--note
+TEXT] [--override]` records one decision; `ara screen <slug> import <file.csv> [--override]` applies a batch from a CSV
+with an `id` and/or `doi` column (one of them per line) and `decision, reason, note`. The rules are those of `ara prisma`:
+exclude needs a reason code, include takes none, duplicate takes only DUPLICATE (filled in when left out), OTHER needs a
+note; a DOI found on two rows must be named by row id. A batch is validated whole and written all or nothing; a row that
+already has a different decision or reason changes only with `--override`, and every override is printed. Writes go to
+a temporary file that replaces screening.csv (`os.replace`); unchanged rows keep their exact bytes.
+`ara screen <slug> list [--undecided|--include|--exclude] [--json]` prints a table, or for a UI a JSON list of
+`{id, doi, title, year, venue, decision, reason, note}` (venue from the library, else from the run's raw search files).
+The agent's decisions are proposals: the user sees the list and can override any of them.
 
 ### prisma.json (generated, never hand-written)
 `identified{search, corpus}, duplicates_removed, screened, excluded_by_reason{code: n}, included`

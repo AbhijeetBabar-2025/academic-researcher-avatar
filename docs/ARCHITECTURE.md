@@ -52,6 +52,11 @@ re-fetching every included reference from Crossref and abstract evidence from Op
 approval with the sha-256 of the approved inputs and `rechecked`. Later gates refuse a changed input until the user
 runs `stage.sh reapprove`.
 
+Screening decisions in the research stage go through `ara screen` (decide one row, import a batch all or nothing,
+list as a table or JSON): the agent proposes a decision for each row, the user sees the list and may override any
+decision with `--override`, and the command checks each decision by the rules `ara prisma` counts with. The JSON list is
+the interface a future UI uses (docs/DATABASE.md, screening.csv).
+
 The plan stage (`outline.md`) follows the same path: `ara template outline` writes the skeleton, the agent fills it from
 the matrix and quotes, `ara gate plan` checks it (every claim carries a `[Qn]` or a `[MATERIAL GAP: ...]` tag), and
 `stage.sh approve <slug> plan` records the sha-256 of the research inputs plus `outline.md` with `rechecked: false`

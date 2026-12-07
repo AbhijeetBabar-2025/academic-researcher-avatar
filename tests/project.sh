@@ -39,6 +39,7 @@ check "paper.md: the agent never sets ARA_WORKSPACE; the user exports it" grep -
 check "paper.md: no exception that lets the agent set ARA_WORKSPACE" bash -c "! grep -q 'unless the user tells you to' '$P'"
 check "paper.md description names the outline" sh -c "sed -n 2p '$P' | grep -q outline"
 check "paper.md: Draft row keeps every number in a quote linked from its paragraph" sh -c "grep '^| 8 Draft' '$P' | grep -q 'NUMBER_IN_QUOTE'"
+check "paper.md: Screen row records decisions with ara screen, never by editing screening.csv" sh -c "grep '^| 3 Screen' '$P' | grep -q 'ara screen <slug> decide' && grep '^| 3 Screen' '$P' | grep -q 'never edit screening.csv'"
 check "paper.md stays at most 80 lines" test "$(wc -l < "$P")" -le 80
 check "INSTRUCTIONS stage flow includes the plan stage" grep -q 'outline -> plan gate -> (user approves)' "$ROOT/avatars/academic/INSTRUCTIONS.md"
 
