@@ -172,6 +172,20 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(ask.call_count, 1)
         self.assertEqual(self.rows()[3]["decision"], "include")
 
+    def test_override_question_strips_control_characters_from_a_title(self):
+        with open(self.path(), "rb") as f:
+            data = f.read()
+        data = data.replace(b"10.1/old", b"").replace(b"Old study", b"Old \x1b[2Jstudy\x07")
+        with open(self.path(), "wb") as f:
+            f.write(data)
+        with mock.patch("ara.provenance._terminal_answer", return_value="n") as ask:
+            code, out, err = self.cli("screen", SLUG, "decide", "4", "include", "--override")
+        self.assertEqual(code, 1, err)
+        question = ask.call_args[0][0]
+        self.assertIn("Old [2Jstudy", question)  # the title is shown, minus the escape and bell
+        for ch in "\x1b\x07":
+            self.assertNotIn(ch, question)
+
     def test_python_caller_without_a_terminal_is_refused_too(self):
         before = self.raw()
         with self.assertRaises(screening.Problem):

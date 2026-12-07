@@ -250,8 +250,8 @@ def _confirm_overrides(slug, overrides, line):
     override replaces a recorded decision, which is the user's call. line is the command for the user's own terminal."""
     from ara import provenance  # here, not at the top: provenance imports paper, which imports this module
     line = line or "python3 -m ara screen %s decide <row-id> <decision> [--reason CODE] [--note TEXT] --override" % slug
-    ans = provenance._terminal_answer("%s\nChange these recorded screening decisions of run %s? [y/N] "
-                                      % ("\n".join(overrides), slug))
+    shown = "\n".join(provenance._CONTROL.sub("", o) for o in overrides)  # a title or note cannot redraw the screen
+    ans = provenance._terminal_answer("%s\nChange these recorded screening decisions of run %s? [y/N] " % (shown, slug))
     if ans is None:
         raise Problem("--override needs the user's answer on a terminal, and there is none, so nothing was changed",
                       "only the user may change a recorded screening decision; the assistant runs commands without a "
