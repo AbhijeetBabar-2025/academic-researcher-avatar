@@ -91,7 +91,8 @@ ARA_TEST_MODE=1 ARA_RECHECK_CMD="$FAILCMD" stage approve my-paper plan "outline 
 check "plan approve passes on a complete run (research approved first)" test "$rc" -eq 0
 check "the plan approval is written" test -f "$PLAN"
 check "the plan approval records the outline.md sha-256" jq -e --arg h "$(shasum -a 256 "$RUNP/outline.md" | cut -d' ' -f1)" '.inputs["outline.md"] == $h' "$PLAN"
-check "the plan approval records the research inputs too" jq -e '.inputs["matrix.csv"] != "" and .inputs["brief.md"] != ""' "$PLAN"
+check "the plan approval records the research inputs too" jq -e --arg m "$(shasum -a 256 "$RUNP/matrix.csv" | cut -d' ' -f1)" \
+  --arg b "$(shasum -a 256 "$RUNP/brief.md" | cut -d' ' -f1)" '.inputs["matrix.csv"] == $m and .inputs["brief.md"] == $b' "$PLAN"
 check "the plan approval records rechecked: false" jq -e '.rechecked == false and .rechecked_at == null' "$PLAN"
 check "no recheck ran for plan" sh -c "! grep -q 'differs from Crossref' '$T/out'"
 

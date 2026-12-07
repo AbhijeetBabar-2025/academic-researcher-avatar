@@ -154,7 +154,8 @@ Carry-over fixes from task 2 (a2680c9): CommonMark fences in outline.py, pinned 
 - Crossref data quirks: author "V. Villasquez, I."; an author "Huang, S. (.".
 - Crossref's issue year can fall after the OpenAlex year (Olafsen et al., 2025; Aboobaker & Shanujas, 2025, both 2024 in
   OpenAlex). No gate checks the year range.
-- `ara add` stores a record under Crossref's DOI but writes its abstract under the requested DOI.
+- `ara add` stores a record under Crossref's DOI but writes its abstract under the requested DOI. Fixed in 6cb78a3
+  (record and abstract both use Crossref's DOI, with a NOTE).
 - /paper tells the agent never to set ARA_WORKSPACE. A temp-workspace run needs it, so this run set it by the
   controller's instruction.
 
