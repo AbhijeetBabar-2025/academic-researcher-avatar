@@ -205,8 +205,15 @@
       "behavior": "Step 4: Integrity gate 1: deterministic checks + integrity-checker sub-agent + report. Done when: Golden run passes; all mutations fail.",
       "depends_on": "3",
       "verification": "bash tests/steps/ara-4.sh && make check",
-      "state": "not_started",
-      "evidence": []
+      "state": "passing",
+      "evidence": [
+        {
+          "at": "2026-12-07T21:49:38Z",
+          "commit": "33386c6+uncommitted",
+          "command": "bash tests/steps/ara-4.sh && make check",
+          "output": "COST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 3,500 tokens (90%). Finish the current step or checkpoint progress.\nCOST: 3,165 / 3,000 tokens (105%). Cap reached: checkpoint progress and stop.\n1MB check: 0.11s"
+        }
+      ]
     },
     {
       "id": "ara-5",
