@@ -7,8 +7,9 @@
   title <doi> "<title>" | --clear
   verify <file.md>... [--matrix FILE] [--refs-only]
   run new <slug> --topic T [...]     run status <slug>     run repin <slug>
-  template <rq-brief|brief|outline> <slug>   copy a template into the run (never overwrites)
-  refs <slug>             APA references of the included papers
+  template <rq-brief|brief|outline|paper> <slug>   copy a template into the run (paper: built from outline.md; never overwrites)
+  refs <slug> [--paper]   APA references of the included papers (--paper: only those paper.md cites)
+  draft record <slug> <section>... | --all [--author ai|user]   note who wrote a paper.md section
   corpus scan <slug>
   quotes check <slug>
   gate <name> <slug>
@@ -23,7 +24,7 @@ import os
 import re
 import sys
 
-from ara import apa, citecheck, corpus, cost, evidence, gates, library, paths, run, screening, verify_live
+from ara import apa, citecheck, corpus, cost, evidence, gates, library, outline, paper, paths, provenance, run, screening, verify_live
 from ara.adapters import http, openalex
 from ara.util import Problem, report
 
@@ -109,6 +110,13 @@ def cmd_refs(args):
         raise Problem("run %s has no included papers" % args.slug, "references are generated from the included rows of screening.csv",
                       "screen the papers, then run: python3 -m ara prisma %s" % args.slug)
     sfx = _suffixes(args.slug)
+    if args.paper:
+        cited = paper.cited_dois(args.slug)
+        if not cited:
+            raise Problem("paper.md of %s cites no included paper" % args.slug,
+                          "--paper lists the papers cited in the prose of paper.md, and found none",
+                          "cite included papers as (Author, Year) in paper.md, then run this again")
+        dois = cited
     for r in library.lookup(library.load(), dois):
         print(apa.reference(r, sfx.get(r["doi"], "")))
     return 0
@@ -194,6 +202,22 @@ def cmd_template(args):
     return 0
 
 
+def cmd_draft(args):
+    if args.all:
+        src = os.path.join(paths.run_dir(args.slug), "outline.md")
+        if not os.path.isfile(src):
+            raise Problem("run %s has no outline.md" % args.slug, "--all records every outline section",
+                          "name the sections instead: python3 -m ara draft record %s <section>..." % args.slug)
+        with open(src, encoding="utf-8-sig") as f:
+            names = [s.name for s in outline.parse(f.read()).sections]
+    else:
+        names = args.sections
+    lines = provenance.record_many(args.slug, names, args.author)
+    for ln in lines:
+        print("recorded %s by %s: %d words, sha256 %s" % (ln["section"], ln["author"], ln["words"], ln["sha256"][:12]))
+    return 0
+
+
 def cmd_corpus(args):
     new, skipped, texts, lines = corpus.scan(args.slug)
     print("corpus scan %s: %d new rows, %d PDFs already recorded, %d text files written to sources/" % (
@@ -256,7 +280,9 @@ def main(argv=None):
     s.add_argument("--qid")
     pr = sub.add_parser("prisma")
     pr.add_argument("slug")
-    sub.add_parser("refs").add_argument("slug")
+    rf = sub.add_parser("refs")
+    rf.add_argument("slug")
+    rf.add_argument("--paper", action="store_true")
     a = sub.add_parser("add")
     a.add_argument("dois", nargs="+")
     a.add_argument("--allow-type", action="store_true")
@@ -288,8 +314,15 @@ def main(argv=None):
     rsub.add_parser("status").add_argument("slug")
     rsub.add_parser("repin").add_argument("slug")
     tp = sub.add_parser("template")
-    tp.add_argument("name", choices=run.TEMPLATES)
+    tp.add_argument("name", choices=run.TEMPLATES + run.GENERATED)
     tp.add_argument("slug")
+    dr = sub.add_parser("draft")
+    dsub = dr.add_subparsers(dest="draft_cmd", required=True)
+    dc = dsub.add_parser("record")
+    dc.add_argument("slug")
+    dc.add_argument("sections", nargs="*")
+    dc.add_argument("--author", choices=provenance.AUTHORS, default="ai")
+    dc.add_argument("--all", action="store_true")
     co = sub.add_parser("corpus")
     csub = co.add_subparsers(dest="corpus_cmd", required=True)
     csub.add_parser("scan").add_argument("slug")
@@ -311,9 +344,11 @@ def main(argv=None):
             ap.error("--qid only applies with --run <slug>")
         if args.run and args.out:
             ap.error("--out cannot be combined with --run (raw files go to runs/<slug>/raw/)")
+    if args.cmd == "draft" and bool(args.all) == bool(args.sections):
+        ap.error("give one or more section names, or --all (not both)")
     try:
         return {"search": cmd_search, "prisma": cmd_prisma, "refs": cmd_refs, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
-                "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "template": cmd_template, "corpus": cmd_corpus, "quotes": cmd_quotes, "gate": cmd_gate,
+                "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "template": cmd_template, "draft": cmd_draft, "corpus": cmd_corpus, "quotes": cmd_quotes, "gate": cmd_gate,
                 "recheck": cmd_recheck, "cost": cmd_cost}[args.cmd](args)
     except Problem as p:
         report(p)

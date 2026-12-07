@@ -22,6 +22,7 @@ DEFAULT_STATEMENT = ("Parts of the text were drafted with AI assistance (Claude)
 SCHEMA_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "templates",
                            "run.schema.json")
 TEMPLATES = ["rq-brief", "brief", "outline"]
+GENERATED = ["paper"]  # built from the run's own files, not copied from templates/
 PAPER_TYPES = ["empirical-review", "literature-review", "argumentative", "report"]  # = run.schema.json paper_type enum
 _TYPES = {"string": str, "integer": int, "boolean": bool, "object": dict}
 
@@ -86,8 +87,9 @@ def verification(slug, stage):
 
 def template(slug, name):
     """Write templates/<name>.md into the run as <name>.md; never overwrites (N-I3). Returns the new path."""
-    if name not in TEMPLATES:
-        raise Problem("unknown template %r" % name, "templates are: %s" % ", ".join(TEMPLATES), "use one of those names")
+    if name not in TEMPLATES + GENERATED:
+        raise Problem("unknown template %r" % name, "templates are: %s" % ", ".join(TEMPLATES + GENERATED),
+                      "use one of those names")
     d = paths.run_dir(slug)
     if not os.path.isdir(d):
         raise Problem("no run %s" % slug, "%s does not exist" % d,
@@ -96,11 +98,30 @@ def template(slug, name):
     if os.path.exists(target):
         raise Problem("%s.md already exists in run %s" % (name, slug), "a template never overwrites your work",
                       "edit the existing file: %s" % target)
-    with open(os.path.join(os.path.dirname(SCHEMA_PATH), name + ".md"), encoding="utf-8") as f:
-        text = f.read()
+    if name == "paper":
+        text = _paper_skeleton(slug, d)
+    else:
+        with open(os.path.join(os.path.dirname(SCHEMA_PATH), name + ".md"), encoding="utf-8") as f:
+            text = f.read()
     with open(target, "x", encoding="utf-8") as f:
         f.write(text)
     return target
+
+
+def _paper_skeleton(slug, d):
+    from ara import outline, paper  # lazy: paper imports modules that import run
+    src = os.path.join(d, "outline.md")
+    if not os.path.isfile(src):
+        raise Problem("run %s has no outline.md" % slug, "the paper skeleton is built from the outline's sections",
+                      "write it first: python3 -m ara template outline %s" % slug)
+    try:
+        with open(src, encoding="utf-8-sig") as f:
+            parsed = outline.parse(f.read())
+    except UnicodeDecodeError as e:
+        raise Problem("outline.md of %s is not UTF-8 text" % slug, str(e), "save it as UTF-8")
+    m = load(slug)
+    statement = (m.get("disclosure") or {}).get("statement", "") if m["drafting"] else ""
+    return paper.skeleton(parsed, statement, slug)
 
 
 def repin(slug):
