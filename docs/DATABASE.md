@@ -323,9 +323,32 @@ integrity STOP line) after the Problem.
 `ara review status <slug> [--json]` gives `{round, roles: {role: recorded|missing}, decision, floor}`; `decision` and
 `floor` are read from a stored `decision.json` (null without one).
 
-### review-N/decision.json
-`{round, decision: accept|minor|major|reject, ts, reviews: [{role, scores: {criterion: 1-5}, comments: [{id, location, severity: major|minor, text}]}], rationale}`
-Roles: `journal-fit, r1, r2, r3, devils-advocate`; the editor writes `decision` and `rationale`.
+### review-N/decision.json and decision.md (written only by `ara review decide`)
+`{round, decision: accept|minor|major|reject, ts, paper_sha256, floor, floor_reasons: [text], reviews: [<stored review> x5 in role order], rationale}`
+Roles: `journal-fit, r1, r2, r3, devils-advocate`. The editor returns only `{"decision", "rationale"}` (exactly these keys);
+`ara review decide <slug> <file>` reads it like a review file (BOM accepted, trailing text refused), copies the five
+stored reviews from disk and computes the rest.
+
+**Decision floor** (`ara/review.py` `decision_floor`), order `accept < minor < major < reject`:
+- `major` when any score is 1, or the five reviews hold 3 or more major comments in total;
+- otherwise `minor` when there is any comment, or any score is 3 or lower;
+- otherwise `accept`.
+
+`floor_reasons` holds one short line per rule that set the floor, for example `r1 search_method scored 1`,
+`3 major comments in total`, `r3 left 2 comments` or `journal-fit audience scored 3` (empty for `accept`).
+The editor may choose the floor or anything stricter; `reject` only when the floor is `major`. The rationale is
+non-empty, at most 3000 characters, and, unless the decision is `accept`, names at least one comment id of the round as a
+whole token (`r1-2`). `decide` refuses while any role is missing (the Problem lists them), while any review's
+`paper_sha256` differs from paper.md (stale: record the reviews again), or when a stored review fails `validate` again.
+
+`decision.md` shows the decision, the floor and its reasons, the rationale and a table of every role's scores.
+
+`ara gate review <slug>` passes when `ara gate integrity` passes (its Problems are prefixed `integrity gate: `), each
+`<role>.json` exists, is current for paper.md and equals what `validate` gives for it again (ts aside), and
+decision.json exists with exactly the keys above, holds the five stored reviews unchanged, records the floor and reasons
+recomputed from them, and its decision and rationale follow the rules above. Because recording a review deletes the
+decision, a review that differs from its copy in decision.json was edited by hand. A valid `reject` passes: the round is
+complete.
 
 ### sources/manifest.json (generated)
 A JSON list of `{pdf, pdf_sha256, txt, txt_sha256}`, one entry per text file, sorted by `txt`. Written only by

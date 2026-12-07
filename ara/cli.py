@@ -22,6 +22,7 @@
   review packet <slug>    JSON of everything a reviewer may read (intake, paper paragraphs, outline, matrix, notes)
   review record <slug> <role> <file>   validate a reviewer's JSON and store review-1/<role>.json/.md
   review status <slug> [--json]        which roles are recorded, and the stored decision and floor
+  review decide <slug> <file>          check the editor's decision against the floor; write decision.json/.md
   recheck <slug>          included references against live Crossref (run by stage.sh approve)
   cost <slug> <transcript>...
 """
@@ -373,6 +374,11 @@ def cmd_review(args):
             ", ".join(c["id"] for c in stored["comments"]) or "none",
             os.path.join(review.review_dir(args.slug), args.role + ".md")))
         return 0
+    if args.review_cmd == "decide":
+        d = review.decide(args.slug, args.file)
+        print("decision %s (floor: %s) for %s, in %s" % (d["decision"], d["floor"], args.slug,
+                                                         os.path.join(review.review_dir(args.slug), "decision.md")))
+        return 0
     st = review.status(args.slug)
     if args.json:
         print(json.dumps(st, ensure_ascii=False))
@@ -491,6 +497,9 @@ def main(argv=None):
     rs = rvsub.add_parser("status")
     rs.add_argument("slug")
     rs.add_argument("--json", action="store_true")
+    rd = rvsub.add_parser("decide")
+    rd.add_argument("slug")
+    rd.add_argument("file")
     sub.add_parser("recheck").add_argument("slug")
     c = sub.add_parser("cost")
     c.add_argument("slug")

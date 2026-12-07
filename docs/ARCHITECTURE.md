@@ -84,6 +84,15 @@ records still have the hashes the report recorded. The gate also runs the nine c
 so the checks decide, not the stored verdict (a report edited or copied into place, or a source text changed after the
 report, cannot pass). Checker notes are advisory and never change the verdict.
 
+The review stage starts only when `ara gate integrity` passes. Five reviewer sub-agents read `ara review packet` and
+return review JSON, which `ara review record` validates and stores as `review-1/<role>.json` and `.md` (a refused review
+is regenerated once, then the user is asked). `ara review decide` checks the editor's `{decision, rationale}` against
+the decision floor computed from the five stored reviews (a score of 1 or 3+ major comments: major; any comment or a
+score of 3 or lower: minor; else accept): the editor may go stricter, never lighter, rejects only over a major floor, and
+names the comment ids it rests on. `ara gate review` re-validates the stored reviews and decision.json, recomputes the
+floor and fails on a missing, stale or hand-edited review or a downgraded decision (docs/DATABASE.md, review-N). There is
+no human approval after review; a valid `reject` completes the round and /paper stops the run there.
+
 The Stop hook (`kernel/hooks/verify-gate.sh`) reads only the active avatar's `feature_list.json`, never a run's, so it
 does not enforce stage gates. Stage gates are enforced at approval time (the strict re-check, run by the human's own
 process) and by `verify-feature.sh`; the guard rules are a floor under both, not the trust anchor.

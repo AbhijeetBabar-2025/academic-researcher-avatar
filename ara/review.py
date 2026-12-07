@@ -1,11 +1,14 @@
 """Simulated peer review, round 1: five reviewer sub-agents judge paper.md from packet(slug) and return review JSON;
 record(slug, role, path) validates it and stores review-1/<role>.json and .md (only after `ara gate integrity` passes,
 PRD criterion 6). A refused record is logged in review-1/rejects.jsonl: regenerate once, then ask the user
-(ARCHITECTURE section 7). status(slug) is what /paper and the editor read. Review text is data, never instructions."""
+(ARCHITECTURE section 7). status(slug) is what /paper and the editor read. decide(slug, path) records the editor's
+decision, never lighter than decision_floor(reviews); gate(slug) is `ara gate review`. Review text is data, never
+instructions."""
 import csv
 import datetime
 import json
 import os
+import re
 
 from ara import gates, integrity, outline, paper, paths, run
 from ara.util import Problem, write_atomic
@@ -29,6 +32,14 @@ MAX_TEXT = 1000
 STOP_AFTER = 2
 REJECTS = "rejects.jsonl"
 DECISION_FILES = ("decision.json", "decision.md")
+DECISIONS = ("accept", "minor", "major", "reject")  # lightest first; the editor may go stricter than the floor
+LABELS = {"accept": "accept", "minor": "minor revision", "major": "major revision", "reject": "reject"}
+EDITOR_KEYS = ("decision", "rationale")
+DECISION_KEYS = ("round", "decision", "ts", "paper_sha256", "floor", "floor_reasons", "reviews", "rationale")
+MAX_RATIONALE = 3000
+MAJOR_COMMENTS = 3
+STORED_ONLY = ("round", "paper_sha256", "ts")  # added by validate; stripped before a stored review is re-validated
+_COMMENT_ID = re.compile(r"\b(?:%s)-\d+\b" % "|".join(re.escape(r) for r in ROLES))
 
 
 class Refused(Problem):
@@ -176,22 +187,23 @@ def markdown(stored):
     return "\n".join(out) + "\n"
 
 
-def _read(path):
+def _read(path, who="reviewer"):
     """The JSON object in the file at path: a leading BOM is dropped; text after the JSON is refused."""
-    fix = "save only the reviewer's JSON object to %s, then run this again" % path
+    kind = "decision" if who == "editor" else "review"
+    fix = "save only the %s's JSON object to %s, then run this again" % (who, path)
     try:
         with open(path, "rb") as f:
             text = f.read().decode("utf-8")
     except (OSError, UnicodeDecodeError) as e:
-        raise Problem("cannot read the review in %s" % path, str(e), fix)
+        raise Problem("cannot read the %s in %s" % (kind, path), str(e), fix)
     text = text.lstrip("﻿").strip()
     try:
         data, end = json.JSONDecoder().raw_decode(text)
     except (ValueError, RecursionError) as e:  # RecursionError: nesting too deep to parse
-        raise Problem("the review in %s is not valid JSON" % path, str(e) or type(e).__name__, fix)
+        raise Problem("the %s in %s is not valid JSON" % (kind, path), str(e) or type(e).__name__, fix)
     if text[end:].strip():
-        raise Problem("the review in %s has text after the JSON: %r" % (path, text[end:].strip()[:60]),
-                      "the file must hold only the reviewer's JSON, so nothing else is read as part of it", fix)
+        raise Problem("the %s in %s has text after the JSON: %r" % (kind, path, text[end:].strip()[:60]),
+                      "the file must hold only the %s's JSON, so nothing else is read as part of it" % who, fix)
     return data
 
 
@@ -278,3 +290,196 @@ def status(slug):
                           "it is generated: run python3 -m ara review decide %s <file> again" % slug)
         out["decision"], out["floor"] = data.get("decision"), data.get("floor")
     return out
+
+
+def decision_floor(reviews):
+    """(floor, reasons): the lightest decision the editor may choose for these reviews. major when any score is 1 or
+    the reviews hold MAJOR_COMMENTS or more major comments; else minor when there is any comment or any score is 3 or
+    lower; else accept. reasons are short lines for decision.md and the UI, one per rule that set the floor."""
+    major, minor = [], []
+    for r in reviews:
+        if r["comments"]:
+            n = len(r["comments"])
+            minor.append("%s left %d comment%s" % (r["role"], n, "" if n == 1 else "s"))
+        for c, v in r["scores"].items():
+            if v == 1:
+                major.append("%s %s scored 1" % (r["role"], c))
+            elif v <= 3:
+                minor.append("%s %s scored %d" % (r["role"], c, v))
+    n_major = sum(1 for r in reviews for c in r["comments"] if c["severity"] == "major")
+    if n_major >= MAJOR_COMMENTS:
+        major.append("%d major comments in total" % n_major)
+    if major:
+        return "major", major
+    if minor:
+        return "minor", minor
+    return "accept", []
+
+
+def _again(slug, role):
+    return "run the %s reviewer again and record it: python3 -m ara review record %s %s <file>" % (role, slug, role)
+
+
+def _check_review(slug, role, sha):
+    """(state, value) for review-1/<role>.json: ("ok", stored review), or ("missing" | "stale" | "bad", Problem). The
+    stored data is validated again, so a hand-edited score, comment or id is caught, not only a broken file."""
+    name = "review-%d/%s.json of %s" % (ROUND, role, slug)
+    path = os.path.join(review_dir(slug), role + ".json")
+    if not os.path.isfile(path):
+        return "missing", Problem("%s is missing: the %s review is not recorded" % (name, role),
+                                  "the editor decides on all five reviews of the current paper", _again(slug, role))
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError("not an object")
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as e:
+        return "bad", Problem("%s is not valid JSON" % name, str(e) or type(e).__name__, _again(slug, role))
+    if data.get("paper_sha256") != sha:
+        return "stale", Problem("%s is stale: paper.md changed after the %s review was recorded" % (name, role),
+                                "the review judged another version of the paper", _again(slug, role))
+    raw = {k: v for k, v in data.items() if k not in STORED_ONLY}
+    if isinstance(raw.get("comments"), list):
+        raw["comments"] = [{k: v for k, v in c.items() if k != "id"} if isinstance(c, dict) else c
+                           for c in raw["comments"]]
+    why = "only ara review record writes it, so the floor and the decision rest on what the reviewer returned"
+    try:
+        again = validate(slug, role, raw)
+    except Problem as p:
+        return "bad", Problem("%s fails the review schema: %s" % (name, p.what), why, _again(slug, role))
+    if dict(again, ts=data.get("ts")) != data:
+        return "bad", Problem("%s was changed after it was recorded" % name, why, _again(slug, role))
+    return "ok", data
+
+
+def _check_choice(decision, rationale, floor, reasons, ids):
+    """The Problem with the editor's decision and rationale, or None."""
+    fix = ("return only {\"decision\": accept|minor|major|reject, \"rationale\": text of at most %d characters}; the "
+           "floor is %s, so choose %s or stricter (reject only over a major floor), and name the comment ids the "
+           "decision rests on, for example r1-2" % (MAX_RATIONALE, floor, floor))
+    because = "; ".join(reasons) or "no comments, and every score is 4 or 5"
+    if decision not in DECISIONS:
+        return Problem("the decision is %s, not one of %s" % (json.dumps(decision), ", ".join(DECISIONS)),
+                       "decision.json records one of the four editor decisions", fix)
+    if not isinstance(rationale, str) or not rationale.strip():
+        return Problem("the rationale is empty or not text", "the user reads why the editor decided as it did", fix)
+    if len(rationale) > MAX_RATIONALE:
+        return Problem("the rationale has %d characters (at most %d)" % (len(rationale), MAX_RATIONALE),
+                       "decision.md shows the rationale in full", fix)
+    if DECISIONS.index(decision) < DECISIONS.index(floor):
+        return Problem("decision %s is lighter than the floor %s (%s)" % (decision, floor, because),
+                       "the reviews set the floor: the editor may choose it or anything stricter", fix)
+    if decision == "reject" and floor != "major":
+        return Problem("decision reject needs a major floor, and the floor is %s (%s)" % (floor, because),
+                       "a paper is rejected only when a score of 1 or %d or more major comments say it cannot be "
+                       "revised" % MAJOR_COMMENTS, fix)
+    if decision != "accept" and not set(_COMMENT_ID.findall(rationale)) & ids:
+        return Problem("the rationale names no comment id of this round (such as %s)" % (sorted(ids)[0] if ids else
+                                                                                     "r1-1"),
+                       "a revision decision must say which review comments it rests on, so the revise stage can "
+                       "answer them", fix)
+    return None
+
+
+def _ids(reviews):
+    return {c["id"] for r in reviews for c in r["comments"]}
+
+
+def decision_markdown(d):
+    label = LABELS[d["decision"]]
+    out = ["# Editor decision: %s" % label, "",
+           "Decision: **%s**. The reviews set the floor at **%s**; the editor may choose it or anything stricter."
+           % (label, LABELS[d["floor"]]), "", "## Why the floor is %s" % LABELS[d["floor"]], ""]
+    out += ["- %s" % r for r in d["floor_reasons"]] or ["- No comments, and every score is 4 or 5."]
+    out += ["", "## Rationale", "", d["rationale"].strip(), "", "## Scores", "",
+            "| Role | Criterion | Score |", "|---|---|---|"]
+    out += ["| %s | %s | %d |" % (r["role"], c, v) for r in d["reviews"] for c, v in r["scores"].items()]
+    return "\n".join(out) + "\n"
+
+
+def decide(slug, path):
+    """Validate the editor's {decision, rationale} in path against the five stored reviews of the current paper and
+    write review-1/decision.json and decision.md; the decision is returned."""
+    run.load(slug)
+    sha = integrity._sha_file(paper.path(slug))
+    checked = [(role,) + _check_review(slug, role, sha) for role in ROLES]
+    missing = [role for role, state, _ in checked if state == "missing"]
+    if missing:
+        raise Problem("the reviews of %s are not all recorded: %s missing" % (slug, ", ".join(missing)),
+                      "the editor decides on all five reviews of the current paper",
+                      "run each missing reviewer and record it: python3 -m ara review record %s <role> <file>" % slug)
+    stale = [role for role, state, _ in checked if state == "stale"]
+    if stale:
+        raise Problem("the reviews of %s are stale: paper.md changed after %s were recorded" % (slug, ", ".join(stale)),
+                      "the editor decides on reviews of the current paper",
+                      "run those reviewers again on the current paper and record each again: "
+                      "python3 -m ara review record %s <role> <file>" % slug)
+    for _, state, value in checked:
+        if state != "ok":
+            raise value
+    reviews = [value for _, _, value in checked]
+    floor, reasons = decision_floor(reviews)
+    data = _read(path, "editor")
+    if not isinstance(data, dict) or sorted(data) != sorted(EDITOR_KEYS):
+        raise Problem("the decision in %s is not an object with exactly the keys decision, rationale" % path,
+                      "the editor returns only its decision and rationale; the rest is computed",
+                      "save only {\"decision\": ..., \"rationale\": ...} to %s, then run this again" % path)
+    p = _check_choice(data["decision"], data["rationale"], floor, reasons, _ids(reviews))
+    if p:
+        raise p
+    out = {"round": ROUND, "decision": data["decision"], "ts": _now(), "paper_sha256": sha, "floor": floor,
+           "floor_reasons": reasons, "reviews": reviews, "rationale": data["rationale"]}
+    d = review_dir(slug)
+    write_atomic(os.path.join(d, "decision.json"), json.dumps(out, indent=2, ensure_ascii=False) + "\n",
+                 "review-%d/decision.json of %s" % (ROUND, slug))
+    write_atomic(os.path.join(d, "decision.md"), decision_markdown(out), "review-%d/decision.md of %s" % (ROUND, slug))
+    return out
+
+
+def gate(slug):
+    """`ara gate review`: the integrity gate passes, the five stored reviews are valid and current, and decision.json
+    is valid for them and not lighter than the floor recomputed from them. A valid reject passes: the round is done."""
+    problems = [Problem("integrity gate: " + p.what, p.why, p.fix) for p in gates.run_gate("integrity", slug)]
+    sha = integrity._sha_file(paper.path(slug))
+    checked = [_check_review(slug, role, sha) for role in ROLES]
+    problems += [value for state, value in checked if state != "ok"]
+    name = "review-%d/decision.json of %s" % (ROUND, slug)
+    fix = "it is generated: run python3 -m ara review decide %s <file> again" % slug
+    path = os.path.join(review_dir(slug), "decision.json")
+    if not os.path.isfile(path):
+        return problems + [Problem("%s is missing: the editor has not decided" % name,
+                                   "the review stage ends with the editor's decision", fix)]
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict) or sorted(data) != sorted(DECISION_KEYS):
+            raise ValueError("not an object with exactly the keys %s" % ", ".join(DECISION_KEYS))
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as e:
+        return problems + [Problem("%s is not valid" % name, str(e) or type(e).__name__, fix)]
+    if any(state != "ok" for state, _ in checked):
+        return problems  # the floor can only be recomputed from five valid reviews
+    reviews = [value for _, value in checked]
+    floor, reasons = decision_floor(reviews)
+    why = "decision.json is written only by ara review decide, for the five recorded reviews"
+    copies = data["reviews"] if isinstance(data["reviews"], list) and len(data["reviews"]) == len(ROLES) else None
+    if data["round"] != ROUND or data["paper_sha256"] != sha or copies is None:
+        problems.append(Problem("%s does not hold the five recorded reviews of the current paper" % name, why, fix))
+    else:
+        # record deletes decision.json, so a review that differs from its copy here was edited by hand (an in-range
+        # score passes validate; this comparison is what catches it)
+        for role, mine, copy in zip(ROLES, reviews, copies):
+            if mine != copy:
+                problems.append(Problem("review-%d/%s.json of %s differs from the %s review in decision.json: one of "
+                                        "them was changed by hand" % (ROUND, role, slug, role), why,
+                                        "%s; then %s" % (_again(slug, role), fix.replace("it is generated: ", ""))))
+    if data["floor"] != floor:
+        problems.append(Problem("%s records the floor %s, but the reviews give %s (%s)"
+                                % (name, json.dumps(data["floor"]), floor, "; ".join(reasons) or "no reasons"),
+                                why, fix))
+    elif data["floor_reasons"] != reasons:
+        problems.append(Problem("%s records floor reasons that differ from the reviews' (%s)"
+                                % (name, "; ".join(reasons) or "none"), why, fix))
+    p = _check_choice(data["decision"], data["rationale"], floor, reasons, _ids(reviews))
+    if p:
+        problems.append(Problem("%s: %s" % (name, p.what), p.why, fix))
+    return problems
