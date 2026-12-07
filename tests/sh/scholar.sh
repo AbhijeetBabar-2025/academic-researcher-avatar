@@ -102,8 +102,12 @@ expect_out "invented DOI says it is not in Crossref" "not in Crossref" "$out"
 check "invented DOI never enters the library" sh -c "! grep -q invented '$A/library/refs.json'"
 # real run 2: zsh passed every DOI as one argument; live Crossref answered with the first DOI's record, the record was
 # stored and writing the abstract crashed (file name too long)
+# The fixture answers the joined string with the first DOI's record (as live Crossref did), and the string is long
+# enough that an abstract file named after it cannot be written: without the refusal, ara add stores and then crashes.
+JOINED="$(for i in $(seq 1 20); do printf '10.5555/jats-1 '; done)10.5555/online-first"
+jq --arg k "crossref:$JOINED" '. + {($k): .["crossref:10.5555/jats-1"]}' "$ARA_FIXTURES" > "$H/fx.tmp" && mv "$H/fx.tmp" "$ARA_FIXTURES"
 n0=$(jq length "$A/library/refs.json")
-out="$(sc add "10.5555/online-first 10.5555/jats-1" 2>&1)"; r=$?
+out="$(sc add "$JOINED" 2>&1)"; r=$?
 check "several DOIs in one argument are refused (exit 1)" test $r -eq 1
 expect_out "and the fix says one DOI per argument" "each DOI as its own argument" "$out"
 check "no traceback for several DOIs in one argument" sh -c "! printf '%s' \"\$1\" | grep -q Traceback" _ "$out"
