@@ -21,9 +21,12 @@ RESULT="$(printf '%s' "$INPUT" | jq -c \
   . as $call
   | ($call.tool_input.command // $call.tool_input.file_path // $call.tool_input.notebook_path
       // ($call.tool_input | tojson)) as $subject
+  # "plain": the subject with quotes and backslashes removed, so `activ""e` or `"switch"` cannot split a word.
+  | ($subject | gsub("[\"\u0027\\\\]"; "")) as $plain
   | def hits($r): ($call.tool_name | test($r.tool)) and
                   (($r.match // null) == null or
-                   ((if ($r.field // "subject") == "input" then ($call.tool_input | tojson) else $subject end)
+                   (($r.field // "subject") as $f
+                    | (if $f == "input" then ($call.tool_input | tojson) elif $f == "plain" then $plain else $subject end)
                     | test($r.match)));
   def tagged($rules; $src): [ ($rules // [])[] | . + {source: $src} ];
   (tagged($core[0].deny; "core") + tagged($av[0].deny; $avatar)) as $deny

@@ -38,11 +38,15 @@ def apa_authors(authors):
     return ", ".join(names[:19]) + ", . . . " + names[-1]
 
 
+_COMPOUND = re.compile("([-\u2013])")
 _TITLE_WORD = re.compile(r"^(?!I$)[A-Z][a-z]*(?:['\u2019][a-z]+)?$")
 
 
 _SMALL = {"a", "an", "the", "and", "or", "nor", "but", "of", "in", "on", "at", "to", "for", "by", "with", "as",
-          "from", "into", "via", "vs", "versus", "per", "than"}
+          "from", "into", "via", "vs", "versus", "per", "than",
+          # prepositions many Title Case styles also leave lowercase
+          "during", "between", "among", "amid", "through", "within", "without", "about", "after", "before", "over",
+          "under", "across", "against", "toward", "towards", "upon"}
 
 
 def looks_title_case(title):
@@ -72,17 +76,17 @@ def sentence_case(title):
             out.append(tok)
             continue
         lead, core, trail = re.match(r"^(\W*)(.*?)(\W*)$", tok).groups()
+        parts = _COMPOUND.split(core)  # words of a hyphen or en-dash compound, separators kept
         if cap_next:
-            parts = core.split("-")
             if core:
                 parts[0] = parts[0][0].upper() + parts[0][1:]
             if convert or first:
                 parts[1:] = [p.lower() if _TITLE_WORD.match(p) else p for p in parts[1:]]
-            out.append(lead + "-".join(parts) + trail)
+            out.append(lead + "".join(parts) + trail)
         elif not convert:
             out.append(tok)
         else:
-            out.append(lead + "-".join(p.lower() if _TITLE_WORD.match(p) else p for p in core.split("-")) + trail)
+            out.append(lead + "".join(p.lower() if _TITLE_WORD.match(p) else p for p in parts) + trail)
         cap_next = tok.endswith((":", "?", "!"))
         first = False
     return "".join(out)

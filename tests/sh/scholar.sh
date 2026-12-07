@@ -61,6 +61,16 @@ check "real Crossref record formats exactly" test "$(sc add $DOI >/dev/null 2>&1
 one="[$(person Shane Scott)]"
 check "one author, Title Case title becomes sentence case" test "$(apa "$(rec "$one" "The Promise Of Entrepreneurship As A Field Of Research" 2000)")" = \
   "Shane, S. (2000). The promise of entrepreneurship as a field of research. *Journal of Small Business*, *5*, 1–9. https://doi.org/10.5555/x"
+# real run 2: Title Case titles that keep long prepositions (during, between) lowercase were left in Title Case
+expect_out "Title Case with a lowercase 'during' becomes sentence case" \
+  "Shane, S. (2021). Not all remote workers are similar: Technology acceptance and wellbeing during the second wave of the COVID-19 pandemic." \
+  "$(apa "$(rec "$one" "Not All Remote Workers Are Similar: Technology Acceptance and Wellbeing during the Second Wave of the COVID-19 Pandemic" 2021)")"
+expect_out "Title Case with a lowercase 'between' becomes sentence case" \
+  "Shane, S. (2021). Work from home: Measuring satisfaction between work–life balance and work stress." \
+  "$(apa "$(rec "$one" "Work from Home: Measuring Satisfaction between Work–Life Balance and Work Stress" 2021)")"
+expect_out "a sentence-case title with 'during' is left alone" \
+  "Shane, S. (2021). Remote work during the pandemic in Egypt." \
+  "$(apa "$(rec "$one" "Remote work during the pandemic in Egypt" 2021)")"
 three="[$(person Alpha Ann),$(person Beta 'Bo B.'),$(person Gamma Cy)]"
 check "three authors: commas and ampersand" sh -c "test \"\$1\" = 'Alpha, A., Beta, B. B., & Gamma, C. (2020). Small firms. *Journal of Small Business*, *5*, 1–9. https://doi.org/10.5555/x'" _ "$(apa "$(rec "$three" "Small firms" 2020)")"
 many="[$(for i in $(seq 1 22); do printf '%s,' "$(person "Fam$i" "Given")"; done | sed 's/,$//')]"
@@ -90,6 +100,18 @@ out="$(sc add 10.9999/invented-2021 2>&1)"; r=$?
 check "invented DOI is rejected (exit 1)" test $r -eq 1
 expect_out "invented DOI says it is not in Crossref" "not in Crossref" "$out"
 check "invented DOI never enters the library" sh -c "! grep -q invented '$A/library/refs.json'"
+# real run 2: zsh passed every DOI as one argument; live Crossref answered with the first DOI's record, the record was
+# stored and writing the abstract crashed (file name too long)
+# The fixture answers the joined string with the first DOI's record (as live Crossref did), and the string is long
+# enough that an abstract file named after it cannot be written: without the refusal, ara add stores and then crashes.
+JOINED="$(for i in $(seq 1 20); do printf '10.5555/jats-1 '; done)10.5555/online-first"
+jq --arg k "crossref:$JOINED" '. + {($k): .["crossref:10.5555/jats-1"]}' "$ARA_FIXTURES" > "$H/fx.tmp" && mv "$H/fx.tmp" "$ARA_FIXTURES"
+n0=$(jq length "$A/library/refs.json")
+out="$(sc add "$JOINED" 2>&1)"; r=$?
+check "several DOIs in one argument are refused (exit 1)" test $r -eq 1
+expect_out "and the fix says one DOI per argument" "each DOI as its own argument" "$out"
+check "no traceback for several DOIs in one argument" sh -c "! printf '%s' \"\$1\" | grep -q Traceback" _ "$out"
+check "nothing is stored for several DOIs in one argument" test "$(jq length "$A/library/refs.json")" -eq "$n0"
 out="$(sc add 10.5555/book-1 2>&1)"; r=$?
 check "a book is rejected by default" test $r -eq 1
 expect_out "rejection names the type" "is a book, not a journal article" "$out"
@@ -123,9 +145,22 @@ expect_out "tests can never reach the network" "no fixture for openalex:search" 
 
 echo "abstracts (library/abstracts/<doi-slug>.txt)"
 AB="$A/library/abstracts"
-sc add 10.5555/jats-1 >/dev/null 2>&1
+out="$(sc add 10.5555/jats-1 2>&1)"
 check "Crossref abstract is stored under the doi slug" test -s "$AB/10-5555-jats-1.txt"
 check "JATS tags are stripped" test "$(cat "$AB/10-5555-jats-1.txt")" = "Abstract Plain text here."
+check "a DOI that differs from Crossref's only in case prints no NOTE" sh -c "! printf '%s' \"\$1\" | grep -q NOTE" _ "$out"
+# fix round 1: an alias DOI resolves to a record with another DOI; record and abstract must share Crossref's DOI
+jq '. + {"crossref:10.5555/alias-1": {message: {DOI: "10.5555/Real-1", type: "journal-article", title: ["Real"],
+  author: [{given: "Ann", family: "Author"}], issued: {"date-parts": [[2020]]}, abstract: "<jats:p>Real abstract.</jats:p>"}}}' \
+  "$ARA_FIXTURES" > "$H/fx.tmp" && mv "$H/fx.tmp" "$ARA_FIXTURES"
+out="$(sc add 10.5555/alias-1 2>&1)"
+check "an alias DOI is stored under Crossref's DOI" jq -e 'map(.doi) | index("10.5555/real-1")' "$A/library/refs.json"
+check "its abstract is written under Crossref's DOI" test -s "$AB/10-5555-real-1.txt"
+check "no abstract under the requested alias" test ! -e "$AB/10-5555-alias-1.txt"
+expect_out "a NOTE names the requested DOI" "NOTE: 10.5555/alias-1" "$out"
+expect_out "and Crossref's DOI" "10.5555/real-1" "$out"
+expect_out "the NOTE says to replace the alias in the run's CSV files" \
+  "replace 10.5555/alias-1 with 10.5555/real-1 in screening.csv, matrix.csv and quotes.csv" "$out"
 sc search abstracts >/dev/null 2>&1
 check "OpenAlex abstract is rebuilt in word order" test "$(cat "$AB/10-5555-oa-1.txt")" = "Hello world again"
 check "a result without an abstract writes no file" test ! -e "$AB/10-5555-oa-2.txt"
@@ -194,3 +229,5 @@ sed 's/,unknown$/,probably/' "$M" > "$M.bad"
 expect_out "peer_review_confirmed must be yes or unknown" "peer_review_confirmed is 'probably'" "$(sc verify "$R" --matrix "$M.bad" 2>&1)"
 rm -f "$M.empty" "$M.bad"
 
+
+echo; echo "scholar passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]

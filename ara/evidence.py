@@ -176,6 +176,9 @@ def _source_problem(slug, dslug, path):
     if sha256_or_none(pdf_path) != entry.get("pdf_sha256"):
         return Problem("%s changed after ara corpus scan read it" % name, "the stored text no longer belongs to this PDF",
                        rescan)
+    if not os.path.isfile(path):
+        return Problem("sources/%s is missing" % txt, "the text of %s was removed after ara corpus scan wrote it" % name,
+                       "run: python3 -m ara corpus scan %s (it extracts the text again from the recorded PDF)" % slug)
     if sha256_or_none(path) != entry.get("txt_sha256"):
         return Problem("sources/%s changed after ara corpus scan wrote it" % txt,
                        "only the text ara extracted from the PDF is trusted", rescan)
@@ -229,7 +232,8 @@ def check_quotes(slug):
         doi = library.norm_doi(row["doi"] or "")
         if doi not in lib:
             problems.append(Problem("quote %s: %s is not in the verified library" % (qid, doi),
-                                    "quotes may only come from verified papers", "run python3 -m ara add %s" % doi))
+                                    "quotes may only come from verified papers",
+                                    "run python3 -m ara add %s; %s" % (doi, library.ALIAS_HINT)))
             continue
         if doi not in included:
             problems.append(Problem("quote %s: %s is not included in screening.csv" % (qid, doi),
@@ -241,6 +245,13 @@ def check_quotes(slug):
             problems.append(Problem("quote %s: no matrix row for %s" % (qid, doi),
                                     "the matrix row says whether the evidence came from the abstract or the full text",
                                     "add a row for %s to runs/%s/matrix.csv" % (doi, slug)))
+            continue
+        if ev == "none":
+            problems.append(Problem("quote %s: matrix evidence_from for %s is none" % (qid, doi),
+                                    "no text of %s was read (it was included on its title), so nothing can be quoted"
+                                    % doi,
+                                    "quote another paper, or put its PDF in runs/%s/sources/, run python3 -m ara corpus "
+                                    "scan %s and set evidence_from to full-text" % (slug, slug)))
             continue
         if ev not in ("abstract", "full-text"):
             problems.append(Problem("quote %s: matrix evidence_from for %s is %r" % (qid, doi, ev),

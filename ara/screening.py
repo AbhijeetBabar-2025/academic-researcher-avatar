@@ -113,8 +113,8 @@ def counts(slug):
     if bad:
         raise Problem("screening.csv of %s cannot be counted: %s" % (slug, "; ".join(bad)),
                       "PRISMA counts must equal screening.csv, so every row needs a valid decision",
-                      "fix the rows above in runs/%s/screening.csv (add included papers with: python3 -m ara add <doi>), "
-                      "then run: python3 -m ara prisma %s" % (slug, slug))
+                      "fix the rows above in runs/%s/screening.csv (add included papers with: python3 -m ara add <doi>; %s), "
+                      "then run: python3 -m ara prisma %s" % (slug, library.ALIAS_HINT, slug))
     excluded = {}
     for r in rows:
         if r["decision"] == "exclude":

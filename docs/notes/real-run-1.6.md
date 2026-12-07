@@ -74,3 +74,25 @@ Real `verify-feature.sh` on the temp run: `stage-intake` PASSING and `stage-rese
   and path bypasses. This run's approval predates the input hashes, so the hardened gate refuses it ("no input hashes").
 - The ara-16 evidence therefore comes from the pre-hardening gate. A replay of this run (re-screen the four records,
   approve through `stage.sh` with a real human) is a follow-up after the user's first real approval; it was not done here.
+
+## Replay after hardening (real run 2, 2026-12-07)
+The R31 follow-up was replayed as real run 2 (docs/notes/real-run-2.md), in a fresh temp workspace with the same topic,
+years, slug and first three search phrases (`--limit 12`) plus "hybrid work burnout". This time all three approvals
+(research-plan, research, plan) were given by the user in their own terminal; none was simulated.
+- Re-screening: the four records that 1.6 excluded as NO_ACCESS only because they lacked an abstract
+  (10.1016/j.jbusres.2022.07.002, 10.1016/j.ijdrr.2022.103174, 10.1007/s10111-022-00693-4, 10.1016/j.bushor.2020.09.004)
+  have no abstract in Crossref either. They are on topic by title, so they were included on their title with the new
+  matrix value `evidence_from=none`. Run 1.6's OFF_TOPIC exclusion of 10.1108/ijppm-12-2023-0662 (cyberbullying in remote and
+  hybrid work, wellbeing outcome) was reversed to include. 10.21009/jrmsi.014.1.05 (abstract in Indonesian) was excluded as
+  LANGUAGE under the rq-brief's English criterion.
+- PRISMA: identified 48 (search 48, corpus 0); duplicates removed 0; screened 48; included 38; excluded 10: OFF_TOPIC 6,
+  OTHER 2, NOT_IN_CROSSREF 1, LANGUAGE 1. No NO_ACCESS exclusions.
+- Recheck: `stage.sh approve remote-work-wellbeing research` ran the strict gate and the live recheck. All 38 included
+  references matched live Crossref and OpenAlex, and research was approved 2026-12-07T04:30:47Z (`rechecked: true`,
+  head_sha d961610, 7 input hashes).
+- Defects the replay exposed, all fixed test-first: `--paper-type` usage error (a8e7157); scholar.sh never failed
+  (2eed9b5); the import regression (d46375a); several DOIs in one `ara add` argument were stored and then crashed
+  (1278148); no matrix value for a title-only include (6a32ec7, `evidence_from=none`); APA Title Case detection (5df2d67);
+  DOIs with parentheses and "2022a, 2022b" citations (d961610); the plan warning for title-only papers (66b0ab2).
+  Details are in real-run-2.md.
+- Still open: ara cannot fetch an `oa_url` PDF, so title-only papers stay unquotable until the user adds the PDF.

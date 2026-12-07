@@ -142,6 +142,115 @@ class GateResearchTest(unittest.TestCase):
     def test_complete_run_passes(self):
         self.assertEqual([p.what for p in self.gate()], [])
 
+    # fix round 1 (M7): a paper included on its title (evidence_from none) has no text, so it cannot back a claim
+    def title_only_bbb(self):
+        mrows = []
+        for r in RECS:
+            m = {c: "x" for c in citecheck.MATRIX_COLUMNS}
+            m.update(doi=r["doi"], evidence_from="none" if r["doi"] == "10.1234/bbb" else "abstract",
+                     peer_review_confirmed="unknown")
+            mrows.append(m)
+        write_csv(os.path.join(self.d, "matrix.csv"), citecheck.MATRIX_COLUMNS, mrows)
+        write_csv(os.path.join(self.d, "quotes.csv"), ["id", "doi", "page", "quote", "used_for"], [
+            {"id": "Q1", "doi": "10.1234/aaa", "page": "", "quote": ABS_A, "used_for": "findings"}])
+
+    def test_title_only_paper_cannot_back_a_findings_claim(self):
+        self.title_only_bbb()
+        self.brief(findings="Workers with flexible schedules were more satisfied (Smith, 2020) [Q1].\n\n"
+                            "Isolation lowered wellbeing (Jones, 2021; Smith, 2020) [Q1].")
+        ps = [p for p in self.gate() if "10.1234/bbb" in p.what]
+        self.assertEqual(len(ps), 1, [p.what for p in self.gate()])
+        self.assertIn("Findings", ps[0].what)
+        self.assertIn("Method", ps[0].fix)
+
+    def test_title_only_paper_cannot_back_a_gaps_claim(self):
+        self.title_only_bbb()
+        self.brief(findings="Workers with flexible schedules were more satisfied (Smith, 2020) [Q1].\n\n"
+                            "Isolation also mattered (Smith, 2020) [Q1].", gaps="Isolation is unstudied (Jones, 2021).")
+        ps = [p for p in self.gate() if "10.1234/bbb" in p.what]
+        self.assertEqual(len(ps), 1, [p.what for p in self.gate()])
+        self.assertIn("Gaps", ps[0].what)
+
+    def test_title_only_paper_cited_in_method_passes(self):
+        self.title_only_bbb()
+        self.brief(findings="Workers with flexible schedules were more satisfied (Smith, 2020) [Q1].",
+                   method="Searched OpenAlex; 3 records were screened and 2 included; one had no abstract (Jones, 2021).")
+        self.assertEqual([p.what for p in self.gate()], [])
+
+    # final review C1: a brief.md heading outside BRIEF_SECTIONS, or a repeated one, would hide text from the checks
+    def append_brief(self, text):
+        with open(os.path.join(self.d, "brief.md"), "a", encoding="utf-8") as f:
+            f.write(text)
+
+    def test_c1_second_findings_section_fails(self):
+        self.append_brief("\n## Findings\nRemote work cures burnout in every firm.\n")
+        ps = [p for p in self.gate() if "Findings" in p.what]
+        self.assertTrue(ps, [p.what for p in self.gate()])
+        self.assertTrue(any("more than once" in p.what for p in ps), [p.what for p in ps])
+
+    def test_c1_unknown_discussion_section_fails(self):
+        self.append_brief("\n## Discussion\nRemote work cures burnout in every firm.\n")
+        ps = [p for p in self.gate() if "'## Discussion'" in p.what]
+        self.assertEqual(len(ps), 1, [p.what for p in self.gate()])
+        self.assertIn("Findings", ps[0].fix)
+
+    def test_c1_lowercase_findings_heading_fails_and_names_it(self):
+        self.append_brief("\n## findings\nRemote work cures burnout in every firm.\n")
+        ps = [p for p in self.gate() if "'## findings'" in p.what]
+        self.assertEqual(len(ps), 1, [p.what for p in self.gate()])
+        self.assertIn("'## Findings'", ps[0].fix)
+
+    def test_c1_heading_with_tab_or_spaces_is_still_a_heading(self):
+        self.append_brief("\n##\tFindings\nRemote work cures burnout in every firm.\n")
+        self.assertTrue(any("more than once" in p.what for p in self.gate()), [p.what for p in self.gate()])
+
+    def test_c1_second_gaps_section_citing_title_only_paper_fails(self):
+        self.title_only_bbb()
+        self.brief(findings="Workers with flexible schedules were more satisfied (Smith, 2020) [Q1].",
+                   method="Searched OpenAlex; 3 records were screened and 2 included; one had no abstract (Jones, 2021).")
+        self.assertEqual([p.what for p in self.gate()], [])
+        self.append_brief("\n## Gaps\nIsolation is unstudied (Jones, 2021).\n")
+        self.assertTrue(any("Gaps" in p.what and "more than once" in p.what for p in self.gate()),
+                        [p.what for p in self.gate()])
+
+    def test_c1_second_references_with_invented_entry_fails(self):
+        self.append_brief("\n## References\nFake, A. (2020). An invented paper. Made-up Journal, 1(1), 1-2.\n")
+        self.assertTrue(any("References" in p.what and "more than once" in p.what for p in self.gate()),
+                        [p.what for p in self.gate()])
+
+    def test_c1_subheadings_stay_allowed(self):
+        with open(os.path.join(self.d, "brief.md"), encoding="utf-8") as f:
+            text = f.read()
+        text = text.replace("## Findings\n", "## Findings\n### Satisfaction\n", 1)
+        with open(os.path.join(self.d, "brief.md"), "w", encoding="utf-8") as f:
+            f.write(text)
+        self.assertEqual([p.what for p in self.gate()], [])
+
+    # final review I4: an alias DOI is stored under Crossref's DOI, so a not-in-library FIX must not loop on ara add
+    ALIAS_HINT = "if ara add printed a NOTE that this DOI resolves to another, use that DOI instead"
+
+    def test_i4_not_in_library_fixes_point_at_the_alias_note(self):
+        alias = "10.1234/alias"
+        with open(os.path.join(self.d, "screening.csv"), encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        rows.append({"doi": alias, "title": "Alias", "year": "2020", "origin": "search", "query_id": "Q1",
+                     "decision": "include", "reason_code": "", "note": ""})
+        screening.save("my-paper", rows)
+        with open(os.path.join(self.d, "matrix.csv"), "a", encoding="utf-8", newline="") as f:
+            m = {c: "x" for c in citecheck.MATRIX_COLUMNS}
+            m.update(doi=alias, evidence_from="abstract", peer_review_confirmed="unknown")
+            csv.DictWriter(f, fieldnames=citecheck.MATRIX_COLUMNS, lineterminator="\n").writerow(m)
+        with open(os.path.join(self.d, "quotes.csv"), "a", encoding="utf-8", newline="") as f:
+            f.write("Q3,%s,,%s,findings\n" % (alias, ABS_A))
+        self.append_brief("\nSee %s.\n" % alias)
+        problems = self.gate()
+        sites = {"screening": "cannot be counted", "matrix": "matrix.csv line", "quotes": "quote Q3",
+                 "brief": "DOI %s is not in the verified library" % alias}
+        for site, marker in sorted(sites.items()):
+            hit = [p for p in problems if marker in p.what]
+            self.assertTrue(hit, (site, [p.what for p in problems]))
+            self.assertIn(self.ALIAS_HINT, hit[0].fix, site)
+
     def test_missing_approval_fails(self):
         os.remove(os.path.join(self.d, "approvals", "research-plan.json"))
         self.assertIn("research-plan", self.text())
@@ -490,6 +599,17 @@ class GateResearchTest(unittest.TestCase):
                                        "(1944), Garcia-Lopez et al. (2021), Garcia Marquez (2018), As Smith (2020)", known)
         self.assertEqual(got, {("van slyke", "2022a"), ("de la cruz", "2019"), ("von neumann", "1944"),
                                ("garcia-lopez", "2021"), ("garcia marquez", "2018"), ("smith", "2020")})
+
+    # real run 2: APA-7 lists works of the same author after one name: (Van Slyke et al., 2022a, 2022b)
+    def test_one_author_several_years(self):
+        got = citecheck.body_citations("Both held (Van Slyke et al., 2022a, 2022b; Smith, 2020, p. 4). "
+                                       "Van Slyke et al. (2022a, 2022b) agree.", {"van slyke", "smith"})
+        self.assertEqual(got, {("van slyke", "2022a"), ("van slyke", "2022b"), ("smith", "2020")})
+
+    # real run 2: a DOI with parentheses, 10.9770/jesi.2024.11.4(6), was cut at the '(' group
+    def test_doi_with_parentheses(self):
+        self.assertEqual(citecheck.DOI_RE.findall("https://doi.org/10.9770/jesi.2024.11.4(6) and (see 10.1234/abc)"),
+                         ["10.9770/jesi.2024.11.4(6)", "10.1234/abc"])
 
     # R27: claims tied to their quotes
     def test_p2_findings_only_a_qid_and_unknown_qid_elsewhere_fails(self):

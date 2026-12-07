@@ -11,7 +11,7 @@ fail() { printf 'WHAT: %s\nWHY:  %s\nFIX:  %s\n' "$1" "$2" "$3" >&2; exit 1; }
 
 if [ -L .harness/active ] && [ "$(basename "$(readlink .harness/active)")" = research ]; then
   fail "research is the active avatar" "removing the active avatar would leave the harness without one" \
-       "run: bash scripts/avatar.sh switch work, then run this again"
+       "the human runs: bash scripts/avatar.sh switch work in their own terminal, then runs this again"
 fi
 if [ -d avatars/research/reports ]; then
   own="$(find avatars/research/reports -type f ! -path 'avatars/research/reports/README.md' | head -1)"

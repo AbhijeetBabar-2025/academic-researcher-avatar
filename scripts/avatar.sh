@@ -60,7 +60,7 @@ validate_one() {
                  "guardrails.json: rule id \"\($r.id)\" redefines a core rule; core rules cannot be changed by an avatar" else empty end),
               (if (try ("" | test($r.tool // "")) catch "bad") == "bad" then "guardrails.json: rule \($r.id) has an invalid tool regex" else empty end),
               (if $r.match and ((try ("" | test($r.match)) catch "bad") == "bad") then "guardrails.json: rule \($r.id) has an invalid match regex" else empty end),
-              (if ($r.field // "subject") as $f | ["subject","input"] | index($f) | not then "guardrails.json: rule \($r.id) field must be \"subject\" or \"input\"" else empty end)))
+              (if ($r.field // "subject") as $f | ["subject","input","plain"] | index($f) | not then "guardrails.json: rule \($r.id) field must be \"subject\", \"input\" or \"plain\"" else empty end)))
         ] | map(. + "\\n") | join("")' "$dir/guardrails.json" 2>/dev/null || echo 'guardrails.json: not valid JSON\n')"
   fi
 
@@ -122,7 +122,7 @@ cmd_status() {
   local a
   a="$(active_avatar)"
   if [ -z "$a" ]; then
-    echo "No active avatar. Fix: bash scripts/avatar.sh switch work"
+    echo "No active avatar. Fix: the human runs 'make setup' (or 'bash scripts/avatar.sh switch <name>') in their own terminal"
     return 0
   fi
   echo "Active avatar: $a - $(jq -r .description "$AVATARS/$a/avatar.json")"

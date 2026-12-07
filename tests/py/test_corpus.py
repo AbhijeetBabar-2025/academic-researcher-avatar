@@ -370,6 +370,52 @@ class CorpusScanTest(unittest.TestCase):
         self.scan()
         self.assertEqual(sorted(os.listdir(self.src)), before)
 
+    def test_rescan_refuses_to_rebind_a_swapped_pdf(self):
+        with self.fake_pdf("a.pdf", ["doi: 10.5555/m-1 text"]):
+            self.scan()
+        before = self.manifest()
+        os.remove(os.path.join(self.src, "10-5555-m-1.txt"))
+        with open(os.path.join(self.src, "a.pdf"), "wb") as f:
+            f.write(b"%PDF-1.4 a different file")
+        with mock.patch.object(corpus.pdf, "extract", return_value=["doi: 10.5555/m-1 planted quote"]):
+            code, out = self.scan()
+        self.assertEqual(code, 1)
+        self.assertIn("changed since it was recorded", self.err)
+        self.assertIn("corpus scan", self.err)
+        self.assertFalse(os.path.exists(os.path.join(self.src, "10-5555-m-1.txt")))
+        self.assertEqual(self.manifest(), before)
+
+    def test_backfill_leaves_a_tampered_text_with_an_entry_alone(self):
+        from ara import evidence
+        with self.fake_pdf("a.pdf", ["doi: 10.5555/m-1 text"]):
+            self.scan()
+        txt = os.path.join(self.src, "10-5555-m-1.txt")
+        with open(txt, "w", encoding="utf-8") as f:
+            f.write("a planted quote")
+        before = self.manifest()
+        with self.fake_pdf("a.pdf", ["doi: 10.5555/m-1 text"]) as ex:
+            _, out = self.scan()
+            ex.assert_not_called()
+        self.assertIn("0 text files written", out)
+        with open(txt, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "a planted quote")
+        self.assertEqual(self.manifest(), before)
+        self.assertIn("changed after ara corpus scan wrote it",
+                      evidence._source_problem("my-paper", "10-5555-m-1", txt).what)
+
+    def test_missing_text_message_says_scan_rebuilds_it(self):
+        from ara import evidence
+        with self.fake_pdf("a.pdf", ["doi: 10.5555/m-1 text"]):
+            self.scan()
+        txt = os.path.join(self.src, "10-5555-m-1.txt")
+        os.remove(txt)
+        p = evidence._source_problem("my-paper", "10-5555-m-1", txt)
+        t = "%s %s %s" % (p.what, p.why, p.fix)
+        self.assertIn("is missing", p.what)
+        self.assertIn("python3 -m ara corpus scan my-paper", p.fix)
+        self.assertNotIn("changed after", t)
+        self.assertNotIn("user deletes", t)
+
 
 if __name__ == "__main__":
     unittest.main()

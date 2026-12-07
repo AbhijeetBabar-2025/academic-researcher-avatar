@@ -63,7 +63,9 @@ each DOI or title). Counts are rows, so they always equal screening.csv:
 - Invariant: `screened = included + sum(excluded_by_reason)`.
 
 ### matrix.csv
-`doi, citation, research_question, method, sample, key_findings, limitations, evidence_from (abstract|full-text), peer_review_confirmed (yes|unknown)`
+`doi, citation, research_question, method, sample, key_findings, limitations, evidence_from (abstract|full-text|none), peer_review_confirmed (yes|unknown)`
+`none` means no text was read: the paper was included on its title (no abstract in OpenAlex or Crossref, full text
+not obtained); key_findings says so, and a quote from it is a Problem.
 
 ### quotes.csv
 `id (Q1..), doi, page, quote (verbatim), used_for` — columns exactly in this order; ids unique and `^Q\d+$`.
@@ -102,6 +104,44 @@ Checked by `ara quotes check <slug>`, which reports every problem together (exit
   space as a thousands separator; footnote markers glued to words.
   Nothing else is forgiven: one changed word or number is a miss, and the fix shows the closest passage with its ratio.
 
+### outline.md (plan stage)
+Written from `templates/outline.md` by `python3 -m ara template outline <slug>` (never overwrites), then filled by the agent:
+```
+# <working title>
+
+## <Section heading>
+Purpose: <one sentence>
+Words: <integer>
+- <claim the section will make> [Q3] [Q7]
+- <claim> [MATERIAL GAP: <what evidence is missing>]
+```
+Parsed by `ara/outline.py`: the file is read as UTF-8 (a BOM is allowed; other bytes are a Problem); HTML comments are
+ignored, and an unclosed `<!--` is a Problem; claim lines start with `- `, `* ` or `+ `; a `#Title` or `##Heading` with
+no space is a Problem naming the line. An outline has no code: every code fence (``` or ~~~, indented at most 3
+spaces) is a Problem naming its line, closed or not, because the gate does not read the text inside it; an unclosed
+fence is reported as unclosed. Inside a section, every non-blank line must be a heading (`### ` subheadings are
+allowed), a `Purpose:` line, a `Words:` line, a claim line or a horizontal rule (`---`, `* * *`); any other line (a
+numbered `1. claim`, plain prose, `-<TAB>claim`) is a Problem naming the line, and for a numbered or tab bullet the FIX
+says to start it with `- `.
+`ara gate plan <slug>` checks:
+1. Exactly one `# ` title.
+2. At least 3 `## ` sections; the first is `Introduction`, the last `Conclusion` (or `Conclusions`), compared
+   case-insensitively and whitespace-trimmed; no other section may be named Introduction or Conclusion(s); no
+   `References` section (references are generated).
+3. Every section has exactly one `Purpose:` line (with text) and one `Words:` line holding a positive integer.
+4. Every section has at least one claim line; every section other than the first and the last has at least one claim
+   carrying a `[Qn]`. A claim needs text with at least one letter once its tags are removed.
+5. Every `[Qn]` matches a quotes.csv `id` exactly, and that quote's DOI is `include`d in screening.csv.
+6. Every claim has a `[Qn]` or a `[MATERIAL GAP: …]` tag; a gap tag needs text with a letter after the colon. A tag the
+   gate cannot read (`[Q1,Q2]`, `[material gap: …]`) is a Problem whose FIX gives the exact spelling (`[Q1] [Q2]`).
+7. The `Words:` total is within ±10% of run.json `target_words` (3000 allows 2700 to 3300); the Problem shows both.
+8. The research gate passes in the same mode (strict or not); its Problems are passed through prefixed `research gate: `.
+9. `approvals/research.json` exists, has `approved_by: "human"` and `stage: "research"`, and its `inputs` sha-256 values
+   match the current files; otherwise the Problem says the research inputs changed and the user must reapprove research.
+
+A matrix.csv DOI that no `[Qn]` in the outline comes from is printed by `ara gate plan` as a `WARNING` line on stderr;
+it never fails the gate.
+
 ### provenance.jsonl
 `{ts, section, author: ai|user, sha256, words}` one line per drafted or user-edited section.
 
@@ -124,8 +164,8 @@ Name is `research-plan`, `research`, `plan` or `finalize`; `stage` holds that na
 `{stage, approved_by: "human", ts, note, run_sha256, inputs: {file: sha256}, rechecked, rechecked_at, head_sha}` written only by
 `scripts/stage.sh approve` or `reapprove`, after the matching gate passed in strict mode (R28: `ARA_STRICT=1`,
 ARA_FIXTURES unset, the workspace pinned). `inputs` covers `run.json`, `rq-brief.md` (research-plan) and also
-`screening.csv`, `prisma.json`, `matrix.csv`, `quotes.csv`, `brief.md` (research); the gates refuse an approval whose
-inputs changed. `rechecked` is `true` when `python3 -m ara recheck` re-fetched every included reference from Crossref
+`screening.csv`, `prisma.json`, `matrix.csv`, `quotes.csv`, `brief.md` (research), plus `outline.md` (plan); the gates
+refuse an approval whose inputs changed (the plan gate checks the research approval this way). `rechecked` is `true` when `python3 -m ara recheck` re-fetched every included reference from Crossref
 (and abstract evidence from OpenAlex) in the same strict environment and found no difference (research, finalize);
 `rechecked_at` is that UTC time. A research-plan approval has no included DOIs to recheck: `rechecked: false`,
 `rechecked_at: null`. `head_sha` is the commit whose code ran the approval (ara/ and templates/ are copied from it;

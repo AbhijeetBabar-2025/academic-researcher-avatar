@@ -67,9 +67,34 @@ check "the earlier-approvals list shows rechecked and its time" grep -Eq "resear
 ARA_TEST_MODE=1 ARA_RECHECK_CMD="$FAILCMD" stage reapprove my-paper research-plan --yes >"$T/out" 2>&1; rc=$?
 check "research-plan needs no recheck (no included DOIs yet)" test "$rc" -eq 0
 check "a research-plan approval records rechecked: false" jq -e '.rechecked == false' "$WS/runs/my-paper/approvals/research-plan.json"
-ARA_TEST_MODE=1 ARA_RECHECK_CMD=true stage approve my-paper plan --yes >"$T/out" 2>&1; rc=$?
-check "plan is still refused by its strict gate" test "$rc" -eq 1
-check "plan refusal names the gate" grep -q "gate plan" "$T/out"
+
+# plan: the research inputs plus outline.md; no recheck (the plan adds no DOIs), so a failing recheck cannot refuse it
+PLAN="$WS/runs/my-paper/approvals/plan.json"; RUNP="$WS/runs/my-paper"
+(cd "$H" && python3 -c 'from tests.py.test_gate_plan import OUTLINE; open("'"$T"'/outline.good", "w").write(OUTLINE)')
+ARA_TEST_MODE=1 ARA_RECHECK_CMD="$FAILCMD" stage approve my-paper plan --yes >"$T/out" 2>&1; rc=$?
+check "plan is refused when outline.md is missing" test "$rc" -eq 1
+check "the missing-outline refusal names the reason" grep -q "outline.md is missing" "$T/out"
+check "nothing approved without outline.md" test ! -e "$PLAN"
+printf '# T\n## Only\n- a claim with no evidence\n' > "$RUNP/outline.md"
+ARA_TEST_MODE=1 ARA_RECHECK_CMD="$FAILCMD" stage approve my-paper plan --yes >"$T/out" 2>&1; rc=$?
+check "plan is refused when the outline fails the gate" test "$rc" -eq 1
+check "the failing-outline refusal names the reason" grep -q "'## ' sections" "$T/out"
+check "nothing approved for a failing outline" test ! -e "$PLAN"
+cp "$T/outline.good" "$RUNP/outline.md"; cp "$RUNP/matrix.csv" "$T/matrix.keep"
+printf '\n' >> "$RUNP/matrix.csv"
+ARA_TEST_MODE=1 ARA_RECHECK_CMD="$FAILCMD" stage approve my-paper plan --yes >"$T/out" 2>&1; rc=$?
+check "plan is refused when matrix.csv changed after the research approval" test "$rc" -eq 1
+check "the changed-input refusal names the file" grep -q "matrix.csv" "$T/out"
+check "nothing approved after a changed matrix" test ! -e "$PLAN"
+cp "$T/matrix.keep" "$RUNP/matrix.csv"
+ARA_TEST_MODE=1 ARA_RECHECK_CMD="$FAILCMD" stage approve my-paper plan "outline ok" --yes >"$T/out" 2>&1; rc=$?
+check "plan approve passes on a complete run (research approved first)" test "$rc" -eq 0
+check "the plan approval is written" test -f "$PLAN"
+check "the plan approval records the outline.md sha-256" jq -e --arg h "$(shasum -a 256 "$RUNP/outline.md" | cut -d' ' -f1)" '.inputs["outline.md"] == $h' "$PLAN"
+check "the plan approval records the research inputs too" jq -e --arg m "$(shasum -a 256 "$RUNP/matrix.csv" | cut -d' ' -f1)" \
+  --arg b "$(shasum -a 256 "$RUNP/brief.md" | cut -d' ' -f1)" '.inputs["matrix.csv"] == $m and .inputs["brief.md"] == $b' "$PLAN"
+check "the plan approval records rechecked: false" jq -e '.rechecked == false and .rechecked_at == null' "$PLAN"
+check "no recheck ran for plan" sh -c "! grep -q 'differs from Crossref' '$T/out'"
 
 echo "stage.sh real recheck path (fixtures served to the recheck only, H3 attacks)"
 # Every run below goes through a dead proxy: nothing here may reach the network.

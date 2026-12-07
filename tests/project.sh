@@ -28,5 +28,17 @@ check "workspace/ is gitignored" sh -c "cd '$ROOT' && git check-ignore -q worksp
 check "no workspace files tracked" test -z "$(cd "$ROOT" && git ls-files workspace)"
 check "make test runs project tests" grep -q 'tests/project.sh' "$ROOT/Makefile"
 
+echo "paper command (approvals and workspace wording)"
+P="$ROOT/.claude/commands/paper.md"
+check "paper.md never prints approvals as a ! command" sh -c "! grep -q '! bash scripts/stage.sh' '$P'"
+check "paper.md says approvals run in the user's own terminal" grep -q 'in their own terminal' "$P"
+check "every STOP row says own terminal" sh -c "test \"\$(grep -c '^| STOP' '$P')\" -ge 3 && ! grep '^| STOP' '$P' | grep -qv 'own terminal'"
+check "STOP rows mark verify-feature before the approval" sh -c "! grep '^| STOP' '$P' | grep verify-feature | awk '{ if (index(\$0, \"stage.sh approve\") < index(\$0, \"verify-feature\")) bad=1 } END { exit !bad }'"
+check "paper.md: approval lines carry ARA_WORKSPACE=<path> for another workspace" grep -q 'ARA_WORKSPACE=<that path>' "$P"
+check "paper.md: the agent never sets ARA_WORKSPACE; the user exports it" grep -q 'the user exports ARA_WORKSPACE before starting the session' "$P"
+check "paper.md: no exception that lets the agent set ARA_WORKSPACE" bash -c "! grep -q 'unless the user tells you to' '$P'"
+check "paper.md description names the outline" sh -c "sed -n 2p '$P' | grep -q outline"
+check "INSTRUCTIONS stage flow includes the plan stage" grep -q 'outline -> plan gate -> (user approves)' "$ROOT/avatars/academic/INSTRUCTIONS.md"
+
 echo; echo "project: passed: $PASS  failed: $FAIL"
 [ $FAIL -eq 0 ]

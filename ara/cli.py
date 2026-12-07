@@ -7,7 +7,7 @@
   title <doi> "<title>" | --clear
   verify <file.md>... [--matrix FILE] [--refs-only]
   run new <slug> --topic T [...]     run status <slug>     run repin <slug>
-  template <rq-brief|brief> <slug>   copy a template into the run (never overwrites)
+  template <rq-brief|brief|outline> <slug>   copy a template into the run (never overwrites)
   refs <slug>             APA references of the included papers
   corpus scan <slug>
   quotes check <slug>
@@ -221,6 +221,9 @@ def cmd_gate(args):
     problems = gates.run_gate(args.name, args.slug)
     for p in problems:
         report(p)
+    if args.name == "plan":
+        for line in gates.plan_warnings(args.slug):
+            print(line, file=sys.stderr)
     if not problems:
         print("gate %s passed for %s" % (args.name, args.slug))
     return 1 if problems else 0
@@ -276,7 +279,7 @@ def main(argv=None):
     rn.add_argument("--topic", required=True)
     rn.add_argument("--angle")
     rn.add_argument("--instructions")
-    rn.add_argument("--paper-type", dest="paper_type")
+    rn.add_argument("--paper-type", dest="paper_type", choices=run.PAPER_TYPES)
     rn.add_argument("--words", type=int)
     rn.add_argument("--from", dest="year_from", type=int)
     rn.add_argument("--to", dest="year_to", type=int)
