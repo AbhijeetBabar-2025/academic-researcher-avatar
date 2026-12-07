@@ -456,14 +456,21 @@ def store_notes(slug, notes):
 
 
 def _plan_approved_at(slug):
-    """The `ts` of approvals/plan.json, or None when the file is missing, unreadable or has no ts (then every FAIL
-    counts: fail closed)."""
+    """The `ts` of approvals/plan.json as a datetime, or None when the file is missing or unreadable, or its ts is not a
+    YYYY-MM-DDTHH:MM:SSZ timestamp (then every FAIL counts: fail closed)."""
     try:
         with open(os.path.join(paths.run_dir(slug), "approvals", "plan.json"), encoding="utf-8") as f:
-            ts = json.load(f).get("ts")
+            return _timestamp(json.load(f).get("ts"))
     except (OSError, ValueError, AttributeError):
         return None
-    return ts if isinstance(ts, str) and ts else None
+
+
+def _timestamp(ts):
+    """A datetime for an ISO-8601 UTC timestamp as stage.sh and ara write it (YYYY-MM-DDTHH:MM:SSZ), or None."""
+    try:
+        return datetime.datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ")
+    except (TypeError, ValueError):
+        return None
 
 
 def failures_in_a_row(slug):
@@ -484,7 +491,8 @@ def failures_in_a_row(slug):
             continue
         if entry.get("verdict") != "FAIL":
             break
-        if since is not None and str(entry.get("ts") or "") < since:  # ISO-8601 UTC strings sort by time
+        when = _timestamp(entry.get("ts"))
+        if since is not None and when is not None and when < since:  # an unreadable entry ts still counts
             break
         hashes.add(entry.get("paper_sha256"))
     return len(hashes)

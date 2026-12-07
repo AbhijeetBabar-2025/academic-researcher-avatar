@@ -377,6 +377,12 @@ class IntegrityTest(unittest.TestCase):
         approve(self.d, "plan", ts=None)
         self.assertEqual(integrity.failures_in_a_row(SLUG), 3)
 
+    def test_plan_approval_ts_that_is_not_a_timestamp_counts_all(self):
+        self.history(*self.THREE_FAILS)
+        for bad in ("9999", "zzz", "2026-03-01", "2026-03-01 00:00:00", 20260301):
+            approve(self.d, "plan", ts=bad)
+            self.assertEqual(integrity.failures_in_a_row(SLUG), 3, bad)
+
     def test_stop_after_a_newer_plan_approval_needs_three_new_fails(self):
         self.history(*self.THREE_FAILS)
         approve(self.d, "plan", ts="2026-03-01T00:00:00Z")
