@@ -65,6 +65,48 @@ class OutlineParseTest(unittest.TestCase):
     def test_two_titles_are_both_kept(self):
         self.assertEqual(outline.parse("# A\n# B\n").titles, ["A", "B"])
 
+    # fix round 1
+    def test_star_and_plus_bullets_are_claims(self):
+        o = outline.parse("# T\n## A\n- one [Q1]\n* two\n+ three [Q2]\n")
+        self.assertEqual([c.text for c in o.sections[0].claims], ["one [Q1]", "two", "three [Q2]"])
+
+    def test_claim_has_text_needs_a_letter_outside_tags(self):
+        o = outline.parse("# T\n## A\n- [Q1]\n- — [Q1]\n- 42 [MATERIAL GAP: x]\n- a claim [Q1]\n")
+        self.assertEqual([c.has_text for c in o.sections[0].claims], [False, False, False, True])
+
+    def test_heading_without_space_is_recorded_with_its_line(self):
+        o = outline.parse("# T\n## A\n- c [Q1]\n##B\n- d [Q2]\n#Title\n")
+        self.assertEqual(o.bad_headings, [(4, "##B"), (6, "#Title")])
+        # still read as a heading, so its lines are not merged into the previous section
+        self.assertEqual([s.name for s in o.sections], ["A", "B"])
+        self.assertEqual(o.titles, ["T", "Title"])
+
+    def test_heading_without_space_keeps_line_numbers_after_comments(self):
+        o = outline.parse("# T\n<!-- a\nb -->\n##B\n")
+        self.assertEqual(o.bad_headings, [(4, "##B")])
+
+    def test_unclosed_comment_is_flagged(self):
+        self.assertTrue(outline.parse("# T\n<!-- never closed\n## A\n").unclosed_comment)
+        self.assertFalse(outline.parse("# T\n<!-- closed -->\n## A\n").unclosed_comment)
+
+    def test_fenced_code_is_ignored(self):
+        o = outline.parse("# T\n## A\nPurpose: p\n```\nPurpose: q\nWords: 9\n- fenced [Q9]\n## Fake\n```\n"
+                          "~~~\n- tilde [Q8]\n~~~\nWords: 10\n- real [Q1]\n")
+        s = o.sections
+        self.assertEqual([x.name for x in s], ["A"])
+        self.assertEqual(s[0].purposes, ["p"])
+        self.assertEqual(s[0].words, ["10"])
+        self.assertEqual([c.text for c in s[0].claims], ["real [Q1]"])
+
+    def test_bad_tags_are_recorded(self):
+        c = outline.parse("# T\n## A\n- x [Q1,Q2] and [Q3, Q4] [material gap: y] [Material Gap: z]\n").sections[0].claims[0]
+        self.assertEqual(c.bad_tags, ["[Q1,Q2]", "[Q3, Q4]", "[material gap: y]", "[Material Gap: z]"])
+        self.assertEqual(c.qids, [])
+        self.assertEqual(c.gaps, [])
+
+    def test_utf8_bom_is_not_part_of_the_title(self):
+        self.assertEqual(outline.parse(b"\xef\xbb\xbf# T\n".decode("utf-8-sig")).titles, ["T"])
+
 
 if __name__ == "__main__":
     unittest.main()

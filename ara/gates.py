@@ -163,7 +163,8 @@ def _approval_problem(slug, d, name="research-plan"):
                        % " and ".join(run.APPROVAL_INPUTS[name]), again)
     if stale:
         return Problem("%s changed after the %s was approved for %s" % (", ".join(stale), label, slug),
-                       "the approval records the sha-256 of each %s input; the current files differ" % name, again)
+                       "the approval records the sha-256 of each %sinput; the current files differ"
+                       % ("" if name == "research-plan" else name + " "), again)
     return None
 
 
@@ -304,7 +305,8 @@ def _outline_path(slug):
 
 
 def _read_outline(slug):
-    with open(_outline_path(slug), encoding="utf-8") as f:
+    """The parsed outline.md; raises UnicodeDecodeError when it is not UTF-8 (a BOM is allowed)."""
+    with open(_outline_path(slug), encoding="utf-8-sig") as f:
         return outline.parse(f.read())
 
 
@@ -315,6 +317,15 @@ def _plan_name(s):
 def _outline_problems(slug, o):
     """Rules 1-7 of the outline format (docs/DATABASE.md, outline.md) on a parsed outline."""
     problems = []
+    for n, line in o.bad_headings:
+        hashes = "##" if line.startswith("##") else "#"
+        problems.append(Problem("outline.md line %d %r has no space after %s" % (n, line, hashes),
+                                "a title is '# <title>' and a section heading '## <heading>'",
+                                "add a space after %s on line %d: %s %s" % (hashes, n, hashes, line[len(hashes):])))
+    if o.unclosed_comment:
+        problems.append(Problem("outline.md has an unclosed '<!--' comment",
+                                "everything after an unclosed '<!--' is hidden, so its sections would not be checked",
+                                "close the comment with '-->' or remove the '<!--'"))
     tpl = "see templates/outline.md (python3 -m ara template outline <slug> writes it into a new run)"
     if len(o.titles) != 1:
         problems.append(Problem("outline.md has %d '# ' titles, need exactly 1" % len(o.titles),
@@ -333,7 +344,15 @@ def _outline_problems(slug, o):
         problems.append(Problem("outline.md's last section is %r, not Conclusion" % o.sections[-1].name,
                                 "the paper closes with a Conclusion (compared without case; Conclusions also counts)",
                                 "make '## Conclusion' the last section"))
-    for s in o.sections:
+    for i, s in enumerate(o.sections):
+        if i and names[i] == PLAN_FIRST:
+            problems.append(Problem("outline.md section %d '%s' is a second Introduction" % (i + 1, s.name),
+                                    "only the first section is the Introduction",
+                                    "rename section %d or merge it into the Introduction" % (i + 1)))
+        if i != len(names) - 1 and names[i] in PLAN_LAST:
+            problems.append(Problem("outline.md section %d '%s' is a second Conclusion" % (i + 1, s.name),
+                                    "only the last section is the Conclusion",
+                                    "rename section %d or merge it into the Conclusion" % (i + 1)))
         if _plan_name(s) == "references":
             problems.append(Problem("outline.md has a '## %s' section" % s.name,
                                     "references are generated from the included papers, never planned or written",
@@ -341,8 +360,9 @@ def _outline_problems(slug, o):
     qdoi = _quote_dois(slug)
     included = set(screening.included_dois(slug))
     total, budget_ok = 0, True
-    for s in o.sections:
-        where = "outline.md section '%s'" % s.name
+    last = len(o.sections) - 1
+    for i, s in enumerate(o.sections):
+        where = "outline.md section %d '%s'" % (i + 1, s.name)
         if len(s.purposes) != 1 or not s.purposes[0]:
             problems.append(Problem("%s has %d 'Purpose:' lines%s, need exactly 1 with text"
                                     % (where, len(s.purposes), " (empty)" if len(s.purposes) == 1 else ""),
@@ -358,23 +378,39 @@ def _outline_problems(slug, o):
             total += int(s.words[0])
         if not s.claims:
             problems.append(Problem("%s has no claim line" % where,
-                                    "every section lists the claims it will make, one per '- ' line",
+                                    "every section lists the claims it will make, one per '- ', '* ' or '+ ' line",
                                     "add a line '- <claim> [Qn]' (or '[MATERIAL GAP: <what is missing>]') under '## %s'"
                                     % s.name))
-        elif _plan_name(s) != PLAN_FIRST and _plan_name(s) not in PLAN_LAST and not any(c.qids for c in s.claims):
+        elif i not in (0, last) and not any(c.qids for c in s.claims):
             problems.append(Problem("%s has no claim carrying a quote id [Qn]" % where,
                                     "every body section must rest on at least one verbatim quote from quotes.csv",
                                     "add a quote id from quotes.csv to a claim of '## %s', or merge or drop the section"
                                     % s.name))
         for c in s.claims:
-            if not c.qids and not c.gaps:
+            if not c.has_text:
+                problems.append(Problem("%s claim '%s' has no claim text" % (where, c.text),
+                                        "a claim says in words what the section will argue; tags alone claim nothing",
+                                        "write the claim before its tags, for example '- Flexible schedules raise "
+                                        "satisfaction [Q1]'"))
+            for tag in c.bad_tags:
+                if tag.startswith("[Q"):
+                    fix = "write each quote id in its own brackets: %s" % " ".join(
+                        "[%s]" % q for q in re.findall(r"Q\d+", tag))
+                else:
+                    fix = "write it exactly as [MATERIAL GAP: %s]" % tag[1:-1].split(":", 1)[-1].strip() \
+                        if ":" in tag else "write it exactly as [MATERIAL GAP: <what evidence is missing>]"
+                problems.append(Problem("%s claim '%s' has the tag %s, which the gate cannot read" % (where, c.text, tag),
+                                        "quote ids are written [Q1] [Q2] and gap tags [MATERIAL GAP: ...], in capitals",
+                                        fix))
+            if not c.qids and not c.gaps and not c.bad_tags:
                 problems.append(Problem("%s claim '%s' has neither a quote id nor a MATERIAL GAP tag" % (where, c.text),
                                         "every claim shows its evidence, or says which evidence is missing",
                                         "add a quote id like [Q3] from quotes.csv, or "
                                         "[MATERIAL GAP: <what evidence is missing>]"))
-            if any(not g for g in c.gaps):
+            if any(not outline.has_letter(g) for g in c.gaps):
                 problems.append(Problem("%s claim '%s' has a MATERIAL GAP tag without text" % (where, c.text),
-                                        "a gap tag needs text after the colon saying which evidence is missing",
+                                        "a gap tag needs text after the colon, with at least one letter, saying "
+                                        "which evidence is missing",
                                         "write it as [MATERIAL GAP: <what evidence is missing>]"))
             for q in c.qids:
                 if q not in qdoi:
@@ -407,7 +443,11 @@ def gate_plan(slug):
         problems.append(Problem("outline.md is missing for run %s" % slug, "%s does not exist" % path,
                                 "run: python3 -m ara template outline %s, then fill it in %s" % (slug, path)))
     else:
-        problems += _outline_problems(slug, _read_outline(slug))
+        try:
+            problems += _outline_problems(slug, _read_outline(slug))
+        except UnicodeDecodeError as e:
+            problems.append(Problem("outline.md is not UTF-8 text", "%s: %s" % (path, e),
+                                    "save %s as UTF-8 (plain text, no other encoding)" % path))
     problems += [Problem("research gate: " + p.what, p.why, p.fix) for p in gate_research(slug)]
     p = _approval_problem(slug, paths.run_dir(slug), "research")
     if p:
@@ -421,7 +461,10 @@ def plan_warnings(slug):
     if not os.path.isfile(_outline_path(slug)) or not os.path.isfile(path):
         return []
     qdoi = _quote_dois(slug)
-    used = {qdoi[q] for q in _read_outline(slug).quote_ids() if q in qdoi}
+    try:
+        used = {qdoi[q] for q in _read_outline(slug).quote_ids() if q in qdoi}
+    except UnicodeDecodeError:
+        return []  # the gate reports it
     with open(path, encoding="utf-8", newline="") as f:
         dois = sorted({library.norm_doi(r.get("doi") or "") for r in csv.DictReader(f)} - {""})
     return ["WARNING %s in matrix.csv is never used in outline.md (no [Qn] quotes it): use it or drop it on purpose"

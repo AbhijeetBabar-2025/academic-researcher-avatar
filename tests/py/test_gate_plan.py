@@ -192,6 +192,112 @@ class GatePlanTest(unittest.TestCase):
         self.assertIn("not included", mine[0])
 
     # rule 6: every claim has a [Qn] or a gap tag with text
+    # fix round 1 (I1): rule 4 exempts the first and last section by position; duplicates are refused
+    GAPS_ONLY = ("# T\n\n## Introduction\nPurpose: p.\nWords: 1000\n- intro claim [MATERIAL GAP: y]\n\n"
+                 "## %s\nPurpose: p.\nWords: 1000\n- middle claim [MATERIAL GAP: y]\n\n"
+                 "## %s\nPurpose: p.\nWords: 1000\n- last claim [MATERIAL GAP: y]\n")
+
+    def test_rule4_duplicate_conclusion_in_the_middle_is_not_exempt(self):
+        self.outline(self.GAPS_ONLY % ("Conclusion", "Conclusions"))
+        w = [x for x in self.whats() if x.startswith("outline.md")]
+        self.assertTrue(any("no claim carrying a quote id" in x and "'Conclusion'" in x for x in w), w)
+        self.assertTrue(any("second Conclusion" in x for x in w), w)
+
+    def test_rule4_duplicate_introduction_in_the_middle_is_not_exempt(self):
+        self.outline(self.GAPS_ONLY % ("Introduction", "Conclusion"))
+        w = [x for x in self.whats() if x.startswith("outline.md")]
+        self.assertTrue(any("no claim carrying a quote id" in x and "section 2" in x for x in w), w)
+        self.assertTrue(any("second Introduction" in x for x in w), w)
+
+    # fix round 1 (I2): '* ' and '+ ' lines are claims too
+    def test_star_bullet_without_evidence_fails(self):
+        self.edit("- Isolation at home lowered wellbeing [Q2]\n",
+                  "- Isolation at home lowered wellbeing [Q2]\n* Unsupported claim\n")
+        t = self.one()
+        self.assertIn("Unsupported claim", t)
+        self.assertIn("MATERIAL GAP", t)
+
+    def test_plus_bullet_without_evidence_fails(self):
+        self.edit("- Isolation at home lowered wellbeing [Q2]\n",
+                  "- Isolation at home lowered wellbeing [Q2]\n+ Unsupported claim\n")
+        self.assertIn("Unsupported claim", self.one())
+
+    def test_star_bullet_with_unknown_quote_fails(self):
+        self.edit("- Isolation at home lowered wellbeing [Q2]\n",
+                  "- Isolation at home lowered wellbeing [Q2]\n* Another claim [Q99]\n")
+        self.assertIn("Q99", self.one())
+
+    # fix round 1 (I3): a claim needs words, not only tags
+    def test_claim_without_text_fails(self):
+        for bare in ("- [Q1]", "- — [Q1]", "- 2020 [Q1]"):
+            self.edit("- Workers who chose their schedules were more satisfied [Q1]", bare)
+            t = self.one()
+            self.assertIn("no claim text", t, bare)
+
+    # fix round 1 minors
+    def test_heading_without_space_is_a_problem_naming_the_line(self):
+        self.edit("## Isolation", "##Isolation")
+        t = self.one()
+        self.assertIn("##Isolation", t)
+        self.assertIn("line 13", t)
+        self.assertIn("add a space after ##", t)
+
+    def test_title_without_space_is_a_problem(self):
+        self.edit("# Remote work", "#Remote work")
+        t = self.text()
+        self.assertIn("#Remote work", t)
+        self.assertIn("add a space after #", t)
+
+    def test_bom_is_accepted(self):
+        with open(os.path.join(self.d, "outline.md"), "wb") as f:
+            f.write(b"\xef\xbb\xbf" + OUTLINE.encode("utf-8"))
+        self.assertEqual(self.whats(), [])
+        self.assertEqual(self.cli("gate", "plan", "my-paper")[0], 0)
+
+    def test_not_utf8_is_a_problem(self):
+        with open(os.path.join(self.d, "outline.md"), "wb") as f:
+            f.write(OUTLINE.encode("utf-8") + b"\xff\xfe bad\n")
+        self.assertIn("outline.md is not UTF-8 text", self.one())
+        code, _, err = self.cli("gate", "plan", "my-paper")
+        self.assertEqual(code, 1)
+        self.assertNotIn("Traceback", err)
+
+    def test_unclosed_comment_is_a_problem(self):
+        self.outline(OUTLINE + "<!-- forgot to close\n- hidden claim\n")
+        self.assertIn("<!--", self.one())
+
+    def test_fenced_code_is_not_evidence(self):
+        self.edit("- Workers who chose their schedules were more satisfied [Q1]\n",
+                  "```\n- Workers who chose their schedules were more satisfied [Q1]\n```\n")
+        t = self.one()
+        self.assertIn("Satisfaction", t)
+        self.assertIn("no claim", t)
+
+    def test_gap_text_needs_a_letter(self):
+        self.edit("[MATERIAL GAP: no longitudinal studies of remote newcomers]", "[MATERIAL GAP: : ]")
+        self.assertIn("MATERIAL GAP", self.one())
+
+    def test_comma_quote_list_fix_hint(self):
+        for tag in ("[Q1,Q2]", "[Q1, Q2]"):
+            self.edit("The gains depend on who chooses the schedule [Q1] [Q2]",
+                      "The gains depend on who chooses the schedule %s" % tag)
+            p = self.gate()
+            self.assertEqual(len(p), 1, [x.what for x in p])
+            self.assertIn("[Q1] [Q2]", p[0].fix, tag)
+
+    def test_lowercase_gap_tag_fix_hint(self):
+        self.edit("[MATERIAL GAP: no longitudinal studies of remote newcomers]",
+                  "[material gap: no longitudinal studies of remote newcomers]")
+        p = self.gate()
+        self.assertEqual(len(p), 1, [x.what for x in p])
+        self.assertIn("[MATERIAL GAP: no longitudinal studies of remote newcomers]", p[0].fix)
+
+    def test_research_plan_why_wording_is_unchanged(self):
+        with open(os.path.join(self.d, "rq-brief.md"), "a", encoding="utf-8") as f:
+            f.write("\n")
+        whys = [p.why for p in self.gate() if "rq-brief.md changed" in p.what]
+        self.assertIn("the approval records the sha-256 of each input; the current files differ", whys)
+
     def test_rule6_claim_without_evidence_or_gap(self):
         self.edit("- Long-term effects are unknown [MATERIAL GAP: no longitudinal studies of remote newcomers]",
                   "- Long-term effects are unknown")

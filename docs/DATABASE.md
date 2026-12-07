@@ -113,15 +113,20 @@ Words: <integer>
 - <claim the section will make> [Q3] [Q7]
 - <claim> [MATERIAL GAP: <what evidence is missing>]
 ```
-Parsed by `ara/outline.py` (HTML comments ignored; other prose lines carry no evidence). `ara gate plan <slug>` checks:
+Parsed by `ara/outline.py`: the file is read as UTF-8 (a BOM is allowed; other bytes are a Problem); HTML comments and
+fenced code blocks are ignored, and an unclosed `<!--` is a Problem; claim lines start with `- `, `* ` or `+ `; a
+`#Title` or `##Heading` with no space is a Problem naming the line; other prose lines carry no evidence.
+`ara gate plan <slug>` checks:
 1. Exactly one `# ` title.
 2. At least 3 `## ` sections; the first is `Introduction`, the last `Conclusion` (or `Conclusions`), compared
-   case-insensitively and whitespace-trimmed; no `References` section (references are generated).
+   case-insensitively and whitespace-trimmed; no other section may be named Introduction or Conclusion(s); no
+   `References` section (references are generated).
 3. Every section has exactly one `Purpose:` line (with text) and one `Words:` line holding a positive integer.
-4. Every section has at least one claim line (`- `); every section other than Introduction and Conclusion has at least
-   one claim carrying a `[Qn]`.
+4. Every section has at least one claim line; every section other than the first and the last has at least one claim
+   carrying a `[Qn]`. A claim needs text with at least one letter once its tags are removed.
 5. Every `[Qn]` matches a quotes.csv `id` exactly, and that quote's DOI is `include`d in screening.csv.
-6. Every claim has a `[Qn]` or a `[MATERIAL GAP: …]` tag; a gap tag needs text after the colon.
+6. Every claim has a `[Qn]` or a `[MATERIAL GAP: …]` tag; a gap tag needs text with a letter after the colon. A tag the
+   gate cannot read (`[Q1,Q2]`, `[material gap: …]`) is a Problem whose FIX gives the exact spelling (`[Q1] [Q2]`).
 7. The `Words:` total is within ±10% of run.json `target_words` (3000 allows 2700 to 3300); the Problem shows both.
 8. The research gate passes in the same mode (strict or not); its Problems are passed through prefixed `research gate: `.
 9. `approvals/research.json` exists, has `approved_by: "human"` and `stage: "research"`, and its `inputs` sha-256 values
