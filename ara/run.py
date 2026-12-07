@@ -22,6 +22,8 @@ DEFAULT_STATEMENT = ("Parts of the text were drafted with AI assistance (Claude)
 SCHEMA_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "templates",
                            "run.schema.json")
 TEMPLATES = ["rq-brief", "brief", "outline"]
+with open(SCHEMA_PATH, encoding="utf-8") as _f:
+    PAPER_TYPES = json.load(_f)["properties"]["paper_type"]["enum"]
 _TYPES = {"string": str, "integer": int, "boolean": bool, "object": dict}
 
 

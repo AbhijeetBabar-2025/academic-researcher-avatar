@@ -89,6 +89,17 @@ class RunTest(unittest.TestCase):
         with self.assertRaises(Problem):
             run.new("my-paper", {"topic": ""})
 
+    def test_cli_bad_paper_type_is_a_usage_error_listing_the_types(self):
+        # real run 2: "literature review" (a space) failed with a FIX pointing at run.json, which was never written
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+            cli.main(["run", "new", "my-paper", "--topic", "t", "--paper-type", "literature review"])
+        self.assertEqual(cm.exception.code, 2)
+        for t in ("empirical-review", "literature-review", "argumentative", "report"):
+            self.assertIn(t, err.getvalue())
+        self.assertFalse(os.path.exists(paths.run_dir("my-paper")))
+        self.assertEqual(run.PAPER_TYPES, ["empirical-review", "literature-review", "argumentative", "report"])
+
     def test_approved_false_until_file(self):
         d = run.new("my-paper", self.intake())
         self.assertFalse(run.approved("my-paper", "research"))

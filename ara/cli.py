@@ -279,7 +279,7 @@ def main(argv=None):
     rn.add_argument("--topic", required=True)
     rn.add_argument("--angle")
     rn.add_argument("--instructions")
-    rn.add_argument("--paper-type", dest="paper_type")
+    rn.add_argument("--paper-type", dest="paper_type", choices=run.PAPER_TYPES)
     rn.add_argument("--words", type=int)
     rn.add_argument("--from", dest="year_from", type=int)
     rn.add_argument("--to", dest="year_to", type=int)
