@@ -611,6 +611,12 @@ class GateResearchTest(unittest.TestCase):
         self.assertEqual(citecheck.DOI_RE.findall("https://doi.org/10.9770/jesi.2024.11.4(6) and (see 10.1234/abc)"),
                          ["10.9770/jesi.2024.11.4(6)", "10.1234/abc"])
 
+    # real run 3: an HTML comment in References (the templates put one there) is not a reference
+    def test_split_references_ignores_comments(self):
+        _, refs = citecheck.split_references("Body.\n\n## References\n<!-- run: python3 -m ara refs x -->\n"
+                                             "Smith, J. (2020). T. https://doi.org/10.1234/aaa\n<!--\nnote\n-->\n")
+        self.assertEqual(refs, ["Smith, J. (2020). T. https://doi.org/10.1234/aaa"])
+
     # R27: claims tied to their quotes
     def test_p2_findings_only_a_qid_and_unknown_qid_elsewhere_fails(self):
         self.brief(findings="[Q1]", gaps="Smith (2020) and Jones (2021) wrote more [Q99].")

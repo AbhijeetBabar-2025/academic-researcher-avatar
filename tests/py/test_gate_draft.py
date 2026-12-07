@@ -280,6 +280,11 @@ class GateDraftTest(unittest.TestCase):
         self.write(draft_text(refs="\n".join("  " + ln.replace(" ", "  ") + "  " for ln in refs.splitlines())))
         self.assertEqual(self.whats(), [])
 
+    # real run 3: the skeleton's '<!-- run: ... -->' line stayed above the pasted references and read as a reference
+    def test_rule9_comment_in_references_is_ignored(self):
+        self.write(draft_text(refs="<!-- run: python3 -m ara refs my-paper --paper -->\n" + refs_paper()))
+        self.assertEqual(self.whats(), [])
+
     def test_rule9_citecheck_problems_fail(self):
         self.edit("more satisfied (Smith, 2020).", "more satisfied (Smith, 2020; Brown, 2019).")
         t = self.one()
