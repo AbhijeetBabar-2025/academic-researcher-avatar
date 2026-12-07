@@ -287,8 +287,8 @@ routes need the user's reapproval in their own terminal.
 
 `ara gate integrity <slug>` fails when `ara gate draft` has Problems (passed through prefixed `draft gate: `), when
 integrity-1.json is missing or not valid JSON, when its `paper_sha256` differs from paper.md or any `inputs` hash differs
-from the current files and records (the report is stale: run `ara integrity` again), or when its verdict is FAIL (each
-recorded failure is then a Problem).
+from the current files and records (the report is stale: run `ara integrity` again), when the nine checks, run again by
+the gate, fail (each failure is then a Problem; the stored failures are not trusted), or when its verdict is not PASS.
 
 ### review-N/decision.json
 `{round, decision: accept|minor|major|reject, ts, reviews: [{role, scores: {criterion: 1-5}, comments: [{id, location, severity: major|minor, text}]}], rationale}`

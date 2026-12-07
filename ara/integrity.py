@@ -527,7 +527,9 @@ def with_draft_problems(report, problems):
 
 
 def gate(slug):
-    """`ara gate integrity`: the draft gate passes, integrity-1.json is current (paper and inputs) and PASS."""
+    """`ara gate integrity`: the draft gate passes, integrity-1.json is current (paper and inputs) and PASS, and the
+    nine checks, run again now, pass. The checks decide, not the stored verdict: a report edited or copied into place
+    cannot pass the gate, and a source text changed after the report is checked again."""
     upstream = [Problem("draft gate: " + p.what, p.why, p.fix) for p in gates.gate_draft(slug)]
     path = os.path.join(paths.run_dir(slug), REPORT)
     rerun = "run: python3 -m ara integrity %s" % slug
@@ -558,13 +560,16 @@ def gate(slug):
                                     % (doi, REPORT),
                                     "the report checked the paper against the earlier record, or the paper now "
                                     "cites another set of sources", rerun))
+    try:
+        fresh = run_checks(slug)
+    except Problem as e:
+        return problems + [e] + upstream
+    for f in fresh["failures"]:
+        problems.append(Problem("%s %s: %s" % (f["check"], f["location"], f["what"]), f["why"],
+                                "%s; then %s" % (f["fix"], rerun)))
     verdict = data.get("verdict")
-    if verdict == "FAIL":
-        for f in data.get("failures") or []:
-            problems.append(Problem("%s %s: %s" % (f.get("check"), f.get("location"), f.get("what")), f.get("why"),
-                                    "%s; then %s" % (f.get("fix"), rerun)))
-        if not data.get("failures"):
-            problems.append(Problem("%s has verdict FAIL" % REPORT, "a failed report never passes the gate", rerun))
-    elif verdict != "PASS":
+    if not fresh["failures"] and verdict == "FAIL":
+        problems.append(Problem("%s has verdict FAIL" % REPORT, "a failed report never passes the gate", rerun))
+    elif not fresh["failures"] and verdict != "PASS":
         problems.append(Problem("%s has verdict %r" % (REPORT, verdict), "the verdict is PASS or FAIL", rerun))
     return problems + upstream

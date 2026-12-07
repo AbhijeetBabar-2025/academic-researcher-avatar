@@ -94,9 +94,9 @@
       "id": "academic-integrity-shell",
       "tool": "^Bash$",
       "field": "plain",
-      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b))[\\s\\S]*(?<![\\w.-])(?i:integrity)[-*?\\[]|\\b(?:python3?|perl|node|ruby)\\b(?!\\s+-m\\s+ara\\b)[\\s\\S]*(?<![\\w-])(?i:integrity)(?!\\w)",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b))[\\s\\S]*(?:(?<![\\w.-])(?i:integrity)[-*?\\[]|(?i:history\\.jsonl)|(?i:runs/)[^\\s;&|<>]*[*?\\[])|^(?=[\\s\\S]*(?i:runs\\b|integ|histor))[\\s\\S]*\\bfind\\b[^;&|\\n]*\\s-(?:delete|exec|execdir|ok|okdir)\\b|\\b(?:python3?|perl|node|ruby)\\b(?!\\s+-m\\s+ara\\b)[\\s\\S]*(?<![\\w-])(?i:integrity)(?!\\w)",
       "what": "Shell write to an integrity report blocked",
-      "why": "The integrity-* files of a run are written only by python3 -m ara integrity; the gate trusts their verdict and the history counts failures toward the STOP line.",
+      "why": "The integrity-* files of a run are written only by python3 -m ara integrity; the gate needs a current PASS report and the history counts failures toward the STOP line, so a write by glob (integ*, *.history.jsonl, a glob under runs/) or find -delete under a run is blocked too.",
       "fix": "Run python3 -m ara integrity <slug> (or integrity notes <slug> <file>) as a command on its own. Reading with cat, jq or grep is fine."
     },
     {

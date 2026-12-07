@@ -305,6 +305,39 @@ class IntegrityTest(unittest.TestCase):
         self.assertTrue(whats[0].startswith("QUOTE_IN_SOURCE Satisfaction ¶1: "), whats)
         self.assertTrue(whats[1].startswith("NUMBER_IN_QUOTE Satisfaction ¶2: "), whats)
 
+    # I2: the gate recomputes the checks; the stored verdict alone never passes it
+    def test_forged_pass_report_fails_the_gate(self):
+        self.edit("47% preferred", "48% preferred")
+        self.assertEqual(self.cli("integrity", SLUG)[0], 1)
+        with open(self.path("integrity-1.json"), encoding="utf-8") as f:
+            data = json.load(f)
+        data["verdict"], data["failures"] = "PASS", []
+        for c in data["checks"]:
+            c["failed"] = 0
+        with open(self.path("integrity-1.json"), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        whats = [p.what for p in self.gate()]
+        self.assertEqual(len(whats), 1, whats)
+        self.assertTrue(whats[0].startswith("NUMBER_IN_QUOTE Satisfaction ¶2: "), whats)
+        self.assertEqual(self.cli("gate", "integrity", SLUG)[0], 1)
+
+    def test_source_text_changed_after_pass_fails_the_gate(self):
+        self.assertEqual(self.cli("integrity", SLUG)[0], 0)
+        with open(library.abstract_path("10.1234/bbb"), "w", encoding="utf-8") as f:
+            f.write(ABS_B.replace("linked", "tied") + "\n")
+        whats = [p.what for p in self.gate()]
+        self.assertTrue(any(w.startswith("QUOTE_IN_SOURCE Isolation ¶1: ") for w in whats), whats)
+
+    def test_stored_fail_with_passing_checks_still_fails_the_gate(self):
+        self.assertEqual(self.cli("integrity", SLUG)[0], 0)
+        with open(self.path("integrity-1.json"), encoding="utf-8") as f:
+            data = json.load(f)
+        data["verdict"] = "FAIL"
+        with open(self.path("integrity-1.json"), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        whats = [p.what for p in self.gate()]
+        self.assertEqual(whats, ["integrity-1.json has verdict FAIL"])
+
     def test_gate_requires_draft_gate(self):
         self.assertEqual(self.cli("integrity", SLUG)[0], 0)
         write_paper(SLUG, self.read().replace("lowered wellbeing", "lowered the wellbeing"))  # not recorded
