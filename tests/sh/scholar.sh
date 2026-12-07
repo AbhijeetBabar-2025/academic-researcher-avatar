@@ -145,9 +145,20 @@ expect_out "tests can never reach the network" "no fixture for openalex:search" 
 
 echo "abstracts (library/abstracts/<doi-slug>.txt)"
 AB="$A/library/abstracts"
-sc add 10.5555/jats-1 >/dev/null 2>&1
+out="$(sc add 10.5555/jats-1 2>&1)"
 check "Crossref abstract is stored under the doi slug" test -s "$AB/10-5555-jats-1.txt"
 check "JATS tags are stripped" test "$(cat "$AB/10-5555-jats-1.txt")" = "Abstract Plain text here."
+check "a DOI that differs from Crossref's only in case prints no NOTE" sh -c "! printf '%s' \"\$1\" | grep -q NOTE" _ "$out"
+# fix round 1: an alias DOI resolves to a record with another DOI; record and abstract must share Crossref's DOI
+jq '. + {"crossref:10.5555/alias-1": {message: {DOI: "10.5555/Real-1", type: "journal-article", title: ["Real"],
+  author: [{given: "Ann", family: "Author"}], issued: {"date-parts": [[2020]]}, abstract: "<jats:p>Real abstract.</jats:p>"}}}' \
+  "$ARA_FIXTURES" > "$H/fx.tmp" && mv "$H/fx.tmp" "$ARA_FIXTURES"
+out="$(sc add 10.5555/alias-1 2>&1)"
+check "an alias DOI is stored under Crossref's DOI" jq -e 'map(.doi) | index("10.5555/real-1")' "$A/library/refs.json"
+check "its abstract is written under Crossref's DOI" test -s "$AB/10-5555-real-1.txt"
+check "no abstract under the requested alias" test ! -e "$AB/10-5555-alias-1.txt"
+expect_out "a NOTE names the requested DOI" "NOTE: 10.5555/alias-1" "$out"
+expect_out "and Crossref's DOI" "10.5555/real-1" "$out"
 sc search abstracts >/dev/null 2>&1
 check "OpenAlex abstract is rebuilt in word order" test "$(cat "$AB/10-5555-oa-1.txt")" = "Hello world again"
 check "a result without an abstract writes no file" test ! -e "$AB/10-5555-oa-2.txt"

@@ -123,13 +123,16 @@ def add(doi, allow_types=()):
     if not rec["authors"] or not rec["year"]:
         print("note: %s has no %s in Crossref; APA will use the fallback form" %
               (doi, "authors" if not rec["authors"] else "year"), file=sys.stderr)
+    key = norm_doi(rec["doi"] or doi)  # an alias DOI resolves to Crossref's DOI: record and abstract both use it
+    if key != doi:
+        print("NOTE: %s resolves to %s in Crossref; stored and cited as %s" % (doi, key, key), file=sys.stderr)
     lib = by_doi(load())
-    old = lib.get(doi)
+    old = lib.get(key)
     if old and old.get("title_override"):
         rec["title_override"] = old["title_override"]
-    lib[doi] = rec
+    lib[key] = rec
     save(lib)
-    write_abstract(doi, data["message"].get("abstract") or "")
+    write_abstract(key, data["message"].get("abstract") or "")
     return rec
 
 
