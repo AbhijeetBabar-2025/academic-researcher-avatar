@@ -104,7 +104,7 @@ commit it before approving (uncommitted changes are not used; scripts/ or kernel
   `python3 -m ara gate integrity <slug>`, then mark `stage-integrity` with `scripts/verify-feature.sh`.
 - Review stage: dispatch the five read-only reviewer sub-agents in parallel (`reviewer-journal-fit`, `reviewer-methods`,
   `reviewer-domain`, `reviewer-writing`, `devils-advocate`; roles journal-fit, r1, r2, r3, devils-advocate). Save each
-  JSON verbatim to `inbox/<role>.json` in the run and run `python3 -m ara review record <slug> <role> <file>`; on a
+  JSON verbatim with the Write tool to `inbox/<role>.json` in the run and run `python3 -m ara review record <slug> <role> <file>`; on a
   refusal dispatch that reviewer once more with the Problem, and on `STOP:` ask the user. Then the `editor` sub-agent's
   JSON goes to `inbox/editor.json` and `python3 -m ara review decide <slug> <file>`, which refuses a decision lighter
   than the floor. `review-1/` is written only by `ara review` (never by hand or shell); never write or soften a review

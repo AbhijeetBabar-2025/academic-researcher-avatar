@@ -447,6 +447,32 @@ expect "allows sort of rejects.jsonl to stdout" allow "$(bash_call "sort workspa
 expect "allows uniq -c in a pipe" allow "$(bash_call "grep -h role workspace/runs/s/review-1/rejects.jsonl | sort | uniq -c")"
 expect "allows tar -tf listing an archive" allow "$(bash_call "tar -tf /tmp/box.tar")"
 expect "allows cp of one file into the inbox" allow "$(bash_call "cp /tmp/r1.json workspace/runs/s/inbox/r1.json")"
+echo "  academic-review-shell: brace expansion and archives (fix round 2)"
+# Bash 3.2 brace-expands a word inside "$(... "{a,b}" ...)", so each command with braces is passed in a
+# single-quoted variable: the guard must see the braces, not two expanded commands.
+C='cd workspace/runs/s/inbox && printf "%s\n" x | tee -a ../{r,}eview-1/{r,}ejects.jsonl'
+expect "denies tee -a through ../{r,}eview-1/{r,}ejects.jsonl from inbox" deny "$(bash_call "$C")"
+C='cd workspace/runs/s/inbox && cp r1.json ../{r,}eview-1/'
+expect "denies cp from inbox onto ../{r,}eview-1/" deny "$(bash_call "$C")"
+C='cd workspace/runs/s/{r,x}eview-1'
+expect "denies cd into workspace/runs/s/{r,x}eview-1" deny "$(bash_call "$C")"
+C='cd workspace/runs/s/inbox && tee ../{r,}eview-1/r1.json < r1.json'
+expect "denies tee over a stored review by brace from inbox" deny "$(bash_call "$C")"
+C='cp /tmp/r1.json workspace/runs/s/{r,}eview-1/r1.json'
+expect "denies cp onto workspace/runs/s/{r,}eview-1/ (named run)" deny "$(bash_call "$C")"
+C='pushd ../{r,}eview-1'
+expect "denies pushd into ../{r,}eview-1" deny "$(bash_call "$C")"
+expect "denies tar -xzf in a run" deny "$(bash_call "cd workspace/runs/s && tar -xzf inbox/x.tgz")"
+expect "denies unzip -o in a run" deny "$(bash_call "cd workspace/runs/s && unzip -o inbox/x.zip")"
+expect "denies unzip into workspace with -d" deny "$(bash_call "unzip /tmp/x.zip -d workspace/runs/s")"
+C="jq '{role,scores}' workspace/runs/s/review-1/r1.json"
+expect "allows jq with braces reading a stored review" allow "$(bash_call "$C")"
+C="python3 -m ara review packet s | jq '{a: .round, b: .sections}'"
+expect "allows jq with a brace object over the packet" allow "$(bash_call "$C")"
+C="jq -c '{role,summary}' workspace/runs/s/review-1/r1.json workspace/runs/s/review-1/r2.json | head"
+expect "allows jq brace reads of two stored reviews in a pipe" allow "$(bash_call "$C")"
+expect "allows tar -tzf listing an archive in the inbox" allow "$(bash_call "tar -tzf workspace/runs/s/inbox/x.tgz")"
+expect "allows unzip -l of an archive outside the workspace" allow "$(bash_call "unzip -l /tmp/x.zip")"
 echo "  academic-integrity-shell: more writers (fix round 1)"
 expect "denies sort -o onto the integrity history" deny "$(bash_call "sort -o workspace/runs/s/integrity-1.history.jsonl /tmp/f")"
 expect "denies uniq with an output path at integrity-1.json" deny "$(bash_call "uniq /tmp/f workspace/runs/s/integrity-1.json")"
