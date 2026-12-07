@@ -77,6 +77,23 @@ class RunTest(unittest.TestCase):
         with self.assertRaises(Problem):
             run.load("my-paper")
 
+    def test_load_rejects_a_blank_statement_when_drafting(self):
+        d = run.new("my-paper", self.intake())
+        p = os.path.join(d, "run.json")
+        with open(p, encoding="utf-8") as f:
+            m = json.load(f)
+        for blank in ("", "  \n\t"):
+            m["disclosure"]["statement"] = blank
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(m, f)
+            with self.assertRaises(Problem) as c:
+                run.load("my-paper")
+            self.assertIn("disclosure.statement", c.exception.what)
+        m["drafting"], m["disclosure"] = False, {"ai_drafting": False, "statement": ""}
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(m, f)
+        self.assertFalse(run.load("my-paper")["drafting"])  # blank is fine when drafting is off
+
     def test_words_out_of_range(self):
         for w in (999, 15001):
             with self.assertRaises(Problem, msg=str(w)):

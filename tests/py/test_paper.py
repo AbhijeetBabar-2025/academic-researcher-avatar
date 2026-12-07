@@ -46,6 +46,26 @@ class ParseTest(unittest.TestCase):
                                                         "AI Use Disclosure", "References"])
         self.assertEqual(p.problems, [])
 
+    def test_text_before_the_first_section_is_a_problem(self):
+        p = paper.parse(PAPER.replace("# Remote work and wellbeing\n",
+                                      "# Remote work and wellbeing\n<!-- a note -->\n\nRemote work cuts burnout by 47 "
+                                      "percent.\n", 1))
+        self.assertEqual(len(p.problems), 1, [x.what for x in p.problems])
+        self.assertIn("line 4", p.problems[0].what)
+        self.assertIn("before the first section", p.problems[0].what)
+        # a comment, a blank line and the title are fine there
+        p = paper.parse("<!-- draft -->\n\n" + PAPER)
+        self.assertEqual(p.problems, [])
+
+    def test_hash_line_without_a_space_is_a_problem_naming_the_line(self):
+        for bad in ("#Remote work cuts burnout by 40 percent.", "##Remote work", "###Remote work", "  #Remote work"):
+            p = paper.parse(PAPER.replace("More text follows.", bad))
+            self.assertEqual(len(p.problems), 1, bad)
+            self.assertIn("line 12", p.problems[0].what, bad)
+            self.assertIn(bad.strip(), p.problems[0].what, bad)
+        p = paper.parse(PAPER.replace("More text follows.", "#### Fine subheading\nText."))
+        self.assertEqual(p.problems, [])
+
     def test_quote_link_variants(self):
         p = paper.parse(PAPER)
         self.assertEqual(p.sections[0].paragraphs[0].links, ["Q1"])

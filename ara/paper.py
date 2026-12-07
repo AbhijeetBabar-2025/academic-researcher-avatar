@@ -13,6 +13,7 @@ _WORD = re.compile(r"[^\W_]+(?:['’-][^\W_]+)*")
 DISCLOSURE = "AI Use Disclosure"
 REFERENCES = "References"
 NOT_BODY = (DISCLOSURE.lower(), REFERENCES.lower())  # sections whose words are not counted
+_HEADING = re.compile(r"#{1,6}(?: |$)")  # '#'s then a space (or nothing): a heading; '#x' is malformed
 LINK_FIX = "write one comment per quote, each holding a single id: <!-- q:Q1 --> <!-- q:Q2 -->"
 
 
@@ -61,6 +62,7 @@ class Section(object):
         self.name = name
         self.line = line
         self.raw_lines = []  # every line after the heading, comments included
+        self.visible = []    # those lines without their comments (fenced lines left out)
         self.paragraphs = []
         self.links = []      # every well-formed quote id, in order
         self.bad_links = []  # (line number, comment text) of 'q:' comments that are not one id
@@ -117,9 +119,25 @@ def parse(text):
         title = not started and not fenced and vis.startswith("# ") and not vis.startswith("##")
         if title:
             paper.titles.append(vis[2:].strip())
+        shown = vis.strip()
+        bad_heading = not fenced and shown.startswith("#") and not _HEADING.match(shown)
+        if bad_heading:
+            paper.problems.append(Problem(
+                "paper.md line %d %r has no space after its #" % (n, shown),
+                "a heading is '#'s, a space, then text; the gate would read this line as a subheading, so it would "
+                "skip the evidence and word rules",
+                "add a space after the #s (### <subheading>), or remove the #s if the line is prose"))
         if current is None:
+            if shown and not title and not bad_heading and not fenced:
+                paper.problems.append(Problem(
+                    "paper.md line %d: text before the first section: %r" % (n, shown[:80]),
+                    "only the '# <title>' line may come before the first '## ' section; text there is not checked, "
+                    "counted or recorded by any rule",
+                    "move the text into a section, or remove it"))
             continue
         current.raw_lines.append(raw)  # a stray '# ' line stays in its section (and its hash); rule 2 reports it
+        if not fenced:
+            current.visible.append(vis)
         if title:
             para = None
             continue

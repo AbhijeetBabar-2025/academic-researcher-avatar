@@ -678,11 +678,18 @@ def _draft_provenance(slug, doc, o, manifest):
     if manifest and drafting:
         dis = doc.section(paper.DISCLOSURE)
         stmt = _ws((manifest.get("disclosure") or {}).get("statement") or "")
-        if dis is not None and stmt not in _ws(" ".join(p.text for p in dis.paragraphs)):
-            problems.append(Problem("paper.md '## %s' does not contain the run's disclosure statement" % paper.DISCLOSURE,
-                                    "run.json drafting is true, so the paper carries disclosure.statement word for "
-                                    "word (whitespace aside)",
-                                    "put this text in '## %s': %s" % (paper.DISCLOSURE, stmt)))
+        if not stmt:
+            problems.append(Problem("run.json disclosure.statement is blank, but drafting is true",
+                                    "the AI use disclosure is always on when the AI drafts; an empty statement "
+                                    "discloses nothing",
+                                    "stop and ask the user to set disclosure.statement in run.json; run.json changes, "
+                                    "so every approval is given again"))
+        elif dis is not None and stmt != _ws(" ".join(dis.visible)):
+            problems.append(Problem("paper.md '## %s' is not exactly the run's disclosure statement" % paper.DISCLOSURE,
+                                    "run.json drafting is true, so the section holds disclosure.statement word for "
+                                    "word (whitespace aside) and nothing else: added text could qualify or contradict "
+                                    "it",
+                                    "make the text of '## %s' exactly: %s" % (paper.DISCLOSURE, stmt)))
     if manifest and not drafting:
         ai = sorted({ln["section"] for ln in lines if ln["author"] == "ai"})
         if ai:

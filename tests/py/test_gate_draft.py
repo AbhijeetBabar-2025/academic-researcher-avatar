@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from ara import apa, cli, gates, library, paper, paths, provenance, screening
+from ara import apa, cli, gates, library, paper, paths, provenance, run, screening
 from tests.fixtures.draft import (BUDGETS, SECTIONS, draft_text, make_draft, record_all, refs_paper, write_paper)
 from tests.py.test_gate_plan import OUTLINE
 from tests.py.test_gate_research import ABS_A, RECS, approve, write_brief, write_csv
@@ -304,6 +304,32 @@ class GateDraftTest(unittest.TestCase):
     def test_rule10_statement_whitespace_is_normalised(self):
         self.edit("drafted with AI assistance", "drafted  with\nAI   assistance", record=False)
         self.assertEqual(self.whats(), [])
+
+    def test_rule10_blank_statement_with_drafting_on_fails(self):
+        self.edit(run.DEFAULT_STATEMENT, "", record=False)
+        self.run_json(disclosure={"ai_drafting": True, "statement": ""})
+        whats = self.whats()
+        self.assertTrue(any("disclosure.statement" in w for w in whats), whats)
+        # the rule itself, for a manifest that reached the gate without run.validate
+        manifest = {"drafting": True, "disclosure": {"ai_drafting": True, "statement": "  "}}
+        doc = paper.read("my-paper")
+        p = [x for x in gates._draft_provenance("my-paper", doc, None, manifest) if "blank" in x.what]
+        self.assertEqual(len(p), 1)
+        self.assertIn("disclosure.statement", p[0].fix)
+        self.assertIn("approv", p[0].fix)
+
+    def test_rule10_disclosure_must_equal_the_statement(self):
+        self.edit(run.DEFAULT_STATEMENT, run.DEFAULT_STATEMENT + " The user wrote every section themselves.",
+                  record=False)
+        t = self.one()
+        self.assertIn("AI Use Disclosure", t)
+        self.edit(" The user wrote every section themselves.", "\n\n### Note\nNo AI was used.", record=False)
+        self.assertIn("AI Use Disclosure", self.one())
+
+    def test_rule1_text_before_the_first_section_fails(self):
+        self.edit("# Remote work and wellbeing\n", "# Remote work and wellbeing\n\nRemote work cuts burnout by 47 "
+                  "percent.\n")
+        self.assertIn("before the first section", self.one())
 
     def test_rule10_drafting_false_with_an_ai_line_fails(self):
         self.run_json(drafting=False, disclosure={"ai_drafting": False, "statement": ""})

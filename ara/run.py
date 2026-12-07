@@ -65,6 +65,9 @@ def validate(manifest):
     if isinstance(manifest.get("disclosure"), dict) and manifest.get("drafting") is True \
             and manifest["disclosure"].get("ai_drafting") is not True:
         errors.append("disclosure.ai_drafting must be true when drafting is on")
+    if isinstance(manifest.get("disclosure"), dict) and manifest.get("drafting") is True \
+            and not str(manifest["disclosure"].get("statement") or "").strip():
+        errors.append("disclosure.statement must not be blank when drafting is on")
     if not errors and manifest["year_from"] > manifest["year_to"]:
         errors.append("year_from must not be after year_to")
     if errors:
