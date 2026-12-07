@@ -1,5 +1,5 @@
 ---
-description: Drive a paper run from intake through a verified research brief to an approved outline and plan (new "<topic>" | status <slug> | next <slug>)
+description: Drive a paper run from intake through a verified research brief and an approved outline and plan to a gated draft (new "<topic>" | status <slug> | next <slug>)
 argument-hint: new "<topic>" | status <slug> | next <slug>
 ---
 
@@ -36,6 +36,11 @@ Run `python3 -m ara run status <slug>`, find the first step not done, do it, and
 | STOP | Mark it with `bash scripts/verify-feature.sh workspace/runs/<slug>/feature_list.json stage-research`, then tell the user to run, in their own terminal: `bash scripts/stage.sh approve <slug> research`. The research stage is done when the gate exits 0 and the user approves. Do nothing more until `approvals/research.json` exists | |
 | 7 Outline | Run `python3 -m ara template outline <slug>` (never `cp`), then fill `workspace/runs/<slug>/outline.md` following its format: every claim cites a `[Qn]` from quotes.csv or is tagged `[MATERIAL GAP: ...]` | `python3 -m ara gate plan <slug>` until it prints no Problems |
 | STOP | Mark it with `bash scripts/verify-feature.sh workspace/runs/<slug>/feature_list.json stage-plan`, then tell the user to run, in their own terminal: `bash scripts/stage.sh approve <slug> plan`. Do nothing more until `approvals/plan.json` exists | |
+| 8 Draft | Run `python3 -m ara template paper <slug>` (never `cp`), then draft `workspace/runs/<slug>/paper.md` one section at a time, in the outline's order, only from its claims and their quotes. A cited paragraph carries `(Author, Year) <!-- q:Qn -->`, the citation from `python3 -m ara cite --run <slug> <doi>` and a quote from that same paper. Keep every `[MATERIAL GAP: ...]` tag; never fill one from memory. After each section: `python3 -m ara draft record <slug> "<Section>"`. Keep the AI Use Disclosure as the template wrote it. References: paste `python3 -m ara refs <slug> --paper` exactly | `python3 -m ara gate draft <slug>` until it prints no Problems |
+| End | Mark it with `bash scripts/verify-feature.sh workspace/runs/<slug>/feature_list.json stage-draft`. There is no approval here: tell the user the next stage, the integrity gate, comes in the next milestone (not built yet), and stop | |
+
+If the draft gate says a section changed because the user edited it, never record it yourself (`--author user` is
+denied, and it needs the user's answer on their own terminal): tell the user to run, in their own terminal, `python3 -m ara draft record <slug> "<Section>" --author user`.
 
 Fix every `WHAT/WHY/FIX` problem a command prints before moving on. Never type a reference, DOI, author, year or
 quote from memory. If a search returns few papers, report the real count; never pad. Remind the user once to follow

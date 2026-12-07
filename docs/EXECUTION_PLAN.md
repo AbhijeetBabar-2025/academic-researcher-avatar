@@ -61,6 +61,15 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
   26 claims (21 quoted, 5 MATERIAL GAP), quotes from abstracts only (no open-access PDF fetch yet). Defects found by
   the run and the reviews fixed with tests. `make check` = 194 core + 27 project + 324 Python + shell suites;
   ara-2 passed via `verify-feature.sh`. Notes: `docs/notes/real-run-2.md`
+- [x] Milestone 2 merged to `main` (PR #2, 2026-12-07); CI green on Ubuntu and macOS, default Python and 3.9
+- [x] Step 3 (draft) done (2026-12-07): `paper.md` from `ara template paper`, quote links `<!-- q:Qn -->`,
+  `provenance.jsonl` via `ara draft record` (recording `--author user` needs the user's `y` on the terminal),
+  `ara gate draft` (rules 1-12), provenance and terminal-proxy guard rules, /paper draft step. Real run
+  remote-work-wellbeing: draft gate passes at 2717 words (target 3000), 27 quote links over 22 quotes, all 5 outline
+  gaps kept, 7 provenance lines (all ai); unchanged after the final-review fixes. `make check` = 194 core + 27 project
+  + 423 Python + shell suites (academic guard 278/0); ara-3 passed via `verify-feature.sh`. Notes:
+  `docs/notes/real-run-3.md`. Open follow-ups: per-gap-text count cap; `field: plain` on the terminal-proxy rule and
+  wider SECURITY Limits wording; narrower `pty` match
 
 ## 4. Stage gates
 | Before | Must be true |

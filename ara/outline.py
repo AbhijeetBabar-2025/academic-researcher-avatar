@@ -1,5 +1,9 @@
 """outline.md (the plan stage): parse(text) splits it into the title, sections, fields and claims; the plan gate checks them."""
+import os
 import re
+
+from ara import paths
+from ara.util import Problem
 
 _INLINE_CODE = re.compile(r"`[^`\n]*`")
 _RULE = re.compile(r"^[-*_ ]+$")  # a horizontal rule such as '* * *' is not a claim
@@ -54,44 +58,57 @@ class Outline(object):
         return sorted({q for s in self.sections for c in s.claims for q in c.qids}, key=lambda q: int(q[1:]))
 
 
-def _visible_lines(text, out):
-    """(line number, text) pairs outside HTML comments and fenced code blocks. A fence opens on a line starting
-    with 3 or more backticks or tildes, indented at most 3 spaces, and closes only on a line (also indented at most
-    3 spaces) made of the same character, at least as long as the opener, with nothing else on it (CommonMark); '<!--' inside a fence or inline backticks does not open a
-    comment, and a fence marker inside a comment does not open a fence. Sets out.unclosed_comment and
-    out.unclosed_fence, and appends every fence opener's line number to out.fences."""
-    lines, fence, fence_line, in_comment = [], None, 0, False
-    for n, raw in enumerate(text.splitlines(), start=1):
+def scan_lines(lines):
+    """Scan Markdown lines for fenced code blocks and HTML comments. Returns (rows, fences, unclosed_fence, unclosed_comment):
+    rows hold one (line number, raw, visible, started_in_comment, comments_closed_on_this_line, fenced) per line,
+    fences the line number of every fence opener, unclosed_fence the line of a fence never closed (else None).
+    A fence opens on a line starting with 3 or more backticks or tildes, indented at most 3 spaces, and closes only on a
+    line (also indented at most 3 spaces) made of the same character, at least as long as the opener, with nothing else
+    on it (CommonMark); '<!--' inside a fence or inline backticks does not open a comment, and a fence marker inside a
+    comment does not open a fence. Fence lines (opener, body, closer) have fenced True and visible ''. Shared by the
+    outline and paper parsers so both read the same Markdown the same way."""
+    rows, fences, fence, fence_line, in_comment, buf = [], [], None, 0, False, ""
+    for n, raw in enumerate(lines, start=1):
         if fence:
             close, indent = raw.strip(), len(raw) - len(raw.lstrip(" "))
             if indent <= 3 and close and close == close[0] * len(close) and close[0] == fence[0] \
                     and len(close) >= len(fence):
                 fence = None
+            rows.append((n, raw, "", False, [], True))
             continue
         m = None if in_comment else _FENCE.match(raw)
         if m:
             fence, fence_line = m.group(1), n
-            out.fences.append(n)
+            fences.append(n)
+            rows.append((n, raw, "", False, [], True))
             continue
+        started = in_comment
         scan = _INLINE_CODE.sub(lambda m: "_" * len(m.group(0)), raw)
-        kept, pos = "", 0
+        kept, closed, pos = "", [], 0
         while pos < len(raw):
             if in_comment:
                 end = raw.find("-->", pos)
                 if end < 0:
-                    pos = len(raw)
+                    buf, pos = buf + raw[pos:] + "\n", len(raw)
                 else:
-                    in_comment, pos = False, end + 3
+                    closed.append(buf + raw[pos:end])
+                    in_comment, buf, pos = False, "", end + 3
             else:
                 start = scan.find("<!--", pos)
                 if start < 0:
                     kept, pos = kept + raw[pos:], len(raw)
                 else:
                     kept, in_comment, pos = kept + raw[pos:start], True, start + 4
-        lines.append((n, kept))
-    out.unclosed_comment = in_comment
-    out.unclosed_fence = fence_line if fence else None
-    return lines
+        rows.append((n, raw, kept, started, closed, False))
+    return rows, fences, (fence_line if fence else None), in_comment
+
+
+def _visible_lines(text, out):
+    """(line number, text) pairs outside HTML comments and fenced code blocks (see scan_lines). Sets
+    out.unclosed_comment and out.unclosed_fence, and appends every fence opener's line number to out.fences."""
+    rows, fences, out.unclosed_fence, out.unclosed_comment = scan_lines(text.splitlines())
+    out.fences.extend(fences)
+    return [(n, vis) for n, _, vis, _, _, fenced in rows if not fenced]
 
 
 def parse(text):
@@ -127,3 +144,21 @@ def parse(text):
         elif line and not _SUBHEADING.match(raw):
             out.stray.append((n, raw.rstrip(), current.name))
     return out
+
+
+def path(slug):
+    return os.path.join(paths.run_dir(slug), "outline.md")
+
+
+def read(slug):
+    """The parsed outline.md of a run (a BOM is allowed); Problem when it is missing or not UTF-8."""
+    p = path(slug)
+    if not os.path.isfile(p):
+        raise Problem("run %s has no outline.md" % slug, "%s does not exist" % p,
+                      "write it first: python3 -m ara template outline %s, then fill it in" % slug)
+    try:
+        with open(p, encoding="utf-8-sig") as f:
+            return parse(f.read())
+    except UnicodeDecodeError as e:
+        raise Problem("outline.md is not UTF-8 text", "%s: %s" % (p, e),
+                      "save %s as UTF-8 (plain text, no other encoding)" % p)

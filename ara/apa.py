@@ -117,6 +117,13 @@ def suffixes(records):
     return out
 
 
+def cite_keys(records):
+    """{(first-author family, year + a/b suffix): doi}: what each record's in-text citation resolves to, with the
+    suffixes assigned over `records` (pass all of a run's included papers)."""
+    sfx = suffixes(records)
+    return {(author_key(r)[0], year_of(r) + sfx.get(r["doi"], "")): r["doi"] for r in records}
+
+
 def reference(r, suffix=""):
     title = r.get("title_override") or sentence_case(r["title"])
     end = "" if title.endswith(("?", "!", ".")) else "."

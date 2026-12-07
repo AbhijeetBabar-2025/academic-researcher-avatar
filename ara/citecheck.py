@@ -69,6 +69,7 @@ def split_references(text):
     nxt = re.search(r"^##\s", rest, flags=re.M)
     section = rest[:nxt.start()] if nxt else rest
     body = text[:m.start()] + (rest[nxt.start():] if nxt else "")
+    section = re.sub(r"<!--.*?-->", "", section, flags=re.S)  # a comment (the templates put one here) is no reference
     entries = [re.sub(r"^\s*(?:[-*]|\d+\.)\s+", "", ln).strip() for ln in section.splitlines()]
     return body, [e for e in entries if e]
 
