@@ -85,7 +85,8 @@
     {
       "id": "academic-terminal-proxy",
       "tool": "^Bash$",
-      "match": "\\b(?:pty|openpty|forkpty)\\b|IO::Pty|node-pty|(?:^|[;&|(`]|\\$\\(|\\b(?:sudo|env|exec|xargs|nohup|time|then|do|command)\\s)\\s*(?:script|expect|unbuffer|socat)(?=\\s)",
+      "field": "plain",
+      "match": "\\bimport\\s+(?:\\w+\\s*,\\s*)*pty\\b|\\bfrom\\s+pty\\b|\\bpty\\.(?:spawn|fork|openpty)\\b|\\b(?:open|fork)pty\\s*\\(|IO::Pty|node-pty|(?:^|[;&|(`]|\\$\\(|\\b(?:sudo|env|exec|xargs|nohup|time|then|do|command)\\s)\\s*(?:script|expect|unbuffer|socat)(?=\\s)",
       "what": "Running a command on a pseudo-terminal blocked",
       "why": "python3 -m ara draft record --author user and scripts/stage.sh read the user's answer from the terminal; a pseudo-terminal (pty, script, expect, unbuffer, socat) would let the assistant type that answer itself.",
       "fix": "Leave the question to the user: tell them to run the command in their own terminal."
