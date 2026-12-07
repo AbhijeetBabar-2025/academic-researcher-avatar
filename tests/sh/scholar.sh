@@ -90,6 +90,14 @@ out="$(sc add 10.9999/invented-2021 2>&1)"; r=$?
 check "invented DOI is rejected (exit 1)" test $r -eq 1
 expect_out "invented DOI says it is not in Crossref" "not in Crossref" "$out"
 check "invented DOI never enters the library" sh -c "! grep -q invented '$A/library/refs.json'"
+# real run 2: zsh passed every DOI as one argument; live Crossref answered with the first DOI's record, the record was
+# stored and writing the abstract crashed (file name too long)
+n0=$(jq length "$A/library/refs.json")
+out="$(sc add "10.5555/online-first 10.5555/jats-1" 2>&1)"; r=$?
+check "several DOIs in one argument are refused (exit 1)" test $r -eq 1
+expect_out "and the fix says one DOI per argument" "each DOI as its own argument" "$out"
+check "no traceback for several DOIs in one argument" sh -c "! printf '%s' \"\$1\" | grep -q Traceback" _ "$out"
+check "nothing is stored for several DOIs in one argument" test "$(jq length "$A/library/refs.json")" -eq "$n0"
 out="$(sc add 10.5555/book-1 2>&1)"; r=$?
 check "a book is rejected by default" test $r -eq 1
 expect_out "rejection names the type" "is a book, not a journal article" "$out"

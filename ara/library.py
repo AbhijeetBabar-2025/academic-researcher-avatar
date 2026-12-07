@@ -104,6 +104,11 @@ def write_abstract(doi, text):
 def add(doi, allow_types=()):
     """Look a DOI up in Crossref and store its metadata. Returns the record; raises Problem."""
     doi = norm_doi(doi)
+    if re.search(r"\s", doi):
+        raise Problem("%r is not one DOI: it contains whitespace" % doi,
+                      "a DOI has no spaces; several DOIs in one argument would be looked up as one",
+                      "pass each DOI as its own argument: python3 -m ara add <doi> <doi> ... (in zsh, split a "
+                      "list variable with ${=VAR} or use an array)")
     data = crossref.work(doi)
     if data is None:
         raise Problem("%s is not in Crossref" % doi, "a DOI that does not resolve may be invented or mistyped",
