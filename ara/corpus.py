@@ -77,6 +77,13 @@ def _backfill(slug, src, name, row):
     if not os.path.isfile(os.path.join(src, txt)):
         if row["reason_code"] == "OTHER" or ".." in name or "/" in name or os.path.islink(path) or not os.path.isfile(path):
             return None, False  # the PDF was never readable, or its name is unsafe: no text was ever written
+        entry = manifest_entry(slug, txt)
+        if entry and entry.get("pdf_sha256") != sha256(path):
+            raise Problem("%s changed since it was recorded, and %s is missing" % (name, txt),
+                          "the manifest binds %s to the PDF as scanned earlier; writing it again from a different file "
+                          "would trust text from a swapped PDF" % txt,
+                          "the user checks %s, then removes its entry from sources/manifest.json and runs: "
+                          "python3 -m ara corpus scan %s" % (name, slug))
         try:
             text = "\f".join(pdf.extract(path))
         except pdf.PdfProblem as p:
