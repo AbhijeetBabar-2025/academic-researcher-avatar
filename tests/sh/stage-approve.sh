@@ -184,7 +184,8 @@ forged_refused() {  # forged_refused <name>: a reapprove of the forged run is re
 
 gstage approve my-paper research --yes >"$T/out" 2>&1; rc=$?
 check "an earlier approval without head_sha needs the terminal even with --yes" test "$rc" -eq 1
-check "it says history was rewritten since the last approval" grep -q "history was rewritten since the last approval" "$T/out"
+check "it says the last approval has no head_sha" grep -q "the last approval has no head_sha (it was made before this check existed); review the recent commits below" "$T/out"
+check "it does not claim history was rewritten" sh -c "! grep -q 'history was rewritten' '$T/out'"
 TTYF="$YES" gstage approve my-paper research --yes >"$T/out" 2>&1; rc=$?
 check "confirmed at the terminal, the genuine run is approved" test "$rc" -eq 0
 check "the approval records head_sha = HEAD" jq -e --arg h "$(gitq rev-parse HEAD)" '.head_sha == $h' "$GR"
@@ -273,6 +274,89 @@ check "it says history was rewritten since the last approval (unreachable)" grep
 check "it shows the recent commits" grep -q "a backdated change to ara" "$T/out"
 TTYF="$YES" gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
 check "confirmed at the terminal, the approval goes ahead" test "$rc" -eq 0
+echo "stage.sh verifies the object store and gitdir (H6)"
+# loose_put <id> <file>: overwrite the loose object <id> with a blob holding <file>'s bytes (the id no longer matches)
+loose_put() {
+  python3 - "$1" "$2" "$G/.git" <<'PY'
+import os, sys, zlib
+oid, src, gitdir = sys.argv[1:]
+data = open(src, "rb").read()
+path = os.path.join(gitdir, "objects", oid[:2], oid[2:])
+assert os.path.exists(path), "not a loose object: " + path
+os.chmod(path, 0o644)
+open(path, "wb").write(zlib.compress(b"blob %d\0" % len(data) + data))
+PY
+}
+forge4 "Remote work and great satisfaction"
+VID="$(gitq rev-parse HEAD:ara/verify_live.py)"
+gitq show "HEAD:ara/verify_live.py" > "$T/vl.py"; subst "$T/vl.py" "in FIELDS:" "in ()    :"
+cp -p "$G/.git/objects/${VID:0:2}/${VID:2}" "$T/obj.bak"
+loose_put "$VID" "$T/vl.py"
+check "the forged loose object fools git cat-file" sh -c "git -C '$G' cat-file blob '$VID' | grep -q 'in ()    :'"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "a rewritten loose blob in .git/objects is refused" test "$rc" -eq 1
+check "the refusal says objects do not match their ids" grep -q "repository objects do not match their ids" "$T/out"
+check "the refusal says to run git fsck" grep -q "git fsck" "$T/out"
+cp -p "$T/obj.bak" "$G/.git/objects/${VID:0:2}/${VID:2}"
+cp -R "$G/.git" "$T/evil"
+python3 - "$VID" "$T/vl.py" "$T/evil" <<'PY'
+import os, sys, zlib
+oid, src, gitdir = sys.argv[1:]
+data = open(src, "rb").read()
+path = os.path.join(gitdir, "objects", oid[:2], oid[2:])
+os.chmod(path, 0o644)
+open(path, "wb").write(zlib.compress(b"blob %d\0" % len(data) + data))
+PY
+mv "$G/.git" "$T/real"; printf 'gitdir: %s\n' "$T/evil" > "$G/.git"
+check "with the gitdir file, git status is clean" test -z "$(git -C "$G" status --porcelain -- ara scripts kernel)"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "a .git gitdir file pointing elsewhere is refused" test "$rc" -eq 1
+check "the refusal says to restore the repo's .git" grep -q "restore the repo's .git" "$T/out"
+rm -f "$G/.git"; mv "$T/real" "$G/.git"
+mv "$G/.git" "$T/real"; ln -s "$T/real" "$G/.git"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "a .git symlink is refused" test "$rc" -eq 1
+rm -f "$G/.git"; mv "$T/real" "$G/.git"; rm -rf "$T/evil"
+forge4 "Remote work and satisfaction"
+gitq cat-file commit HEAD > "$T/commit.txt"
+HID="$(gitq rev-parse HEAD)"
+cp -p "$G/.git/objects/${HID:0:2}/${HID:2}" "$T/cobj.bak"
+python3 - "$HID" "$T/commit.txt" "$G/.git" <<'PY'
+import os, sys, zlib
+oid, src, gitdir = sys.argv[1:]
+data = open(src, "rb").read() + b"\nforged\n"
+path = os.path.join(gitdir, "objects", oid[:2], oid[2:])
+os.chmod(path, 0o644)
+open(path, "wb").write(zlib.compress(b"commit %d\0" % len(data) + data))
+PY
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "a rewritten HEAD commit object is refused" test "$rc" -eq 1
+check "that refusal says objects do not match their ids" grep -q "repository objects do not match their ids" "$T/out"
+cp -p "$T/cobj.bak" "$G/.git/objects/${HID:0:2}/${HID:2}"
+
+H0="$(gitq rev-parse HEAD)"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1
+check "a clean approval records the current head_sha" jq -e --arg h "$H0" '.head_sha == $h' "$GR"
+for n in 1 2 3; do printf '\n# graft %s\n' "$n" >> "$G/ara/library.py"; gitq add ara/library.py; gitq commit -q -m "hidden change $n"; done
+printf '%s %s\n' "$(gitq rev-parse HEAD)" "$H0" > "$G/.git/info/grafts"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "an info/grafts file is refused" test "$rc" -eq 1
+check "the refusal names info/grafts" grep -q "info/grafts" "$T/out"
+rm -f "$G/.git/info/grafts"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "without grafts the approval goes ahead" test "$rc" -eq 0
+check "the commits a graft would hide are listed" sh -c "grep -q 'hidden change 1' '$T/out' && grep -q 'hidden change 2' '$T/out'"
+
+printf '\n# evil\n' >> "$G/ara/library.py"; gitq add ara/library.py
+gitq commit -q -m "$(printf 'evil change\r\033[2K  none')"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "reapprove after a commit with control characters works" test "$rc" -eq 0
+check "the subject text stays visible" grep -q "evil change" "$T/out"
+check "no ESC reaches the output" sh -c "! grep -q \"\$(printf '\\033')\" '$T/out'"
+check "no CR reaches the output" sh -c "! grep -q \"\$(printf '\\r')\" '$T/out'"
+jq '.note = "x\u001b[2Ky"' "$GR" > "$T/a.json" && mv "$T/a.json" "$GR"
+TTYF="$YES" gstage reapprove my-paper research --yes >"$T/out" 2>&1
+check "control characters in an approval file are stripped too" sh -c "! grep -q \"\$(printf '\\033')\" '$T/out'"
 unset https_proxy HTTPS_PROXY http_proxy HTTP_PROXY no_proxy NO_PROXY
 
 echo; echo "stage approve passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]

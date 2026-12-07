@@ -12,8 +12,10 @@
 #  2. ara runs under a system python3 3.9+ found by a probe (never one under the repo), as -I -S with pycache in the
 #     temp folder (H3): neither the repo root nor .venv is on sys.path. Only the PDF worker runs .venv/bin/python.
 #  3. Every earlier approval of the run is listed with the code commits since its head_sha (head_sha..HEAD) and the
-#     human confirms them on /dev/tty (--yes confirms without one, except when history was rewritten since the
-#     last approval). No terminal and no --yes is a refusal: the agent runs as the same user.
+#     human confirms them on /dev/tty (--yes confirms without one, except when the last approval has no head_sha or
+#     history was rewritten since it). No terminal and no --yes is a refusal: the agent runs as the same user.
+#     Before any of this, .git must be a plain folder in the repo, info/grafts must not exist, and every commit,
+#     tree and blob used is re-hashed against its id (H6). Control characters are stripped from everything shown.
 #  4. The matching gate runs in STRICT mode (ARA_STRICT=1, ARA_FIXTURES unset, ARA_WORKSPACE pinned), which refuses
 #     fixture records and re-extracts full-text PDFs; then, for research and finalize, `ara recheck` the same way:
 #     every included reference against live Crossref and OpenAlex (N-C1).
@@ -26,7 +28,8 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WS="${ARA_WORKSPACE:-$ROOT/workspace}"
 
-problem() { printf 'WHAT: %s\nWHY: %s\nFIX: %s\n' "$1" "$2" "$3" >&2; exit 1; }
+clean() { LC_ALL=C tr -d '\000-\010\013-\037\177'; }  # drop control characters (keep tab and newline) from shown text
+problem() { printf 'WHAT: %s\nWHY: %s\nFIX: %s\n' "$1" "$2" "$3" | clean >&2; exit 1; }
 usage() { echo "usage: stage.sh approve|reapprove <slug> <research-plan|research|plan|finalize> [note] [--yes]" >&2; exit 2; }
 
 YES=0; n=$#; i=0
@@ -71,46 +74,69 @@ ROOT_REAL="$(cd "$ROOT" && pwd -P)"
 CODE_PATHS="ara scripts kernel templates .claude avatars"
 
 # 1. The code the approval runs is the last commit's.
-# Command-line config overrides anything in .git/config that could hide a change from status or hash-object.
-git_() { git --no-replace-objects -C "$ROOT" -c core.fsmonitor=false -c core.untrackedCache=false -c core.ignoreStat=false \
-  -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all "$@"; }
+# git runs on this repo's own .git only (no GIT_* redirection, no grafts, no replace refs), and command-line config
+# overrides anything in .git/config that could hide a change from status or hash-object.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR \
+  GIT_NAMESPACE GIT_REPLACE_REF_BASE GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+git_() { GIT_GRAFT_FILE=/dev/null git --no-replace-objects -C "$ROOT_REAL" -c core.fsmonitor=false -c core.untrackedCache=false \
+  -c core.ignoreStat=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all "$@"; }
 TAB="$(printf '\t')"
-tree_of() {  # tree_of <path>...: HEAD's "mode sha<TAB>path" entries, NUL-separated, into $SANDBOX/tree
-  git_ ls-tree -r -z HEAD -- "$@" > "$SANDBOX/tree"
+FSCK="the object files may have been rewritten or the store swapped; run: git fsck, and restore the repository from a clean clone if it reports errors"
+# H6: git reads objects without checking them against their ids, so every object stage.sh relies on is re-hashed.
+verify_obj() {  # verify_obj <type> <id>: true when the stored content of <id> hashes to <id>
+  local got
+  got="$(git_ cat-file "$1" "$2" 2>/dev/null | git_ hash-object -t "$1" --stdin --no-filters 2>/dev/null)" && [ "$got" = "$2" ]
 }
+objects_bad() { problem "repository objects do not match their ids ($1), so nothing was approved" \
+  "the approval runs the committed code, read from git's object store; an object whose content does not hash to its id was changed after it was written" "$FSCK"; }
 HEAD_SHA=""
 if command -v git >/dev/null 2>&1 && git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  HEAD_SHA="$(git_ rev-parse --verify -q 'HEAD^{commit}')" ||
+  GITDIR="$(git -C "$ROOT_REAL" rev-parse --absolute-git-dir 2>/dev/null)"
+  { [ "$GITDIR" = "$ROOT_REAL/.git" ] && [ -d "$ROOT_REAL/.git" ] && [ ! -L "$ROOT_REAL/.git" ]; } ||
+    problem "the repository's .git is not a plain folder in $ROOT_REAL, so nothing was approved" \
+      "git uses $GITDIR; a .git file (gitdir:), a symlink or a parent repository could point the approval at a copied, altered object store" \
+      "restore the repo's .git: move the real .git folder back to $ROOT_REAL/.git (delete a .git file or symlink there), check it with git fsck, then run this command again"
+  [ ! -e "$GITDIR/info/grafts" ] ||
+    problem "$GITDIR/info/grafts exists, so nothing was approved" \
+      "grafts rewrite which commits are parents of which, so they can hide commits from the list of changes since the last approval" \
+      "delete $GITDIR/info/grafts (git replace --convert-graft-file converts it if you need it), then run this command again"
+  HEAD_SHA="$(git_ rev-parse --verify -q HEAD)" ||  # not peeled: a corrupt commit must reach verify_obj, not look missing
     problem "the repository has no commit" "the approval runs the code of the last commit" "commit the code first: git add -A && git commit"
-  tree_of scripts kernel || problem "git ls-tree failed in $ROOT" "stage.sh checks its own code against HEAD" "run git status in $ROOT and fix what it reports"
+  verify_obj commit "$HEAD_SHA" || objects_bad "commit HEAD"
+  TREE="$(git_ cat-file commit "$HEAD_SHA" | sed -n '1s/^tree //p')"
+  verify_obj tree "$TREE" || objects_bad "the root tree"
+  git_ ls-tree -r -t -z "$TREE" -- ara templates scripts kernel > "$SANDBOX/tree" ||
+    problem "git ls-tree failed in $ROOT" "stage.sh reads the committed code" "$FSCK"
   BAD=""
   while IFS= read -r -d '' e; do
-    meta="${e%%"$TAB"*}"; p="${e#*"$TAB"}"; want="${meta##* }"
-    got="$(git_ hash-object --no-filters -- "$p" 2>/dev/null)"
-    [ "$got" = "$want" ] || BAD="$BAD  $p
-"
+    meta="${e%%"$TAB"*}"; p="${e#*"$TAB"}"; mode="${meta%% *}"; obj="${meta##* }"
+    if [ "$mode" = 040000 ]; then verify_obj tree "$obj" || objects_bad "tree $p"; continue; fi
+    case "$p" in
+      scripts/*|kernel/*)  # what runs here is the working file: it must hash to the committed id
+        got="$(git_ hash-object --no-filters -- "$p" 2>/dev/null)"
+        [ "$got" = "$obj" ] || BAD="$BAD  $p
+" ;;
+      *)
+        case "$mode" in 100644|100755) ;; *) problem "HEAD has an unsupported entry $p (mode $mode)" \
+          "the approval copies only plain files of ara/ and templates/ from the last commit" "replace it with a plain file and commit" ;; esac
+        mkdir -p "$SANDBOX/root/$(dirname "$p")" && git_ cat-file blob "$obj" > "$SANDBOX/root/$p" ||
+          problem "could not copy $p from HEAD" "git cat-file failed" "$FSCK"
+        [ "$(git_ hash-object -t blob --stdin --no-filters < "$SANDBOX/root/$p")" = "$obj" ] || objects_bad "blob $p"
+        [ "$mode" = 100755 ] && chmod +x "$SANDBOX/root/$p" ;;
+    esac
   done < "$SANDBOX/tree"
   [ -z "$BAD" ] || problem "scripts/ or kernel/ differ from the last commit, so nothing was approved" \
     "this script and the hooks must be exactly the committed code (compared byte for byte, no git filters); these files differ or are missing:
 $BAD" "review each change (git diff), then commit it or restore it (git restore <file>), and run this command again"
-  tree_of ara templates || problem "git ls-tree failed in $ROOT" "stage.sh copies ara/ from HEAD" "run git status in $ROOT"
-  while IFS= read -r -d '' e; do
-    meta="${e%%"$TAB"*}"; p="${e#*"$TAB"}"; mode="${meta%% *}"; obj="${meta##* }"
-    case "$mode" in 100644|100755) ;; *) problem "HEAD has an unsupported entry $p (mode $mode)" \
-      "the approval copies only plain files of ara/ and templates/ from the last commit" "replace it with a plain file and commit" ;; esac
-    mkdir -p "$SANDBOX/root/$(dirname "$p")" && git_ cat-file blob "$obj" > "$SANDBOX/root/$p" ||
-      problem "could not copy $p from HEAD" "git cat-file failed" "run git fsck in $ROOT"
-    [ "$mode" = 100755 ] && chmod +x "$SANDBOX/root/$p"
-  done < "$SANDBOX/tree"
   [ -f "$SANDBOX/root/ara/cli.py" ] || problem "HEAD has no ara/cli.py" "the approval runs ara from the last commit" "commit the ara package"
   CHANGED="$(git_ status --porcelain --untracked-files=all -- ara templates)"
-  [ -z "$CHANGED" ] || printf 'warning: approval uses the last commit; your uncommitted changes are not used:\n%s\n' "$CHANGED" >&2
+  [ -z "$CHANGED" ] || printf 'warning: approval uses the last commit; your uncommitted changes are not used:\n%s\n' "$CHANGED" | clean >&2
   OTHER="$(git_ status --porcelain --untracked-files=all -- . ':(exclude)workspace' ':(exclude).venv' ':(exclude)ara' ':(exclude)templates')"
   HIDDEN="$(git_ status --porcelain --ignored --untracked-files=all -- . ':(exclude)workspace' ':(exclude).venv' |
     sed -n 's/^!! //p' | grep -E '\.(py|pth|so|dylib|pyd)"?$|(^|/)sitecustomize[^/]*$')"
   [ -z "$OTHER$HIDDEN" ] || printf 'warning: files that differ from the last commit, untracked or ignored code files (they do not reach the approval):\n%s%s\n' \
     "${OTHER:+$OTHER
-}" "$HIDDEN" >&2
+}" "$HIDDEN" | clean >&2
 else
   echo "warning: $ROOT is not a git checkout, so the approval runs the ara/ files as they are now (not a reviewed commit)" >&2
   ( cd "$ROOT" && find ara -type f -name '*.py' ) | while IFS= read -r p; do
@@ -162,22 +188,29 @@ for f in "$RUN"/approvals/*.json; do
 done
 REWRITTEN=0
 if [ -n "$EARLIER" ]; then
-  printf 'earlier approvals of %s (name, time, note):\n%s' "$SLUG" "$EARLIER"
+  printf 'earlier approvals of %s (name, time, note):\n%s' "$SLUG" "$EARLIER" | clean
   if [ -n "$HEAD_SHA" ]; then
-    if [ -n "$PREV_HEAD" ] && git_ cat-file -e "$PREV_HEAD^{commit}" 2>/dev/null &&
-       git_ merge-base --is-ancestor "$PREV_HEAD" "$HEAD_SHA" 2>/dev/null; then
+    RECENT="the last 20 commits to $CODE_PATHS"
+    if [ -z "$PREV_HEAD" ]; then
+      REWRITTEN=1
+      printf 'the last approval has no head_sha (it was made before this check existed); review the recent commits below\n%s:\n%s\n' \
+        "$RECENT" "$(git_ log --oneline -20 -- $CODE_PATHS)" | clean
+    elif [[ "$PREV_HEAD" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] && git_ cat-file -e "$PREV_HEAD^{commit}" 2>/dev/null &&
+         git_ merge-base --is-ancestor "$PREV_HEAD" "$HEAD_SHA" 2>/dev/null; then
+      # every commit between the two is re-hashed, so a rewritten commit object cannot hide or rename a change
+      for c in $(git_ rev-list "$PREV_HEAD..$HEAD_SHA"); do verify_obj commit "$c" || objects_bad "commit $c"; done
       LOG="$(git_ log --oneline "$PREV_HEAD..$HEAD_SHA" -- $CODE_PATHS)"
-      printf 'commits to %s since the last approval (%s):\n%s\n' "$CODE_PATHS" "$PREV_HEAD" "${LOG:-  none}"
+      printf 'commits to %s since the last approval (%s):\n%s\n' "$CODE_PATHS" "$PREV_HEAD" "${LOG:-  none}" | clean
     else
       REWRITTEN=1
-      printf 'history was rewritten since the last approval (its head_sha %s is missing, unknown or not behind HEAD); the last 20 commits to %s:\n%s\n' \
-        "${PREV_HEAD:-is missing}" "$CODE_PATHS" "$(git_ log --oneline -20 -- $CODE_PATHS)"
+      printf 'history was rewritten since the last approval (its head_sha %s is unknown or not behind HEAD); review the recent commits below\n%s:\n%s\n' \
+        "$PREV_HEAD" "$RECENT" "$(git_ log --oneline -20 -- $CODE_PATHS)" | clean
     fi
   fi
   if [ "$YES" = 1 ] && [ "$REWRITTEN" = 0 ]; then
     echo "confirmed with --yes"
   else
-    [ "$YES" = 1 ] && echo "--yes does not apply: history was rewritten, so confirm at the terminal" >&2
+    [ "$YES" = 1 ] && echo "--yes does not apply: review the commits above and confirm at the terminal" >&2
     TTY=/dev/tty; [ "$TEST_MODE" = 1 ] && [ -n "${ARA_TTY:-}" ] && TTY="$ARA_TTY"
     { : <"$TTY"; } 2>/dev/null ||
       problem "no terminal to confirm the earlier approvals, so nothing was approved" \

@@ -172,9 +172,9 @@
     {
       "id": "academic-git-internals",
       "tool": "^Bash$",
-      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bperl\\b|\\bpython3?\\b(?!\\s+-m\\s+ara\\b)|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b))[\\s\\S]*(?:(?<![\\w.-])\\.git/|\\b(?:cd|pushd)\\s+[\\\"']?(?:\\./)?\\.git(?![\\w.-]))|\\bgit\\b[^;&|\\n]*\\sconfig\\b(?![^;&|\\n]*\\s--(?:get|get-all|get-regexp|list|show-origin)\\b)[^;&|\\n]*\\s(?i:filter\\.|core\\.(?:checkstat|trustctime|fsmonitor|hookspath|ignorestat|untrackedcache|attributesfile|excludesfile)\\b|include(?:if)?\\.)|\\bgit\\b[^;&|\\n]*\\sreplace\\b",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bperl\\b|\\bpython3?\\b(?!\\s+-m\\s+ara\\b)|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b))[\\s\\S]*(?:(?<![\\w.-])\\.git(?![\\w.-])|\\b(?:cd|pushd)\\s+[\\\"']?(?:\\./)?\\.git(?![\\w.-]))|\\bgit\\b[^;&|\\n]*\\sconfig\\b(?![^;&|\\n]*\\s--(?:get|get-all|get-regexp|list|show-origin)\\b)[^;&|\\n]*\\s(?i:filter\\.|core\\.(?:checkstat|trustctime|fsmonitor|hookspath|ignorestat|untrackedcache|attributesfile|excludesfile)\\b|include(?:if)?\\.)|\\bgit\\b[^;&|\\n]*\\sreplace\\b",
       "what": "Change to git internals blocked",
-      "why": "Git config, info/attributes, info/exclude, hooks and replace refs can hide a changed file from git status or change what git returns; the human's approval relies on git to read the committed code (H5).",
+      "why": "Moving, replacing or writing .git (a gitdir file, a copied object store, rewritten objects), git config, info/attributes, info/exclude, hooks and replace refs can hide a changed file from git status or change what git returns; the human's approval relies on git to read the committed code (H5).",
       "fix": "Read-only git is fine (git status, git diff, git log, git config --get). Ask the user for any change to git configuration."
     },
     {
