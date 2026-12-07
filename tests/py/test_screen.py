@@ -3,6 +3,7 @@ import csv
 import io
 import json
 import os
+import shlex
 import tempfile
 import unittest
 from unittest import mock
@@ -11,6 +12,7 @@ from ara import cli, library, paths, run, screening
 from tests.py.test_screening import work
 
 SLUG = "my-paper"
+CONFIRM = mock.patch("ara.provenance._terminal_answer", return_value="y")  # the user answers y at the terminal
 
 
 class ScreenTest(unittest.TestCase):
@@ -22,6 +24,9 @@ class ScreenTest(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, {"ARA_WORKSPACE": self.tmp.name})
         patcher.start()
         self.addCleanup(patcher.stop)
+        tty = mock.patch("ara.provenance._terminal_answer", return_value=None)  # no terminal unless a test answers
+        self.answer = tty.start()
+        self.addCleanup(tty.stop)
         run.new(SLUG, {"topic": "remote work", "year_from": 2015, "year_to": 2024})
         fx = os.path.join(self.tmp.name, "fx.json")
         works = [work("10.1/aaa", "Alpha study"), work("10.1/bbb", "Beta study"), work("10.1/ccc", "Gamma, \"quoted\" study"),
@@ -123,10 +128,60 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("--override", err)
         self.assertEqual(self.rows()[3]["reason_code"], "OUT_OF_RANGE")
-        code, out, err = self.cli("screen", SLUG, "decide", "4", "include", "--override")
+        with CONFIRM:
+            code, out, err = self.cli("screen", SLUG, "decide", "4", "include", "--override")
         self.assertEqual(code, 0, err)
         self.assertIn("override row 4", out)
         self.assertIn("exclude OUT_OF_RANGE, note 'published 1990, outside 2015-2024' -> include", out)
+
+    # C1: an override is the user's own decision, confirmed with y on their terminal like an approval
+    def own_line(self, *words):
+        return "ARA_WORKSPACE=%s python3 -m ara %s" % (shlex.quote(self.tmp.name), " ".join(shlex.quote(w) for w in words))
+
+    def test_override_without_a_terminal_is_refused_with_the_users_line(self):
+        before = self.raw()
+        code, out, err = self.cli("screen", SLUG, "decide", "4", "include", "--note", "on topic after all", "--override")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.raw(), before)
+        self.assertIn("WHAT:", err)
+        self.assertIn("their own terminal", err)
+        self.assertIn(self.own_line("screen", SLUG, "decide", "4", "include", "--note", "on topic after all",
+                                    "--override"), err)
+
+    def test_import_override_without_a_terminal_prints_the_import_line(self):
+        p = self.batch("id,decision,reason,note\n1,include,,\n4,include,,\n")
+        before = self.raw()
+        code, out, err = self.cli("screen", SLUG, "import", p, "--override")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.raw(), before)
+        self.assertIn(self.own_line("screen", SLUG, "import", p, "--override"), err)
+
+    def test_override_answered_n_changes_nothing(self):
+        before = self.raw()
+        with mock.patch("ara.provenance._terminal_answer", return_value="n") as ask:
+            code, out, err = self.cli("screen", SLUG, "decide", "4", "include", "--override")
+        self.assertEqual(code, 1, out)
+        self.assertIn("not confirmed", err)
+        self.assertEqual(self.raw(), before)
+        self.assertIn("override row 4", ask.call_args[0][0])  # the question shows what would change
+
+    def test_override_answered_y_is_recorded(self):
+        with CONFIRM as ask:
+            code, out, err = self.cli("screen", SLUG, "decide", "4", "include", "--override")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(ask.call_count, 1)
+        self.assertEqual(self.rows()[3]["decision"], "include")
+
+    def test_python_caller_without_a_terminal_is_refused_too(self):
+        before = self.raw()
+        with self.assertRaises(screening.Problem):
+            screening.decide(SLUG, [("command line", "4", "include", "", "")], True)
+        self.assertEqual(self.raw(), before)
+
+    def test_override_flag_without_a_changed_decision_needs_no_terminal(self):
+        code, out, err = self.cli("screen", SLUG, "decide", "1", "include", "--override")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.answer.call_count, 0)
 
     def test_same_decision_again_is_not_an_override(self):
         self.cli("screen", SLUG, "decide", "1", "include", "--note", "x")
@@ -173,7 +228,8 @@ class ScreenTest(unittest.TestCase):
     def test_automatic_note_survives_a_redecision_without_note(self):
         note = self.rows()[3]["note"]
         self.assertTrue(note)
-        self.assertEqual(self.cli("screen", SLUG, "decide", "4", "include", "--override")[0], 0)
+        with CONFIRM:
+            self.assertEqual(self.cli("screen", SLUG, "decide", "4", "include", "--override")[0], 0)
         self.assertEqual(self.rows()[3]["note"], note)
 
     def test_changed_note_needs_override_and_is_reported(self):
@@ -182,8 +238,9 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("--override", err)
         self.assertEqual(self.rows()[1]["note"], "old note")
-        code, out, err = self.cli("screen", SLUG, "decide", "2", "exclude", "--reason", "OFF_TOPIC", "--note", "new",
-                                  "--override")
+        with CONFIRM:
+            code, out, err = self.cli("screen", SLUG, "decide", "2", "exclude", "--reason", "OFF_TOPIC", "--note", "new",
+                                      "--override")
         self.assertEqual(code, 0, err)
         self.assertIn("override row 2", out)
         self.assertIn("note", out)
@@ -232,7 +289,8 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("row 4", err)
         self.assertEqual(self.raw(), before)
-        code, out, err = self.cli("screen", SLUG, "import", p, "--override")
+        with CONFIRM:
+            code, out, err = self.cli("screen", SLUG, "import", p, "--override")
         self.assertEqual(code, 0, err)
         self.assertIn("override row 4", out)
         self.assertEqual(self.rows()[3]["decision"], "include")

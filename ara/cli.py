@@ -28,6 +28,7 @@ import datetime
 import json
 import os
 import re
+import shlex
 import sys
 
 from ara import apa, citecheck, corpus, cost, evidence, gates, integrity, library, outline, paper, paths, provenance, run, screening, verify_live
@@ -251,16 +252,27 @@ def _print_applied(slug, n, overrides):
         len(screening.listing(slug, "undecided"))))
 
 
+def _own_terminal_line(*words):
+    """The exact command for the user to run in their own terminal, with the workspace pinned when one is set."""
+    ws = os.environ.get("ARA_WORKSPACE")
+    line = " ".join(shlex.quote(w) for w in ("python3", "-m", "ara") + words)
+    return "ARA_WORKSPACE=%s %s" % (shlex.quote(os.path.abspath(ws)), line) if ws else line
+
+
 def cmd_screen(args):
     if args.screen_cmd == "decide":
+        words = ["screen", args.slug, "decide", args.target, args.decision]
+        words += (["--reason", args.reason] if args.reason else []) + (["--note", args.note] if args.note else [])
         n, overrides = screening.decide(args.slug, [("command line", args.target, args.decision, args.reason, args.note)],
-                                        args.override)
+                                        args.override, _own_terminal_line(*(words + ["--override"])))
         _print_applied(args.slug, n, overrides)
         if args.decision == "include":
             print("next: python3 -m ara add <doi> for each included paper, then python3 -m ara prisma %s" % args.slug)
         return 0
     if args.screen_cmd == "import":
-        n, overrides = screening.decide(args.slug, screening.read_import(args.file), args.override)
+        n, overrides = screening.decide(args.slug, screening.read_import(args.file), args.override,
+                                        _own_terminal_line("screen", args.slug, "import", os.path.abspath(args.file),
+                                                           "--override"))
         _print_applied(args.slug, n, overrides)
         return 0
     rows = screening.listing(args.slug, args.which)

@@ -262,10 +262,29 @@ def _decision_text(decision, reason, note):
     return "%s%s%s" % (decision or "undecided", " " + reason if reason else "", ", note %r" % note if note else "")
 
 
-def decide(slug, changes, override=False):
+def _confirm_overrides(slug, overrides, line):
+    """Problem unless the person at the terminal answers y (provenance's terminal question, as for --author user): an
+    override replaces a recorded decision, which is the user's call. line is the command for the user's own terminal."""
+    from ara import provenance  # here, not at the top: provenance imports paper, which imports this module
+    line = line or "python3 -m ara screen %s decide <row-id> <decision> [--reason CODE] [--note TEXT] --override" % slug
+    ans = provenance._terminal_answer("%s\nChange these recorded screening decisions of run %s? [y/N] "
+                                      % ("\n".join(overrides), slug))
+    if ans is None:
+        raise Problem("--override needs the user's answer on a terminal, and there is none, so nothing was changed",
+                      "only the user may change a recorded screening decision; the assistant runs commands without a "
+                      "terminal, so the answer must come from the user",
+                      "the user runs it in their own terminal and answers y: %s" % line)
+    if ans not in ("y", "Y", "yes", "Yes", "YES"):
+        raise Problem("not confirmed, so nothing was changed",
+                      "--override replaces %d recorded decision(s); that needs the answer y" % len(overrides),
+                      "to change them, run the command again and answer y: %s" % line)
+
+
+def decide(slug, changes, override=False, line=None):
     """Apply [(where, target, decision, reason, note)] all or nothing. `where` labels a change in Problems (a line of
     an import file, or the command line); target is a row id, a DOI, or a ValueError saying why the line names no row.
-    An empty note keeps the row's note. A decided row whose decision, reason or note would change needs override.
+    An empty note keeps the row's note. A decided row whose decision, reason or note would change needs override, and
+    the user's y on the terminal (line: the command to print for their own terminal when there is none).
     Returns (applied count, override texts). Raises one Problem listing every problem; then nothing is written."""
     header, records = _raw_records(slug)
     bad, plan, seen = [], [], {}
@@ -307,6 +326,8 @@ def decide(slug, changes, override=False):
         if new != row:
             ending = text[len(text.rstrip("\r\n")):] or "\n"
             records[idx] = [_row_text(new, ending), new]
+    if overrides:
+        _confirm_overrides(slug, overrides, line)
     if plan:
         _write_atomic(slug, header, records)
     return len(plan), overrides
