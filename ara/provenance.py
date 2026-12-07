@@ -69,7 +69,9 @@ def load(slug):
     if not os.path.isfile(p):
         return [], [Problem("provenance.jsonl is missing in run %s" % slug,
                             "it records who wrote each section of paper.md",
-                            'run: python3 -m ara draft record %s "<Section>" (or --all)' % slug)]
+                            'if no section was drafted yet, record each section you draft with: python3 -m ara draft '
+                            'record %s "<Section>"; if sections were drafted before, the file was removed and with it '
+                            "the user's own --author user lines: stop and ask the user" % slug)]
     try:
         with open(p, encoding="utf-8") as f:
             text = f.read()
@@ -90,8 +92,8 @@ def load(slug):
         if why:
             problems.append(Problem("provenance.jsonl line %d %s" % (n, why),
                                     "each line needs ts, section, author (ai or user), sha256 and words",
-                                    "remove the line, or re-record the section with: python3 -m ara draft record %s "
-                                    '"<Section>"' % slug))
+                                    "stop and ask the user to repair it; only python3 -m ara draft record writes "
+                                    "provenance.jsonl, and the agent never edits it"))
         else:
             lines.append(ln)
     return lines, problems

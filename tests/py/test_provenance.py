@@ -89,6 +89,20 @@ class ProvenanceTest(unittest.TestCase):
         self.assertEqual(lines, [good])
         self.assertEqual(len(problems), 7)
 
+    def test_missing_file_fix_never_offers_all_and_says_ask_the_user(self):
+        _, problems = provenance.load("my-paper")
+        fix = problems[0].fix
+        self.assertNotIn("--all", fix)
+        self.assertIn("stop and ask the user", fix)
+
+    def test_invalid_line_fix_says_ask_the_user_not_remove_the_line(self):
+        with open(self.log, "w", encoding="utf-8") as f:
+            f.write("not json\n")
+        _, problems = provenance.load("my-paper")
+        self.assertEqual(len(problems), 1)
+        self.assertNotIn("remove the line", problems[0].fix)
+        self.assertIn("stop and ask the user", problems[0].fix)
+
     def test_cli_record_sections_all_and_usage(self):
         code, out, err = self.cli("draft", "record", "my-paper", "Introduction", "isolation")
         self.assertEqual((code, err), (0, ""))

@@ -77,7 +77,7 @@
       "id": "academic-provenance-shell",
       "tool": "^Bash$",
       "field": "plain",
-      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|sed\\s+-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b))[\\s\\S]*(?<![\\w.-])(?i:provenance\\.jsonl)|\\b(?:python3?|perl|node|ruby)\\b(?!\\s+-m\\s+ara\\b)[\\s\\S]*(?<![\\w-])(?i:provenance)(?!\\w)|\\bara\\b[^;&|\\n]*\\sdraft\\b[^\\n]*\\s--au[a-z]*(?:\\s+|=)(?!ai(?:[\\s;&|)]|\\z))",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b))[\\s\\S]*(?<![\\w.-])(?i:provenance\\.jsonl)|\\b(?:python3?|perl|node|ruby)\\b(?!\\s+-m\\s+ara\\b)[\\s\\S]*(?<![\\w-])(?i:provenance)(?!\\w)|\\bara\\b[^;&|\\n]*\\sdraft\\b[^\\n]*\\s--au[a-z]*(?:\\s+|=)(?!ai(?:[\\s;&|)]|\\z))",
       "what": "Shell write to provenance.jsonl, or ara draft record with an author other than ai, blocked",
       "why": "provenance.jsonl records who wrote each paper section. Only python3 -m ara draft record may add to it, and the agent may not claim the user wrote text: --author user is the user's own statement.",
       "fix": "Record a section you drafted with: python3 -m ara draft record <slug> \"<Section>\". If the user edited a section, tell them to run in their own terminal: python3 -m ara draft record <slug> \"<Section>\" --author user. Reading with cat or jq is fine."
