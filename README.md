@@ -38,9 +38,9 @@ ARA is early. This table says what works today and what is planned. The build or
 | Run manifest, stage state machine, human approvals (milestone 1) | Works today |
 | Research stage: screening, PRISMA counts, quote checks (milestone 1) | Works today |
 | Outline and evidence per section (milestone 2) | Works today |
-| Drafting with quote links (milestone 3) | Works today |
-| Integrity gates (milestone 4) | Works today |
-| Simulated peer review (milestone 5) | Works today |
+| Drafting with quote links and provenance (milestone 3) | Works today |
+| Integrity gate: nine checks, read-only checker agent (milestone 4) | Works today |
+| Simulated peer review: five reviewer agents, editor decision rules (milestone 5) | Works today |
 | Revision (milestone 6) | Planned |
 | DOCX export, disclosure and process record (milestone 7) | Planned |
 | Published benchmark | Planned |
@@ -48,7 +48,7 @@ ARA is early. This table says what works today and what is planned. The build or
 
 ## Drafting and disclosure
 
-Drafting is on by default and is AI-drafted text. Once drafting is built (milestone 3), every drafted passage will be
+Drafting is on by default and is AI-drafted text. Every drafted passage is
 recorded as such in a provenance record; gaps are tagged instead of invented, and an AI-use disclosure is always on. Check what you submit against your institution's
 rules on AI assistance.
 
