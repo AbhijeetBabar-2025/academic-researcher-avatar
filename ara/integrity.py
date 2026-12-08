@@ -11,7 +11,7 @@ import json
 import os
 import re
 
-from ara import apa, citecheck, evidence, gates, library, outline, paper, paths, run, screening
+from ara import apa, citecheck, evidence, gates, library, method, outline, paper, paths, run, screening
 from ara.util import Problem, write_atomic
 
 CHECKS = [
@@ -302,6 +302,8 @@ def run_checks(slug):
 
     planned = [paper.norm(x.name) for x in o.sections]
     for s, i, p in _paragraphs(doc, set(planned)):
+        if method.is_current(slug, p):
+            continue  # the method paragraph's numbers come from the run data it equals
         linked = [quotes[q][1] for q in p.links if q in quotes]
         tokens = number_tokens(p.text)
         missing = unquoted_numbers(p.text, linked)
@@ -316,6 +318,8 @@ def run_checks(slug):
 
     middle = set(planned[1:-1])
     for s, i, p in _paragraphs(doc, middle):
+        if method.is_current(slug, p):
+            continue  # the method paragraph cites no source: it states the run's own data
         cites = citecheck.body_citations(p.text, fams)
         dois = {keys[c] for c in cites if c in keys}
         if cites and any(q in quotes and quotes[q][0] in dois for q in p.links):

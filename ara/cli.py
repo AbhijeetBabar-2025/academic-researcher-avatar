@@ -10,6 +10,7 @@
   template <rq-brief|brief|outline|paper> <slug>   copy a template into the run (paper: built from outline.md; never overwrites)
   refs <slug> [--paper]   APA references of the included papers (--paper: only those paper.md cites)
   draft record <slug> <section>... | --all [--author ai|user]   note who wrote a paper.md section
+  method <slug>           the method paragraph from run data, then its <!-- ara:method --> marker line
   corpus scan <slug>
   screen <slug> decide <row-id|doi> include|exclude|duplicate [--reason CODE] [--note TEXT] [--override]
   screen <slug> import <file.csv> [--override]   batch decisions (id or doi, decision, reason, note); all or nothing
@@ -36,7 +37,7 @@ import re
 import shlex
 import sys
 
-from ara import apa, citecheck, corpus, cost, decision, evidence, gates, integrity, library, outline, paper, paths, provenance, review, run, screening, verify_live
+from ara import apa, citecheck, corpus, cost, decision, evidence, gates, integrity, library, method, outline, paper, paths, provenance, review, run, screening, verify_live
 from ara.adapters import http, openalex
 from ara.util import Problem, report
 
@@ -509,6 +510,7 @@ def main(argv=None):
     rd.add_argument("slug")
     rd.add_argument("file")
     sub.add_parser("recheck").add_argument("slug")
+    sub.add_parser("method").add_argument("slug")
     c = sub.add_parser("cost")
     c.add_argument("slug")
     c.add_argument("transcripts", nargs="+")
@@ -527,7 +529,8 @@ def main(argv=None):
     try:
         return {"search": cmd_search, "prisma": cmd_prisma, "refs": cmd_refs, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
                 "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "template": cmd_template, "draft": cmd_draft, "corpus": cmd_corpus, "screen": cmd_screen, "quotes": cmd_quotes, "gate": cmd_gate,
-                "integrity": cmd_integrity, "review": cmd_review, "recheck": cmd_recheck, "cost": cmd_cost}[args.cmd](args)
+                "integrity": cmd_integrity, "review": cmd_review, "recheck": cmd_recheck, "cost": cmd_cost,
+                "method": lambda a: method.print_paragraph(a.slug)}[args.cmd](args)
     except Problem as p:
         report(p)
         return 1

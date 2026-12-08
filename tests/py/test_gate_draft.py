@@ -433,7 +433,7 @@ class GateDraftTest(unittest.TestCase):
         self.assertIn("--author user", p[0].fix)
         self.assertNotIn("when the AI drafted", p[0].fix)
 
-    # rule 12: upstream
+    # rule 13: upstream
     def test_rule12_stale_plan_approval_fails(self):
         self.outline(OUTLINE + "\n<!-- a note -->\n")
         t = self.one()

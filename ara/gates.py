@@ -575,8 +575,9 @@ def _draft_sections(doc, want):
 
 
 def _draft_evidence(slug, doc, o):
-    """Rules 4-7: quote links resolve and match the paragraph's citations, middle-section paragraphs carry evidence,
-    gap tags are kept and well formed."""
+    """Rules 4-7: quote links resolve and match the paragraph's citations, middle-section paragraphs carry evidence
+    (a current method paragraph is exempt), gap tags are kept and well formed."""
+    from ara import method  # method imports this module
     problems = []
     qdoi = _quote_dois(slug)
     included = screening.included_dois(slug)
@@ -623,7 +624,8 @@ def _draft_evidence(slug, doc, o):
                                         "every cited paragraph shows a verbatim quote that supports it",
                                         "add <!-- q:Qn --> after the paragraph, with a quote id of quotes.csv from a "
                                         "paper the paragraph cites"))
-            if k in planned and k not in ends and not cites and not para.gaps and not para.bad_gaps:
+            if k in planned and k not in ends and not cites and not para.gaps and not para.bad_gaps \
+                    and not method.is_current(slug, para):
                 problems.append(Problem("%s has neither an in-text citation nor a [MATERIAL GAP: ...] tag" % at,
                                         "in the body sections every paragraph rests on a cited source or says which "
                                         "evidence is missing; only the Introduction and Conclusion may frame",
@@ -760,7 +762,7 @@ def _draft_provenance(slug, doc, o, manifest):
 
 
 def gate_draft(slug):
-    """paper.md rules 1-11 (docs/DATABASE.md, paper.md) and the plan gate with a current human plan approval (12)."""
+    """paper.md rules 1-12 (docs/DATABASE.md, paper.md) and the plan gate with a current human plan approval (13)."""
     upstream = [Problem("plan gate: " + p.what, p.why, p.fix) for p in gate_plan(slug)]
     p = _approval_problem(slug, paths.run_dir(slug), "plan")
     if p:
@@ -785,6 +787,8 @@ def gate_draft(slug):
     if o is not None:
         problems += _draft_sections(doc, [s.name for s in o.sections] + [paper.DISCLOSURE, paper.REFERENCES])
     problems += _draft_evidence(slug, doc, o)
+    from ara import method  # method imports this module
+    problems += method.problems(slug, doc)  # rule 12
     if manifest:
         target = manifest["target_words"]
         if abs(doc.words - target) * 100 > target * DRAFT_WORDS_PCT:

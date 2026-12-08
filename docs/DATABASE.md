@@ -180,7 +180,9 @@ A gap stays tagged: [MATERIAL GAP: no study measured X]
 ```
 Parsed by `ara/paper.py`: UTF-8 (a BOM is allowed), CRLF read as LF. A quote link is `<!-- q:Q3 -->`, one id per
 comment; any other comment starting with `q:` is a Problem whose FIX gives `<!-- q:Q1 --> <!-- q:Q2 -->`; other comments
-are ignored. A link on a line of its own belongs to the paragraph above. Gap tags follow the outline's rules. A
+are ignored. A link on a line of its own belongs to the paragraph above. A comment `<!-- ara:method -->` (whitespace
+allowed inside) marks the paragraph it sits in, or the paragraph above, as the method paragraph; a second marker anywhere
+in paper.md is a Problem. Gap tags follow the outline's rules. A
 paragraph is a blank-line separated block of non-heading lines. A stray `# ` line inside a section stays in that section
 (its hash includes it) and counts as a second title. A heading is `#`s, a space, then text: a line of `#`s followed
 directly by text (`#Remote work…`, `##Results`) is a Problem naming the line. Only the `# ` title, comments and blank
@@ -222,7 +224,17 @@ whitespace stripped from each line, leading and trailing blank lines dropped, li
     run `python3 -m ara draft record <slug> "<Section>"` when the AI drafted the change, or stop and tell the user to
     run it with `--author user` when the user edited it (with drafting off, only the second). The Problem names the
     previous author; when it is the user, the FIX starts with "stop and ask the user".
-12. The plan gate passes in the same mode (its Problems are passed through prefixed `plan gate: `), and
+12. **The method paragraph.** `python3 -m ara method <slug>` prints one line of fixed copy built only from run data
+    (`ara/method.py`): the search source (OpenAlex, when screening.csv has search rows), every rq-brief search phrase in
+    `*…*`, run.json `year_from` to `year_to`, the PDFs supplied by the author (corpus rows), the brief's inclusion and
+    exclusion criteria, the PRISMA counts of `screening.counts` (identified, duplicates removed, screened, excluded with
+    each reason code, included), and what was read of the included papers (matrix.csv `evidence_from`: full text,
+    abstract only, or title alone). Quotation marks in the brief are dropped. It then prints `<!-- ara:method -->`. A
+    marked paragraph whose text equals a fresh render (whitespace normalised) is exempt from rule 6 and from integrity
+    NUMBER_IN_QUOTE and PARAGRAPH_CITED. A marked paragraph that differs (edited, or the run data changed since) is a
+    Problem whose FIX is to paste the output of `python3 -m ara method <slug>` again; it gets no exemption. An unmarked
+    copy gets none either.
+13. The plan gate passes in the same mode (its Problems are passed through prefixed `plan gate: `), and
     `approvals/plan.json` is a current human approval of the plan (inputs: the research inputs and outline.md).
 
 A section more than 25% away from its outline `Words:` is printed by `ara gate draft` as a `WARNING` line on stderr; it
@@ -274,8 +286,8 @@ The checks (`ara/integrity.py`):
 | CITE_MATCHES_REF | Every in-text citation of a body paragraph resolves (`apa.cite_keys` over the included papers) to a paper listed in References. |
 | REF_CITED | Every References entry is cited in the body. |
 | QUOTE_IN_SOURCE | Every linked `[Qn]` is in quotes.csv and found again now in its stored source text (`evidence.check_quotes`; a quotes.csv Problem with no quote id fails at `quotes.csv`). Every inline quotation (text in `"…"` or `“…”` of at least 3 words, a line break inside read as a space, one `,` or `.` just before the closing mark dropped because APA puts the citing sentence's comma or period there) is in one of its paragraph's linked quotes, matched after `evidence.normalise` on the quote boundary rules; a quotation in a paragraph with no link fails. A miss shows the closest passage and its ratio (`evidence.closest`). |
-| NUMBER_IN_QUOTE | In the body paragraphs of outline sections (not the title, headings, AI Use Disclosure or References), with citations (narrative `Smith (2020, p. 4)` and each citation part of a parenthetical, with at most a page locator after the year), DOIs, gap tags and comments removed, every number token appears in one of the paragraph's linked quotes on the quote boundary rules (R21). Other parts of a parenthetical and text after a citation's year stay: `(n = 1,500; Smith, 2020)` keeps 1,500, `(Smith, 2020, 63% of managers)` keeps 63%. A token is a whitespace-separated run holding a digit, split at `=`, `<`, `>`, `≤`, `≥`, `±`, outer brackets, quotation marks and end punctuation removed, with a glued unit or percent kept: `47%` matches `47%` but not `47 percent`, `3.5-point` and `1,200` match only themselves. A name is not a number: letters, an optional `-`, digits and optional `-word`s (`COVID-19`, `Q3`, `H1`, `Study2`, `CO2`, `pre-2020`). Any other run with a letter before its first digit is read from that digit (`n=1,200` → `1,200`, `p<.001` → `.001`, `US$4,000` → `4,000`, `hybrid/47%` → `47%`). A paragraph with a number and no link fails. Known limit: spelled-out numbers and numbers inside a name-shaped run are not checked. |
-| PARAGRAPH_CITED | Every paragraph of every outline section other than the first and the last has an in-text citation and links a quote from a paper it cites. |
+| NUMBER_IN_QUOTE | In the body paragraphs of outline sections (except a current method paragraph, draft rule 12) (not the title, headings, AI Use Disclosure or References), with citations (narrative `Smith (2020, p. 4)` and each citation part of a parenthetical, with at most a page locator after the year), DOIs, gap tags and comments removed, every number token appears in one of the paragraph's linked quotes on the quote boundary rules (R21). Other parts of a parenthetical and text after a citation's year stay: `(n = 1,500; Smith, 2020)` keeps 1,500, `(Smith, 2020, 63% of managers)` keeps 63%. A token is a whitespace-separated run holding a digit, split at `=`, `<`, `>`, `≤`, `≥`, `±`, outer brackets, quotation marks and end punctuation removed, with a glued unit or percent kept: `47%` matches `47%` but not `47 percent`, `3.5-point` and `1,200` match only themselves. A name is not a number: letters, an optional `-`, digits and optional `-word`s (`COVID-19`, `Q3`, `H1`, `Study2`, `CO2`, `pre-2020`). Any other run with a letter before its first digit is read from that digit (`n=1,200` → `1,200`, `p<.001` → `.001`, `US$4,000` → `4,000`, `hybrid/47%` → `47%`). A paragraph with a number and no link fails. Known limit: spelled-out numbers and numbers inside a name-shaped run are not checked. |
+| PARAGRAPH_CITED | Every paragraph of every outline section other than the first and the last (except a current method paragraph) has an in-text citation and links a quote from a paper it cites. |
 | GAPS_RESOLVED | paper.md has no `[MATERIAL GAP` tag in any case, anywhere (prose, comments, headings). |
 | RETRACTED_SOURCE | No cited or referenced DOI's library record has `retracted: true`. |
 | DISCLOSURE_PRESENT | With drafting on, `## AI Use Disclosure` equals run.json `disclosure.statement` (the draft gate's rule 10 helper, `gates.disclosure_problems`). |

@@ -9,6 +9,7 @@ from ara.outline import GAP, GAP_CASE, has_letter, scan_lines
 from ara.util import Problem
 
 QUOTE_LINK = re.compile(r"\s*q:\s*(Q\d+)\s*")  # the text between '<!--' and '-->'
+METHOD_MARK = re.compile(r"\s*ara:method\s*")  # marks the paragraph `ara method` rendered (ara/method.py)
 _WORD = re.compile(r"[^\W_]+(?:['’-][^\W_]+)*")
 DISCLOSURE = "AI Use Disclosure"
 REFERENCES = "References"
@@ -38,6 +39,7 @@ class Paragraph(object):
         self.links = []  # quote ids linked to this paragraph, in order
         self.gaps = []   # text of each well-formed [MATERIAL GAP: text]
         self.bad_gaps = []  # empty gap tags and gap tags in the wrong case
+        self.method = False  # carries an <!-- ara:method --> marker
 
     @property
     def text(self):
@@ -106,11 +108,12 @@ def parse(text):
     """A Paper from paper.md text (a leading BOM is dropped and CRLF read as LF). HTML comments are kept in a
     section's raw text (they are hashed) but are not prose. A comment 'q:Q3' is a quote link and attaches to the
     paragraph it sits in (a comment on a line of its own, to the paragraph above); another comment that starts with
-    'q:' is malformed."""
+    'q:' is malformed. A comment 'ara:method' marks its paragraph the same way; a second one is a Problem."""
     text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     paper = Paper()
     lines, paper.fences, _, paper.unclosed_comment = scan_lines(text.split("\n"))
     current, para = None, None
+    marks = []  # line number of every method marker
     for n, raw, vis, started, comments, fenced in lines:
         if not started and not fenced and raw.startswith("## ") and vis.startswith("## "):
             current, para = Section(vis[3:].strip(), n), None
@@ -143,11 +146,14 @@ def parse(text):
             continue
         if fenced:
             continue
-        links = []
+        links, marked = [], False
         for c in comments:
             m = QUOTE_LINK.fullmatch(c)
             if m:
                 links.append(m.group(1))
+            elif METHOD_MARK.fullmatch(c):
+                marks.append(n)
+                marked = True
             elif c.strip().startswith("q:"):
                 current.bad_links.append((n, c))
         current.links += links
@@ -156,6 +162,7 @@ def parse(text):
             target = para or (current.paragraphs[-1] if current.paragraphs else None)
             if target is not None:
                 target.links += links
+                target.method = target.method or marked
             continue
         if not vis.strip():
             para = None
@@ -168,6 +175,7 @@ def parse(text):
             current.paragraphs.append(para)
         para.lines.append(vis.strip())
         para.links += links
+        para.method = para.method or marked
     for s in paper.sections:
         for p in s.paragraphs:
             p.finish()
@@ -181,6 +189,12 @@ def parse(text):
                 "paper.md line %d: quote link <!--%s--> in '%s' is not one id" % (n, c, s.name),
                 "a quote link names exactly one quote, as <!-- q:Q3 -->, so the gate can match it to its paragraph",
                 LINK_FIX))
+    if len(marks) > 1:
+        paper.problems.append(Problem(
+            "paper.md has %d <!-- ara:method --> markers (lines %s), need at most 1"
+            % (len(marks), ", ".join(str(n) for n in marks)),
+            "the marker exempts one paragraph, the method paragraph, from the evidence and number checks",
+            "keep the marker only after the paragraph printed by: python3 -m ara method <slug>"))
     for n in paper.fences:
         paper.problems.append(Problem("paper.md line %d opens a code fence" % n,
                                       "the gate cannot read paragraphs inside a fenced block", "remove the code fence"))
