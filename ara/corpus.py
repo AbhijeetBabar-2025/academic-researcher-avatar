@@ -154,8 +154,14 @@ def _title_text(text):
     entities removed, '&' read as 'and', then the quote normaliser (MARKs kept, dash variants made '-'), then the
     spaces on either side of a '-' removed ("COVID- 19", "factors \u2013 How" as a PDF lays them out). Only titles are
     compared this way; quotes keep the quote normaliser as it is."""
+    return _DASH_SPACE.sub("-", _plain_text(text))
+
+
+def _plain_text(text):
+    """_title_text without closing up the spaces around a '-': a page is also matched this way, since a title followed
+    by a spaced dash ("Title \u2013 Journal" in a running head) runs into the next word once the dash is closed up."""
     from ara import evidence  # here, not at the top: evidence imports this module
-    return _DASH_SPACE.sub("-", evidence.normalise_marked(html.unescape(_TAG.sub("", text or "")).replace("&", " and ")))
+    return evidence.normalise_marked(html.unescape(_TAG.sub("", text or "")).replace("&", " and "))
 
 
 def screened_titles(rows):
@@ -194,10 +200,11 @@ def identify(pages, screened):
     - ("several", [doi, ...]): titles of more than one screened paper match.
     - ("unconfirmed", doi): no title matches, and page 1 shows a screened paper's DOI without its title.
     - ("doi", doi): no title matches, and page 1 shows the DOI of a paper not screened; ("none", ""): page 1 has none."""
-    head = _title_text("\n".join(pages[:TITLE_PAGES]))
+    first = "\n".join(pages[:TITLE_PAGES])
+    heads = (_title_text(first), _plain_text(first))
     m = DOI_RE.search(pages[0]) if pages else None
     shown = library.norm_doi(m.group(0)) if m else ""
-    hits = sorted(d for d, (pats, _) in screened.items() if any(p.search(head) for p in pats))
+    hits = sorted(d for d, (pats, _) in screened.items() if any(p.search(h) for p in pats for h in heads))
     if len(hits) > 1:
         return "several", hits
     if hits:
@@ -206,7 +213,7 @@ def identify(pages, screened):
         return "none", ""
     shown = max((d for d in screened if _own(shown, d)), key=len, default=shown)
     if shown in screened:
-        return ("paper", shown) if any(p.search(head) for p in screened[shown][1]) else ("unconfirmed", shown)
+        return ("paper", shown) if any(p.search(h) for p in screened[shown][1] for h in heads) else ("unconfirmed", shown)
     return "doi", shown
 
 

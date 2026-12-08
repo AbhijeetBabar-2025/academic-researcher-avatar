@@ -849,6 +849,19 @@ class AttachFullTextTest(unittest.TestCase):
         self.assertIn("haapakangas.pdf: full text for 10.5555/haapakangas", out)
         self.assertEqual(len(screening.load("my-paper")), 2)
 
+    def test_title_followed_by_a_spaced_dash_still_matches(self):
+        # a running head "Title – Journal": closing up the dash runs the title into the next word
+        self.screened(("10.5555/burnout", "Burnout among remote software workers"),
+                      ("10.5555/trust", "Hybrid schedules and team trust"))
+        self.pdf("burnout.pdf", ["Burnout among remote software workers – Journal of Work\nWe surveyed 300 staff."])
+        self.pdf("trust.pdf", ["Hybrid schedules and team trust - Work Studies\ndoi: 10.5555/trust"])
+        sha = self.csv_sha()
+        out = self.scan()
+        self.assertIn("burnout.pdf: full text for 10.5555/burnout", out)
+        self.assertIn("trust.pdf: full text for 10.5555/trust", out)
+        self.assertNotIn("NO_DOI", out)
+        self.assertEqual(self.csv_sha(), sha)
+
     def test_closing_up_a_spaced_dash_does_not_loosen_a_short_title(self):
         # "Work - life balance" is two words once the dash is closed up: too short to find a paper by its title
         self.screened(("10.5555/wlb", "Work - life balance"), ("10.5555/sc", "Self-care"))
