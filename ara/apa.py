@@ -124,7 +124,9 @@ def cite_keys(records):
     return {(author_key(r)[0], year_of(r) + sfx.get(r["doi"], "")): r["doi"] for r in records}
 
 
-def reference(r, suffix=""):
+def reference_parts(r, suffix=""):
+    """The APA reference of r as [(text, italic)]: the journal and the volume are italic. reference() joins them,
+    and the export renders them, so `ara apa` and the exported paper print the same text."""
     title = r.get("title_override") or sentence_case(r["title"])
     end = "" if title.endswith(("?", "!", ".")) else "."
     who = apa_authors(r["authors"])
@@ -132,12 +134,23 @@ def reference(r, suffix=""):
         lead = "%s%s (%s). %s%s" % (who, "" if who.endswith(".") else ".", year_of(r) + suffix, title, end)
     else:
         lead = "%s%s (%s)." % (title, end, year_of(r) + suffix)
-    src = "*%s*" % html.unescape(r["journal"]) if r.get("journal") else ""
+    src = [(html.unescape(r["journal"]), True)] if r.get("journal") else []
     if r.get("volume"):
-        src += ", *%s*" % r["volume"] + ("(%s)" % r["issue"] if r.get("issue") else "")
+        src += [(", ", False), ("%s" % r["volume"], True)] + ([("(%s)" % r["issue"], False)] if r.get("issue") else [])
     if r.get("pages"):
-        src += ", " + r["pages"].replace("-", "–")
-    return "%s %s. https://doi.org/%s" % (lead, src, r["doi"]) if src else "%s https://doi.org/%s" % (lead, r["doi"])
+        src.append((", " + r["pages"].replace("-", "–"), False))
+    tail = (". https://doi.org/%s" if src else " https://doi.org/%s") % r["doi"]
+    out = []
+    for text, italic in [(lead + " " if src else lead, False)] + src + [(tail, False)]:
+        if out and not italic and not out[-1][1]:  # neighbouring plain parts read as one
+            out[-1] = (out[-1][0] + text, False)
+        else:
+            out.append((text, italic))
+    return out
+
+
+def reference(r, suffix=""):
+    return "".join("*%s*" % text if italic else text for text, italic in reference_parts(r, suffix))
 
 
 def sort_key(r):

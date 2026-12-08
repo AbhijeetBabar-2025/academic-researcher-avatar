@@ -124,16 +124,17 @@ def cmd_refs(args):
     if not dois:
         raise Problem("run %s has no included papers" % args.slug, "references are generated from the included rows of screening.csv",
                       "screen the papers, then run: python3 -m ara prisma %s" % args.slug)
-    sfx = _suffixes(args.slug)
     if args.paper:
-        cited = paper.cited_dois(args.slug)
-        if not cited:
+        records = paper.reference_records(args.slug)
+        if not records:
             raise Problem("paper.md of %s cites no included paper" % args.slug,
                           "--paper lists the papers cited in the prose of paper.md, and found none",
                           "cite included papers as (Author, Year) in paper.md, then run this again")
-        dois = cited
-    for r in library.lookup(library.load(), dois):
-        print(apa.reference(r, sfx.get(r["doi"], "")))
+    else:
+        sfx = _suffixes(args.slug)
+        records = [(r, sfx.get(r["doi"], "")) for r in library.lookup(library.load(), dois)]
+    for r, suffix in records:
+        print(apa.reference(r, suffix))
     return 0
 
 

@@ -252,3 +252,15 @@ def cited_dois(slug, source=None):
     keys = apa.cite_keys(recs)
     cited = {keys[c] for c in citecheck.body_citations(paper.body_text(), {k[0] for k in keys}) if c in keys}
     return [r["doi"] for r in sorted(recs, key=apa.sort_key) if r["doi"] in cited]
+
+
+def reference_records(slug):
+    """[(record, a/b suffix)] of the papers paper.md cites, in APA order, with the suffixes assigned over every
+    included paper: what `ara refs <slug> --paper` prints and the export renders."""
+    included = screening.included_dois(slug)
+    if not included:
+        return []
+    recs = library.lookup(library.load(), included)
+    sfx = apa.suffixes(recs)
+    cited = set(cited_dois(slug))
+    return [(r, sfx.get(r["doi"], "")) for r in recs if r["doi"] in cited]
