@@ -291,7 +291,12 @@ from the current files and records (the report is stale: run `ara integrity` aga
 the gate, fail (each failure is then a Problem; the stored failures are not trusted), or when its verdict is not PASS.
 
 ### inbox/
-A plain folder under the run where /paper saves each sub-agent's JSON (`inbox/<role>.json`) before
+A plain folder under the run. `ara review packet <slug> --out` writes `inbox/packet.json` (atomically, and prints its
+absolute path): the packet the reviewers and the editor read with the Read tool. It is the JSON of `ara review packet`,
+indented by 2; each paper `text` is a list of strings (a body paragraph or the title cut into pieces of at most 1000
+characters of JSON that join back into it; References, AI Use Disclosure and other non-body sections one line per item),
+`outline` is outline.md one line per item, and any other string over 1000 characters of JSON is a list of pieces, so no
+line of the file passes 2000 characters. /paper saves each sub-agent's JSON (`inbox/<role>.json`) here before
 `ara review record` reads it. `record` takes any file path: the file holds only one JSON object (a leading UTF-8 BOM is
 accepted; any other text after the object is refused).
 
@@ -308,16 +313,20 @@ non-empty `text` of at most 1000 characters and a `location` from `ara review pa
 
 The stored `<role>.json` is `{role, round: 1, paper_sha256, ts, scores, summary, comments: [{id, location,
 severity, text}]}`, with `id` = `<role>-<n>` from 1 (`r1-3`); the summary and comment text are stored verbatim
-(whitespace is collapsed only in `<role>.md`). `<role>.md` is a heading,
+(whitespace is collapsed, and control characters removed, only in `<role>.md`). `<role>.md` is a heading,
 a scores table, the summary and one line per comment, `- **<id>** (<severity>) <location>: <text>`. `record` refuses
 while `ara gate integrity` has Problems (prefixed `integrity gate: `). Recording a role again first deletes
 `decision.json` and `decision.md`, then replaces both files.
 
 ### review-N/rejects.jsonl (append-only)
-One line `{ts, role, what}` per review that `ara review record` refused (unreadable file, not JSON or nested too deep,
+One line `{ts, role, what}` per review that `ara review record` refused (not UTF-8, not JSON or nested too deep,
 text after the JSON, or a schema Problem), and one line `{ts, role, recorded: true, sha256}` per successful record,
-where `sha256` is the hash of the `<role>.json` bytes it just wrote. Readers that count refusals skip lines without
-`what`. A refusal because the integrity gate fails is not logged: the reviewer's output was not at fault. When a role
+where `sha256` is the hash of the `<role>.json` bytes it just wrote. Readers read the file as bytes and decode and parse
+each line on its own; a line that is not UTF-8 or not a JSON object (a torn append, a forged or deeply nested line) is
+skipped. Of the role's other lines, a `recorded: true` line resets the refusal count and every other line counts as one
+refusal; the role's last `recorded` line gives the sha256. A new line is written after a newline, so it never joins a
+torn last line. A refusal because the integrity gate fails is not logged, nor is a missing or unreadable file (a
+mistyped path): the reviewer's output was not at fault. When a role
 has 2 refusals since its last successful record, `record` prints `STOP: <role> review was refused twice; ask the user`
 on stdout (as the integrity STOP line) after the Problem.
 
@@ -350,7 +359,8 @@ whole token (`r1-2`, with no letter, digit, `_` or `-` right before or after it,
   (rejects.jsonl included) back each other up;
 - when a stored review fails `validate` again.
 
-`decision.md` shows the decision, the floor and its reasons, the rationale and a table of every role's scores. `decide`
+`decision.md` shows the decision, the floor and its reasons, the rationale (control characters other than newline
+removed; decision.json keeps it as given) and a table of every role's scores. `decide`
 writes decision.md first, then decision.json, so decision.json never exists without its .md.
 
 `ara gate review <slug>` passes when:

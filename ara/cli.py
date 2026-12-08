@@ -19,7 +19,8 @@
   integrity <slug>        the nine integrity checks of paper.md; writes integrity-1.json/.md (exit 1 on FAIL)
   integrity pairs <slug>  JSON of each linked paragraph and its quotes (what the integrity-checker reads)
   integrity notes <slug> <file>   store the checker's [{location, judgement, note}]; the verdict never changes
-  review packet <slug>    JSON of everything a reviewer may read (intake, paper paragraphs, outline, matrix, notes)
+  review packet <slug> [--out]   JSON of everything a reviewer may read (intake, paper, outline, matrix, notes);
+                          --out writes it to runs/<slug>/inbox/packet.json and prints that path
   review record <slug> <role> <file>   validate a reviewer's JSON and store review-1/<role>.json/.md
   review status <slug> [--json]        which roles are recorded, and the stored decision and floor
   review decide <slug> <file>          check the editor's decision against the floor; write decision.json/.md
@@ -359,7 +360,10 @@ def cmd_integrity(args):
 
 def cmd_review(args):
     if args.review_cmd == "packet":
-        print(json.dumps(review.packet(args.slug), ensure_ascii=False, indent=2))
+        if args.out:
+            print(review.write_packet(args.slug))
+        else:
+            print(json.dumps(review.packet(args.slug), ensure_ascii=False, indent=2))
         return 0
     if args.review_cmd == "record":
         try:
@@ -489,7 +493,9 @@ def main(argv=None):
     it.add_argument("words", nargs="+", metavar="args")
     rv = sub.add_parser("review")
     rvsub = rv.add_subparsers(dest="review_cmd", required=True)
-    rvsub.add_parser("packet").add_argument("slug")
+    rp = rvsub.add_parser("packet")
+    rp.add_argument("slug")
+    rp.add_argument("--out", action="store_true")
     rr = rvsub.add_parser("record")
     rr.add_argument("slug")
     rr.add_argument("role", choices=review.ROLES)

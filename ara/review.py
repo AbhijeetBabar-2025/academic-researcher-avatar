@@ -39,6 +39,10 @@ DECISION_KEYS = ("round", "decision", "ts", "paper_sha256", "floor", "floor_reas
 MAX_RATIONALE = 3000
 MAJOR_COMMENTS = 3
 STORED_ONLY = ("round", "paper_sha256", "ts")  # added by validate; stripped before a stored review is re-validated
+PACKET = "packet.json"
+MAX_PIECE = 1000  # characters of JSON per text piece in packet.json
+MAX_LINE = 2000  # no packet.json line is longer, so the Read tool never cuts one
+_CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]")  # C0 but newline, DEL and C1: none may reach a terminal
 _COMMENT_ID = re.compile(r"(?<![\w-])(?:%s)-\d+(?![\w-])" % "|".join(re.escape(r) for r in ROLES))
 
 
@@ -54,25 +58,62 @@ def _now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _visible(section):
-    return " ".join(" ".join(ln.split()) for ln in section.visible if ln.strip())
+def _encoded(ch):
+    return len(json.dumps(ch, ensure_ascii=False)) - 2
+
+
+def pieces(text):
+    """text cut into pieces of at most MAX_PIECE characters once JSON-encoded, after a space where there is one in
+    the second half of a piece; "".join(pieces(text)) == text, and "" gives []."""
+    out = []
+    while text:
+        size, n = 2, 0
+        while n < len(text) and size + _encoded(text[n]) <= MAX_PIECE:
+            size += _encoded(text[n])
+            n += 1
+        if n < len(text):
+            space = text.rfind(" ", n // 2, n)
+            n = space + 1 if space >= 0 else n
+        out.append(text[:n])
+        text = text[n:]
+    return out
+
+
+def _lines(lines):
+    """Lines as packet items: each line whitespace-collapsed, empty ones dropped, a long one cut into pieces."""
+    return [p for ln in lines if ln.strip() for p in pieces(" ".join(ln.split()))]
+
+
+def _short(value):
+    """value with every string longer than MAX_PIECE (once encoded) replaced by its pieces."""
+    if isinstance(value, dict):
+        return {k: _short(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_short(v) for v in value]
+    if isinstance(value, str) and len(json.dumps(value, ensure_ascii=False)) > MAX_PIECE:
+        return pieces(value)
+    return value
 
 
 def packet(slug):
     """Everything a reviewer may read, as one JSON object: the intake, paper.md as {location, text} (the body paragraphs
     at their integrity locations, plus Title, AI Use Disclosure and References), the section names, outline.md, the
-    matrix rows and the integrity checker's advisory notes."""
+    matrix rows and the integrity checker's advisory notes. Each text is a list of short strings, so packet.json has
+    no long line: a paragraph or the title is cut into pieces that join back into it; the other sections and the
+    outline give one item per line (one reference per item; a line over MAX_PIECE is cut); any other long text is a
+    list of pieces too."""
     m = run.load(slug)
     doc = paper.read(slug)
     d = paths.run_dir(slug)
-    body = [{"location": integrity._where(s, i), "text": p.text} for s, i, p in integrity._paragraphs(doc)]
-    tail = [{"location": s.name, "text": _visible(s)} for s in doc.sections if paper.norm(s.name) in paper.NOT_BODY]
-    title = [{"location": "Title", "text": t} for t in doc.titles[:1]]
+    body = [{"location": integrity._where(s, i), "text": pieces(p.text)} for s, i, p in integrity._paragraphs(doc)]
+    tail = [{"location": s.name, "text": _lines(s.visible)} for s in doc.sections
+            if paper.norm(s.name) in paper.NOT_BODY]
+    title = [{"location": "Title", "text": pieces(t)} for t in doc.titles[:1]]
     try:
         with open(outline.path(slug), encoding="utf-8") as f:
-            outline_text = f.read()
+            outline_lines = [p for ln in f.read().splitlines() for p in pieces(ln)]
     except OSError:
-        outline_text = ""
+        outline_lines = []
     mpath = os.path.join(d, "matrix.csv")
     try:
         with open(mpath, encoding="utf-8", newline="") as f:
@@ -87,14 +128,25 @@ def packet(slug):
             notes = json.load(f).get("checker_notes") or []
     except (OSError, ValueError, AttributeError):
         notes = []  # record refuses until the integrity gate passes, which needs a valid report
-    return {"round": ROUND,
-            "intake": {"topic": m.get("topic", ""), "angle": m.get("angle", ""), "audience": m.get("audience", ""),
-                       "paper_type": m.get("paper_type", ""), "length": m.get("target_words")},
-            "paper": title + body + tail,
-            "sections": [s.name for s in doc.sections],
-            "outline": outline_text,
-            "matrix": matrix,
-            "checker_notes": notes}
+    return _short({"round": ROUND,
+                   "intake": {"topic": m.get("topic", ""), "angle": m.get("angle", ""),
+                              "audience": m.get("audience", ""), "paper_type": m.get("paper_type", ""),
+                              "length": m.get("target_words")},
+                   "paper": title + body + tail,
+                   "sections": [s.name for s in doc.sections],
+                   "outline": outline_lines,
+                   "matrix": matrix,
+                   "checker_notes": notes})
+
+
+def write_packet(slug):
+    """Write packet(slug) to workspace/runs/<slug>/inbox/packet.json, where the reviewers and the editor read it with
+    the Read tool, and return its path. Pretty-printed, so no line passes MAX_LINE."""
+    data = packet(slug)
+    path = os.path.join(paths.run_dir(slug), "inbox", PACKET)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    write_atomic(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n", "inbox/%s of %s" % (PACKET, slug))
+    return path
 
 
 def locations(slug):
@@ -178,23 +230,47 @@ def validate(slug, role, data):
             "scores": {c: scores[c] for c in CRITERIA[role]}, "summary": data["summary"], "comments": clean}
 
 
+def _shown(text):
+    """text for a .md file: no control character but newline, so `cat` of the file cannot drive the terminal."""
+    return _CONTROL.sub("", text)
+
+
+def _one_line(text):
+    return _shown(" ".join(text.split()))
+
+
 def markdown(stored):
     out = ["# Review: %s" % stored["role"], "", "| Criterion | Score |", "|---|---|"]
     out += ["| %s | %d |" % (c, v) for c, v in stored["scores"].items()]
-    out += ["", " ".join(stored["summary"].split()), "", "## Comments", ""]
-    out += ["- **%s** (%s) %s: %s" % (c["id"], c["severity"], c["location"], " ".join(c["text"].split()))
+    out += ["", _one_line(stored["summary"]), "", "## Comments", ""]
+    out += ["- **%s** (%s) %s: %s" % (c["id"], c["severity"], _one_line(c["location"]), _one_line(c["text"]))
             for c in stored["comments"]] or ["None."]
     return "\n".join(out) + "\n"
 
 
-def _read(path, who="reviewer"):
-    """The JSON object in the file at path: a leading BOM is dropped; text after the JSON is refused."""
+def _load(path, who="reviewer"):
+    """The bytes of the file at path. A missing or unreadable file is the caller's mistake (a mistyped path), not the
+    reviewer's, so record raises it before anything is logged."""
     kind = "decision" if who == "editor" else "review"
-    fix = "save only the %s's JSON object to %s, then run this again" % (who, path)
     try:
         with open(path, "rb") as f:
-            text = f.read().decode("utf-8")
-    except (OSError, UnicodeDecodeError) as e:
+            return f.read()
+    except OSError as e:
+        raise Problem("cannot read the %s file %s" % (kind, path), str(e),
+                      "check the path: save the %s's JSON to that file with the Write tool, or pass the file it was "
+                      "saved to, then run this again" % who)
+
+
+def _read(path, who="reviewer", raw=None):
+    """The JSON object in the file at path (or in raw, its bytes): a leading BOM is dropped; text after the JSON is
+    refused."""
+    kind = "decision" if who == "editor" else "review"
+    fix = "save only the %s's JSON object to %s, then run this again" % (who, path)
+    if raw is None:
+        raw = _load(path, who)
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as e:
         raise Problem("cannot read the %s in %s" % (kind, path), str(e), fix)
     text = text.lstrip("﻿").strip()
     try:
@@ -210,45 +286,50 @@ def _read(path, who="reviewer"):
 def _log(slug, line):
     d = review_dir(slug)
     os.makedirs(d, exist_ok=True)
-    with open(os.path.join(d, REJECTS), "a", encoding="utf-8") as f:
-        f.write(json.dumps(dict(line, ts=_now()), ensure_ascii=False, sort_keys=True) + "\n")
+    text = json.dumps(dict(line, ts=_now()), ensure_ascii=False, sort_keys=True) + "\n"
+    with open(os.path.join(d, REJECTS), "a+b") as f:
+        f.seek(0, os.SEEK_END)
+        if f.tell():
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":  # a torn last line: end it, so this line is not glued onto it
+                text = "\n" + text
+        f.write(text.encode("utf-8"))
+
+
+def _entries(slug, role):
+    """The parsed lines of rejects.jsonl for role, in order. Each line is decoded on its own, and one that is not
+    UTF-8 or not a JSON object (a torn append, a forged line) is skipped, so it cannot block the round."""
+    try:
+        with open(os.path.join(review_dir(slug), REJECTS), "rb") as f:
+            lines = f.read().split(b"\n")
+    except OSError:
+        return []
+    out = []
+    for ln in lines:
+        try:
+            entry = json.loads(ln.decode("utf-8"))
+            if entry.get("role") == role:
+                out.append(entry)
+        except (UnicodeDecodeError, ValueError, AttributeError, RecursionError):
+            continue
+    return out
 
 
 def rejects(slug, role):
     """How many times record refused role's review since its last successful record in this round (a success logs
     {ts, role, recorded: true}, so a later attempt gets a fresh regenerate-once-then-ask count)."""
-    try:
-        with open(os.path.join(review_dir(slug), REJECTS), encoding="utf-8") as f:
-            lines = f.read().splitlines()
-    except OSError:
-        return 0
     n = 0
-    for ln in lines:
-        try:
-            entry = json.loads(ln)
-            if entry.get("role") != role:
-                continue
-        except (ValueError, AttributeError):
-            continue
+    for entry in _entries(slug, role):
         n = 0 if entry.get("recorded") is True else n + 1
     return n
 
 
 def recorded_sha(slug, role):
     """The sha256 on role's last {recorded: true} line in rejects.jsonl (None without one): the bytes record wrote."""
-    try:
-        with open(os.path.join(review_dir(slug), REJECTS), encoding="utf-8") as f:
-            lines = f.read().splitlines()
-    except (OSError, UnicodeDecodeError):
-        return None
     sha = None
-    for ln in lines:
-        try:
-            entry = json.loads(ln)
-            if entry.get("role") == role and entry.get("recorded") is True:
-                sha = entry.get("sha256")
-        except (ValueError, AttributeError):
-            continue
+    for entry in _entries(slug, role):
+        if entry.get("recorded") is True:
+            sha = entry.get("sha256")
     return sha
 
 
@@ -258,8 +339,9 @@ def stop_line(role):
 
 def record(slug, role, path):
     """Validate the review JSON in path for role and store review-1/<role>.json and .md; the stored form is returned.
-    Refuses while the integrity gate has Problems. A refused review is logged in rejects.jsonl (raised as Refused).
-    Recording a role again replaces its files and removes decision.json and decision.md."""
+    Refuses while the integrity gate has Problems. A refused review is logged in rejects.jsonl (raised as Refused); a
+    missing or unreadable file is a plain Problem, not logged. Recording a role again replaces its files and removes
+    decision.json and decision.md."""
     if role not in ROLES:
         raise Problem("unknown review role %r" % role, "the review roles are fixed", "use one of: %s" % ", ".join(ROLES))
     problems = gates.run_gate("integrity", slug)
@@ -269,8 +351,9 @@ def record(slug, role, path):
             if len(problems) > 1 else ""
         raise Problem("integrity gate: " + p.what, "review starts only after integrity gate 1 passes; " + p.why,
                       p.fix + more)
+    raw = _load(path)
     try:
-        stored = validate(slug, role, _read(path))
+        stored = validate(slug, role, _read(path, raw=raw))
     except Problem as p:
         _log(slug, {"role": role, "what": p.what})
         raise Refused(p.what, p.why, p.fix)
@@ -418,7 +501,7 @@ def decision_markdown(d):
            "Decision: **%s**. The reviews set the floor at **%s**; the editor may choose it or anything stricter."
            % (label, LABELS[d["floor"]]), "", "## Why the floor is %s" % LABELS[d["floor"]], ""]
     out += ["- %s" % r for r in d["floor_reasons"]] or ["- No comments, and every score is 4 or 5."]
-    out += ["", "## Rationale", "", d["rationale"].strip(), "", "## Scores", "",
+    out += ["", "## Rationale", "", _shown(d["rationale"]).strip(), "", "## Scores", "",
             "| Role | Criterion | Score |", "|---|---|---|"]
     out += ["| %s | %s | %d |" % (r["role"], c, v) for r in d["reviews"] for c, v in r["scores"].items()]
     return "\n".join(out) + "\n"

@@ -1,13 +1,15 @@
 import contextlib
+import csv
 import hashlib
 import io
 import json
 import os
+import re
 import tempfile
 import unittest
 from unittest import mock
 
-from ara import cli, paper, review
+from ara import cli, integrity, paper, review
 from ara.util import Problem
 from tests.fixtures.draft import record_all, write_paper
 from tests.fixtures.integrity import make_golden
@@ -98,6 +100,7 @@ class ReviewTest(unittest.TestCase):
         code, out, err = self.cli("review", "record", SLUG, "r2", self.put("r2", fixture("r2")))
         self.assertEqual(code, 0, err)
         self.assertIn("r2", out)
+        self.assertTrue(out.strip().endswith(" " + os.path.join(self.rdir, "r2.md")), out)  # absolute: /paper passes it on
         code, out, err = self.cli("review", "status", SLUG, "--json")
         self.assertEqual(code, 0, err)
         st = json.loads(out)
@@ -193,6 +196,20 @@ class ReviewTest(unittest.TestCase):
         with self.assertRaises(Problem):
             review.record(SLUG, "r1", os.path.join(self.inbox, "nope.json"))
 
+    def test_missing_or_unreadable_inbox_file_is_not_a_refusal(self):
+        for path in (os.path.join(self.inbox, "nope.json"), self.inbox):  # a typo, then a folder
+            for _ in range(2):
+                code, out, err = self.cli("review", "record", SLUG, "r1", path)
+                self.assertEqual(code, 1)
+                self.assertIn("WHAT:", err)
+                self.assertNotIn("Traceback", err)
+                self.assertNotIn("STOP", out + err)
+            with self.assertRaises(Problem) as cm:
+                review.record(SLUG, "r1", path)
+            self.assertNotIsInstance(cm.exception, review.Refused)
+        self.assertEqual(review.rejects(SLUG, "r1"), 0)
+        self.assertFalse(os.path.exists(os.path.join(self.rdir, "rejects.jsonl")))
+
     # integrity first
     def test_record_refused_while_integrity_gate_fails(self):
         with open(paper.path(SLUG), encoding="utf-8") as f:
@@ -285,6 +302,28 @@ class ReviewTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "pwned1")))
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "pwned2")))
 
+    def test_control_characters_never_reach_the_markdown(self):
+        esc = "\x1b[2J\x1b]0;owned\x07\x9b31m\x00\x7f\r"
+        def evil(role, d):
+            d["summary"] = esc + d["summary"]
+            if d["comments"]:
+                d["comments"][0]["text"] = "Fix this" + esc + " now"
+        self.record_round(evil)
+        self.assertEqual(self.stored("r1")["comments"][0]["text"], "Fix this" + esc + " now")  # stored as given
+        rationale = "First line r1-1." + esc + "\nSecond line devils-advocate-1."
+        self.decide("minor", rationale)
+        bad = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]")
+        for name in [r + ".md" for r in review.ROLES] + ["decision.md"]:
+            with open(os.path.join(self.rdir, name), encoding="utf-8", newline="") as f:
+                md = f.read()
+            self.assertIsNone(bad.search(md), "%s holds %r" % (name, bad.findall(md)))
+        with open(os.path.join(self.rdir, "r1.md"), encoding="utf-8") as f:
+            self.assertIn("Fix this[2J]0;owned31m now", f.read())
+        with open(os.path.join(self.rdir, "decision.md"), encoding="utf-8") as f:
+            self.assertIn("First line r1-1.[2J]0;owned31m\nSecond line devils-advocate-1.", f.read())
+        self.assertEqual(self.decision_data()["rationale"], rationale)  # decision.json keeps it as given
+        self.assertEqual(review.gate(SLUG), [])
+
     # packet and locations
     def test_packet(self):
         pk = review.packet(SLUG)
@@ -297,7 +336,11 @@ class ReviewTest(unittest.TestCase):
             self.assertIn(loc, locs)
         self.assertNotIn("<!--", json.dumps(pk["paper"]))
         self.assertEqual(pk["sections"][:4], ["Introduction", "Satisfaction", "Isolation", "Conclusion"])
-        self.assertIn("Satisfaction", pk["outline"])
+        self.assertIn("## Satisfaction", pk["outline"])  # outline.md as a list of lines
+        self.assertTrue(all(isinstance(p["text"], list) for p in pk["paper"]))
+        refs = next(p["text"] for p in pk["paper"] if p["location"] == "References")
+        self.assertEqual(len(refs), 2)  # one item per reference
+        self.assertTrue(refs[0].startswith("Jones, B. (2021)."), refs)
         self.assertTrue(pk["matrix"] and isinstance(pk["matrix"][0], dict) and "doi" in pk["matrix"][0])
         self.assertEqual(pk["checker_notes"], [])
         self.assertTrue(set(locs) <= review.locations(SLUG))
@@ -308,6 +351,61 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out), review.packet(SLUG))
         self.assertIn("¶", out)
+
+    def packet_lines(self):
+        """Write the packet with the CLI; (printed path, its lines)."""
+        code, out, err = self.cli("review", "packet", SLUG, "--out")
+        self.assertEqual(code, 0, err)
+        path = out.strip()
+        self.assertEqual(path, os.path.join(self.d, "inbox", "packet.json"))
+        self.assertTrue(os.path.isabs(path))
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        self.assertEqual(json.loads(text), review.packet(SLUG))
+        self.assertEqual(sorted(os.listdir(os.path.dirname(path))), ["packet.json"])  # no temporary file left
+        return path, text.splitlines()
+
+    def assert_short_lines(self, lines):
+        longest = max(len(ln) for ln in lines)
+        self.assertLessEqual(longest, review.MAX_LINE, "a packet.json line has %d characters" % longest)
+
+    def test_cli_packet_out_writes_the_inbox_file(self):
+        _, lines = self.packet_lines()
+        self.assert_short_lines(lines)
+        pk = review.packet(SLUG)
+        doc = paper.read(SLUG)
+        body = {integrity._where(s, i): p.text for s, i, p in integrity._paragraphs(doc)}
+        self.assertTrue(any(len(t) > review.MAX_PIECE for t in body.values()))  # the fixture has long paragraphs
+        for p in pk["paper"]:
+            if p["location"] in body:
+                self.assertEqual("".join(p["text"]), body[p["location"]])  # pieces join back to the paragraph
+                self.assertTrue(all(len(json.dumps(t, ensure_ascii=False)) <= review.MAX_PIECE for t in p["text"]))
+
+    def test_packet_lines_stay_short_for_long_text(self):
+        long_para = " ".join("word%d" % n for n in range(1500))  # over 8000 characters
+        self.assertGreater(len(long_para), 8000)
+        unbroken = "x" * 9000 + '"\\' * 500  # no space to cut at; quotes and backslashes double when encoded
+        with open(paper.path(SLUG), encoding="utf-8") as f:
+            text = f.read()
+        write_paper(SLUG, text.replace("Future work should follow newcomers over several years.",
+                                       "Future work should follow newcomers. " + long_para + " " + unbroken, 1))
+        with open(os.path.join(self.d, "outline.md"), "a", encoding="utf-8") as f:
+            f.write("- " + long_para + "\n")
+        mpath = os.path.join(self.d, "matrix.csv")
+        with open(mpath, encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        rows[0]["key_findings"] = long_para
+        with open(mpath, "w", encoding="utf-8", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(rows[0]))
+            w.writeheader()
+            w.writerows(rows)
+        _, lines = self.packet_lines()
+        self.assert_short_lines(lines)
+        pk = review.packet(SLUG)
+        para = next(p["text"] for p in pk["paper"] if p["location"] == "Conclusion ¶2")
+        self.assertEqual("".join(para), "Future work should follow newcomers. " + long_para + " " + unbroken)
+        self.assertEqual("".join(pk["matrix"][0]["key_findings"]), long_para)
+        self.assertIn("- " + long_para, "".join(pk["outline"]))  # a long outline line is cut into several items
 
     def test_packet_bad_matrix_is_a_problem(self):
         path = os.path.join(self.d, "matrix.csv")
@@ -526,6 +624,37 @@ class ReviewTest(unittest.TestCase):
             f.write("\n".join(lines) + "\n")
         self.assertIn(self.changed_msg("r2"), self.decide_refused("minor").what)
         self.assertTrue(any(self.changed_msg("r2") in w for w in self.whats()))
+
+    def test_torn_or_undecodable_rejects_line_does_not_block_the_round(self):
+        for role in review.ROLES[:2]:
+            self.record(role)
+        with open(os.path.join(self.rdir, "rejects.jsonl"), "ab") as f:
+            f.write('{"role": "r2", "what": "comment 1 names Intro ¶'.encode("utf-8")[:-1])  # torn inside ¶
+        bad = self.put("r2", None, raw="not json")
+        code, out, err = self.cli("review", "record", SLUG, "r2", bad)
+        self.assertEqual(code, 1)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(review.rejects(SLUG, "r2"), 1)  # the torn line is skipped, the new refusal counts
+        with open(os.path.join(self.rdir, "rejects.jsonl"), "ab") as f:
+            f.write(b'{"role": "r3", "what": "\xff\xfe"}\n')  # a whole line that is not UTF-8
+        for role in review.ROLES[2:]:
+            self.record(role)
+        self.assertEqual(review.rejects(SLUG, "r2"), 0)
+        self.decide("minor")
+        self.assertEqual(review.gate(SLUG), [])
+
+    def test_deeply_nested_rejects_line_is_skipped(self):
+        self.record_round()
+        with open(os.path.join(self.rdir, "rejects.jsonl"), "a", encoding="utf-8") as f:
+            f.write("[" * 100000 + "\n" + '{"role": "r1", "x": ' + "[" * 100000 + "\n")
+        self.assertEqual(review.rejects(SLUG, "r1"), 0)
+        self.assertIsNotNone(review.recorded_sha(SLUG, "r1"))
+        code, out, err = self.cli("review", "record", SLUG, "r1", self.put("r1", None, raw="not json"))
+        self.assertEqual(code, 1)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(review.rejects(SLUG, "r1"), 1)
+        self.decide("minor")
+        self.assertEqual(review.gate(SLUG), [])
 
     def test_gate_hand_edited_score(self):
         self.golden_round()

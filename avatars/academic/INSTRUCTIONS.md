@@ -102,12 +102,15 @@ commit it before approving (uncommitted changes are not used; scripts/ or kernel
   PASS, dispatch the read-only `integrity-checker` sub-agent, save its JSON as `checker-notes.json` in the run and run
   `python3 -m ara integrity notes <slug> <file>`. Its notes are advisory and never change the verdict; the gate is
   `python3 -m ara gate integrity <slug>`, then mark `stage-integrity` with `scripts/verify-feature.sh`.
-- Review stage: dispatch the five read-only reviewer sub-agents in parallel (`reviewer-journal-fit`, `reviewer-methods`,
-  `reviewer-domain`, `reviewer-writing`, `devils-advocate`; roles journal-fit, r1, r2, r3, devils-advocate). Save each
+- Review stage: write the packet once with `python3 -m ara review packet <slug> --out`, which prints the absolute path
+  of `inbox/packet.json`. Dispatch the five reviewer sub-agents in parallel (`reviewer-journal-fit`, `reviewer-methods`,
+  `reviewer-domain`, `reviewer-writing`, `devils-advocate`; roles journal-fit, r1, r2, r3, devils-advocate), each with
+  the slug and that path; they have only the Read tool. Save each
   JSON verbatim with the Write tool to `inbox/<role>.json` in the run and run `python3 -m ara review record <slug> <role> <file>`; on a
-  refusal dispatch that reviewer once more with the Problem, and on `STOP:` ask the user. Then the `editor` sub-agent's
-  JSON goes to `inbox/editor.json` and `python3 -m ara review decide <slug> <file>`, which refuses a decision lighter
-  than the floor. `review-1/` is written only by `ara review` (never by hand or shell); never write or soften a review
+  refusal dispatch that reviewer once more with the packet path and the Problem, and on `STOP:` ask the user. Then
+  dispatch the `editor` sub-agent with the slug, the packet path and the five `review-1/<role>.md` paths that the record
+  lines printed; its JSON goes to `inbox/editor.json` and `python3 -m ara review decide <slug> <file>`, which refuses a
+  decision lighter than the floor. `review-1/` is written only by `ara review` (never by hand or shell); never write or soften a review
   or decision yourself. The gate is `python3 -m ara gate review <slug>`; mark `stage-review`, tell the user the
   decision and its reasons in plain words, and stop (on `reject` the run ends there).
 - Data analysis: put scripts beside the run and write outputs with the code that made them, so every number
