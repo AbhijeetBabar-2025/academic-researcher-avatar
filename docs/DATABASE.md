@@ -232,14 +232,15 @@ whitespace stripped from each line, leading and trailing blank lines dropped, li
       run.json intake window, saying no filter was recorded. Search rows in screening.csv with no raw file, or a raw
       file that is not a search file, are a Problem;
     - the PDFs supplied by the author (corpus rows);
-    - the brief's inclusion and exclusion criteria: quotation marks dropped, the first letter lowercased unless the
-      first word is an acronym, year ranges with an en dash;
+    - the brief's inclusion and exclusion criteria: quotation marks dropped and year ranges with an en dash; their case
+      is never changed (a lowercased proper noun would be an error);
     - the PRISMA counts of `screening.counts`. Exclusions with a metadata code (`NO_DOI`, `RETRACTED`,
       `NOT_PEER_REVIEWED_VENUE`, `OUT_OF_RANGE`) are reported as automatic, apart from those excluded on title and
       abstract. Each reason is a plain label, by count, highest first;
     - what was read of the included papers (matrix.csv `evidence_from`: full text, abstract only, or title alone).
 
-    It then prints `<!-- ara:method -->`. A
+    The paragraph has no run-in label: the drafter pastes it under a `### Method` heading, the only label. It then
+    prints `<!-- ara:method -->`. A
     marked paragraph whose text equals a fresh render (whitespace normalised) is exempt from rule 6 and from integrity
     NUMBER_IN_QUOTE and PARAGRAPH_CITED. A marked paragraph that differs (edited, or the run data changed since) is a
     Problem whose FIX is to paste the output of `python3 -m ara method <slug>` again; it gets no exemption. An unmarked

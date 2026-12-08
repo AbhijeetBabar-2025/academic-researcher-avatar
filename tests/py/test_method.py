@@ -15,7 +15,7 @@ SLUG = "my-paper"
 MARKER = "<!-- ara:method -->"
 ABSTRACTS = "Only the abstracts of the included papers were read; no full text was read."
 WINDOW = ["from_publication_date:2015-01-01", "to_publication_date:2024-12-31"]
-SEARCH = ("Method. Records were identified by searching OpenAlex with 3 search queries (listed in the run's search log) "
+SEARCH = ("Records were identified by searching OpenAlex with 3 search queries (listed in the run's search log) "
           "for work published from 2015 to 2024.")
 SCREEN = ("Of 3 records identified, 0 duplicates were removed; 3 were screened on title and abstract, of which 1 was "
           "excluded (off topic, 1) and 2 were included.")
@@ -185,11 +185,16 @@ class MethodTest(unittest.TestCase):
         for code in screening.REASON_CODES:
             self.assertNotIn(code, self.render())
 
-    def test_brief_items_are_lowercased_with_en_dash_ranges(self):
+    def test_brief_items_keep_their_case_with_en_dash_ranges(self):
         self.brief("## Inclusion criteria\n- a\n",
-                   "## Inclusion criteria\n- Peer-reviewed studies published 2015-2024.\n- RCT designs\n- A survey\n")
-        self.assertIn("Inclusion criteria: peer-reviewed studies published 2015–2024; RCT designs; a survey.",
+                   "## Inclusion criteria\n- Peer-reviewed studies published 2015-2024.\n- RCT designs\n"
+                   "- English-language papers\n")
+        self.assertIn("Inclusion criteria: Peer-reviewed studies published 2015–2024; RCT designs; English-language "
+                      "papers.",
                       self.render())
+
+    def test_render_has_no_method_label(self):
+        self.assertFalse(self.render().startswith("Method."), self.render())  # the ### Method heading labels it
 
     def test_render_abstracts_only(self):
         self.assertTrue(self.render().endswith(" " + ABSTRACTS), self.render())

@@ -31,13 +31,11 @@ _SEARCH_FIX = "restore raw/ or re-run the search with: python3 -m ara search \"<
 
 def _items(lines):
     """Brief lines as list items: a leading '- ' and quotation marks removed, trailing '.' or ';' dropped, year ranges
-    with an en dash, and the first letter lowercased unless the first word holds another capital (an acronym)."""
+    with an en dash. The case is never changed: a lowercased proper noun would be an error."""
     out = []
     for ln in lines:
         item = re.sub(r"\s+", " ", _QUOTES.sub("", ln[2:] if ln.startswith("- ") else ln)).strip().rstrip(".;").strip()
         item = _RANGE.sub("\\1\u2013\\2", item)
-        if item and not re.search(r"[A-Z]", item.split(" ")[0][1:]):
-            item = item[0].lower() + item[1:]
         if item:
             out.append(item)
     return out
@@ -191,7 +189,7 @@ def render(slug):
                               else "%d duplicates were" % p["duplicates_removed"])
     if auto:
         removed += " and %s excluded automatically on their metadata%s" % (_were(sum(auto.values())), _reasons(auto))
-    out = ["Method.", found,
+    out = [found,  # no "Method." run-in: the ### Method heading above it is the label (D7)
            "Inclusion criteria: %s." % ("; ".join(f["inclusion"]) or "none stated"),
            "Exclusion criteria: %s." % ("; ".join(f["exclusion"]) or "none stated"),
            "Of %s identified, %s; %s screened on title and abstract, of which %s excluded%s and %s included." % (

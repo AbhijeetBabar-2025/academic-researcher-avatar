@@ -218,8 +218,9 @@ content when round 2 is still major, and passes the run only through integrity g
   - `test_cli_method_prints_paragraph_then_marker`: exit 0; the last line is `<!-- ara:method -->`.
 - [ ] **Step 2: Run** `python3 -m unittest tests.py.test_method -v`. Expected: FAIL (no module `ara.method`).
 - [ ] **Step 3: Implement.**
-  - `render` uses fixed copy, digits for numbers, and joins with `; `. It has no line breaks:
-    `Method. Records were identified by searching OpenAlex with <k> phrases (*p1*; *p2*) for work published from
+  - `render` uses fixed copy, digits for numbers, and joins with `; `. It has no line breaks and no `Method.` run-in
+    (the `### Method` heading is the only label, D7):
+    `Records were identified by searching OpenAlex with <k> phrases (*p1*; *p2*) for work published from
     <Y1> to <Y2>[, and <c> PDFs supplied by the author]. Inclusion criteria: <…>. Exclusion criteria: <…>. Of <i>
     records identified, <d> duplicates were removed, <s> were screened on title and abstract, <e> were excluded
     (<CODE n, …>), and <n> were included. <evidence sentence>`
