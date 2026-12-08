@@ -579,6 +579,21 @@ expect "allows Write of inbox/response-2.json" allow "$(file_call Write "$W/runs
 expect "allows a heredoc into inbox/response-2.json" allow "$(bash_call "cat > $IB/response-2.json <<'EOF2'
 {}
 EOF2")"
+echo "  academic-revise-shell: copy tools only in command position (fix round 3)"
+for sl in solar-install-uptake cp-study mv-ln-x rsync-ditto; do
+  expect "allows ara revise respond for slug $sl" allow "$(bash_call "$ARA revise respond $sl workspace/runs/$sl/inbox/response-1.json")"
+  expect "allows cat of the inbox response for slug $sl" allow "$(bash_call "cat workspace/runs/$sl/inbox/response-1.json")"
+done
+expect "allows ara revise respond under a /Users/u/cp-work/ path" allow "$(bash_call "$ARA revise respond x /Users/u/cp-work/workspace/runs/x/inbox/response-1.json")"
+expect "allows cat under a path segment named cp (/Users/u/cp/)" allow "$(bash_call "cat /Users/u/cp/workspace/runs/x/inbox/response-1.json")"
+expect "denies /bin/cp of inbox/response-1.json" deny "$(bash_call "/bin/cp $IB/response-1.json workspace/runs/x/")"
+expect "denies \\cp of inbox/response-1.json" deny "$(bash_call "\\cp $IB/response-1.json workspace/runs/x/")"
+expect "denies c''p of inbox/response-1.json" deny "$(bash_call "c''p $IB/response-1.json workspace/runs/x/")"
+expect "denies command cp of inbox/response-1.json" deny "$(bash_call "command cp $IB/response-1.json workspace/runs/x/")"
+expect "denies gmv of inbox/response-1.json" deny "$(bash_call "gmv $IB/response-1.json workspace/runs/x/")"
+expect "denies gln of inbox/response-1.json" deny "$(bash_call "gln $IB/response-1.json workspace/runs/x/")"
+expect "denies ginstall of inbox/response-1.json" deny "$(bash_call "ginstall $IB/response-1.json workspace/runs/x")"
+expect "denies cpio -p of inbox/response-1.json (here-string)" deny "$(bash_call "cpio -pd workspace/runs/x <<< $IB/response-1.json")"
 expect "allows rm of inbox/response-2.json" allow "$(bash_call "rm $IB/response-2.json")"
 echo "  academic-integrity-shell: more writers (fix round 1)"
 expect "denies sort -o onto the integrity history" deny "$(bash_call "sort -o workspace/runs/s/integrity-1.history.jsonl /tmp/f")"
