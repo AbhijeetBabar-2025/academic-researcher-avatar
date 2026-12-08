@@ -1,0 +1,201 @@
+"""The process record (ara/record.py, decisions F2, F6/D9): process-record.md rendered from the run's files only."""
+import json
+import os
+import re
+import shutil
+from unittest import mock
+
+from ara import citecheck, integrity, provenance, record, run
+from tests.fixtures import rounds
+from tests.py.test_gate_research import RECS, approve, write_csv
+from tests.py.test_review import SLUG, fixture
+from tests.py.test_revise import CONCL_2, CONCL_2_NEW, ReviseCase, entries
+
+HEADINGS = ["# Process record: Remote work and wellbeing", "## Stages", "## Approvals", "## Integrity checks",
+            "## Peer review", "## Revisions", "## Comments not answered (known limits)", "## Who wrote what",
+            "## What was read", "## Model use", "## AI use disclosure", "## Export"]
+EXPORTED = "Markdown only (Pandoc not installed): paper-final.md"
+TRANSCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fixtures", "transcript.jsonl")
+
+
+def section(text, heading):
+    """The lines under heading, up to the next ## heading."""
+    lines = text.split("\n")
+    start = lines.index(heading) + 1
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
+    return lines[start:end]
+
+
+class RecordTest(ReviseCase):
+    def setUp(self):
+        super().setUp()
+        # a raw search file as `ara search --run` writes it: method.facts checks screened searches against raw/
+        with open(os.path.join(self.d, "raw", "Q1-1.json"), "w", encoding="utf-8") as f:
+            json.dump({"source": "OpenAlex", "query": "one", "filters": [
+                "type:article", "has_doi:true", "title_and_abstract.search:one", "from_publication_date:2015-01-01",
+                "to_publication_date:2024-12-31"], "retrieved": "2026-01-01", "total_matches": 3, "results": []}, f)
+
+    def finalized(self, **over):
+        rounds.finalized(SLUG)
+        approve(self.d, "finalize", **over)
+
+    def render(self):
+        return record.render(SLUG, EXPORTED)
+
+    def test_render_is_deterministic(self):
+        self.finalized()
+        self.assertEqual(self.render(), self.render())
+
+    def test_headings_in_order(self):
+        self.finalized()
+        self.assertEqual([ln for ln in self.render().split("\n") if re.match(r"#{1,2} ", ln)], HEADINGS)
+        self.assertIn("Run my-paper", self.render().split("\n")[2])
+        self.assertIn("approved for export at 2026-01-01T00:00:00Z", self.render().split("\n")[2])
+
+    def test_stage_rows(self):
+        self.finalized()
+        rows = section(self.render(), "## Stages")
+        for stage in run.STAGES:
+            with self.subTest(stage):
+                mine = [r for r in rows if r.startswith("| %s |" % stage)]
+                self.assertEqual(len(mine), 1, rows)
+                self.assertTrue(mine[0].startswith("| %s | not started | PASS |" % stage), mine[0])
+        research = next(r for r in rows if r.startswith("| research |"))
+        self.assertIn("research-plan at 2026-01-01T00:00:00Z", research)
+        self.assertIn("research at 2026-01-01T00:00:00Z", research)
+        self.assertIn("no approval at this stage", next(r for r in rows if r.startswith("| draft |")))
+        self.assertIn("finalize at 2026-01-01T00:00:00Z", next(r for r in rows if r.startswith("| finalize |")))
+        self.assertNotIn("gate", " ".join(rows).lower())  # plain words for the Reader: "check"
+
+    def test_approval_history_listed(self):
+        self.finalized()
+        os.makedirs(os.path.join(self.d, "approvals", "history"))
+        shutil.move(os.path.join(self.d, "approvals", "research.json"),
+                    os.path.join(self.d, "approvals", "history", "research-20260102T000000Z.json"))
+        approve(self.d, "research", ts="2026-01-03T00:00:00Z", note="second look")
+        rows = [r for r in section(self.render(), "## Approvals") if r.startswith(("| research |", "| research (replaced) |"))]
+        self.assertEqual(len(rows), 2, rows)
+        self.assertIn("replaced", rows[0])
+        self.assertIn("2026-01-01T00:00:00Z", rows[0])
+        self.assertNotIn("replaced", rows[1])
+        self.assertIn("2026-01-03T00:00:00Z", rows[1])
+        self.assertIn("second look", rows[1])
+        # a second archive in the same second gets stage.sh's -<pid> suffix and still sorts after the first
+        hist = os.path.join(self.d, "approvals", "history", "plan-20260102T000000Z")
+        shutil.move(os.path.join(self.d, "approvals", "plan.json"), hist + ".json")
+        approve(self.d, "plan", ts="2026-01-02T00:00:00Z")
+        shutil.move(os.path.join(self.d, "approvals", "plan.json"), hist + "-4242.json")
+        approve(self.d, "plan", ts="2026-01-04T00:00:00Z")
+        plans = [r for r in section(self.render(), "## Approvals") if r.startswith("| plan")]
+        self.assertEqual([r.split(" | ")[:2] for r in plans], [["| plan (replaced)", "2026-01-01T00:00:00Z"],
+                                                               ["| plan (replaced)", "2026-01-02T00:00:00Z"],
+                                                               ["| plan", "2026-01-04T00:00:00Z"]])
+        stages = section(self.render(), "## Stages")
+        self.assertIn("second look", next(r for r in stages if r.startswith("| research |")))
+
+    def test_integrity_verdicts(self):
+        self.finalized()
+        lines = section(self.render(), "## Integrity checks")
+        self.assertIn("- Gate 1: PASS", lines)
+        self.assertIn("- Gate 2: PASS", lines)
+        for cid, _ in integrity.CHECKS:
+            self.assertEqual(len([ln for ln in lines if ln.startswith("| %s |" % cid)]), 1, cid)
+        self.assertIn("Regressions since gate 1: none", lines)
+
+    def test_review_rounds(self):
+        self.finalized()
+        lines = section(self.render(), "## Peer review")
+        one = next(i for i, ln in enumerate(lines) if ln.startswith("Round 1: major revision"))
+        two = next(i for i, ln in enumerate(lines) if ln.startswith("Round 2: minor revision"))
+        self.assertLess(one, two)
+        self.assertIn("| r1 | search_method | 1 |", lines[one:two])
+        self.assertNotIn("| r1 | search_method | 1 |", lines[two:])
+
+    def test_response_and_delta_counts(self):
+        self.finalized()
+        n = sum(len(fixture(r)["comments"]) for r in ("journal-fit", "r1", "r2", "r3", "devils-advocate"))
+        text = "\n".join(section(self.render(), "## Revisions"))
+        self.assertIn("Round 1: 1 changed, %d declined" % (n - 1), text)
+        self.assertIn("1 changed, 0 added, 0 removed", text)
+        self.assertIn("Round 2: no response was recorded", text)
+
+    def ids(self):
+        lines = section(self.render(), "## Comments not answered (known limits)")
+        return lines, {m.group(1) for m in (re.match(r"- \*\*(\S+)\*\* ", ln) for ln in lines) if m}
+
+    def test_unanswered_comments(self):
+        self.finalized()
+        with open(os.path.join(self.d, "review-2", "decision.json"), encoding="utf-8") as f:
+            comments = [c for r in json.load(f)["reviews"] for c in r["comments"]]
+        lines, ids = self.ids()
+        self.assertEqual(ids, {c["id"] for c in comments})
+        for c in comments:
+            line = next(ln for ln in lines if ln.startswith("- **%s** " % c["id"]))
+            self.assertTrue(line.startswith("- **%s** (%s) %s: " % (c["id"], c["severity"], c["location"])), line)
+        self.assertIn("not recorded per comment", " ".join(lines))
+        self.assertEqual([u["id"] for u in record.unanswered(SLUG)], [c["id"] for c in comments])
+        self.assertEqual(set(record.unanswered(SLUG)[0]), {"id", "role", "severity", "location", "text"})
+
+    def test_unanswered_none_after_round_1_accept(self):
+        rounds.decided(SLUG, "accept")
+        self.assertEqual(self.cli("integrity", SLUG, "--final")[0], 0)
+        approve(self.d, "finalize")
+        self.assertEqual(record.unanswered(SLUG), [])
+        lines, _ = self.ids()
+        self.assertIn("None.", lines)
+        self.assertIn("not recorded per comment", " ".join(lines))
+        self.assertTrue(any(ln.startswith("Round 1: accept") for ln in section(self.render(), "## Peer review")))
+        self.assertIn("No revision was recorded.", section(self.render(), "## Revisions"))
+
+    def test_unanswered_none_after_response_2(self):
+        self.frozen_round()
+        self.edit(CONCL_2, CONCL_2_NEW)
+        self.respond2(entries({"journal-fit-1": ["Conclusion ¶2"]}))
+        self.assertEqual(record.unanswered(SLUG), [])
+        self.assertIn("None.", self.ids()[0])
+
+    def test_who_wrote_what(self):
+        self.finalized()
+        with mock.patch("ara.provenance._terminal_answer", return_value="y"):
+            provenance.record_many(SLUG, ["Conclusion"], "user")
+        rows = [r for r in section(self.render(), "## Who wrote what") if r.startswith("| ") and "---" not in r]
+        rows = rows[1:]  # the header row
+        self.assertEqual([r.split(" | ")[0][2:] for r in rows], ["Introduction", "Satisfaction", "Isolation",
+                                                                  "Conclusion"])
+        for r in rows:
+            self.assertEqual(r.split(" | ")[1], "the author" if r.startswith("| Conclusion ") else "AI", r)
+
+    def test_what_was_read(self):
+        self.finalized()
+        mrows = []
+        for r in RECS:
+            m = {c: "x" for c in citecheck.MATRIX_COLUMNS}
+            m.update(doi=r["doi"], evidence_from="full-text" if r["doi"] == "10.1234/aaa" else "abstract",
+                     peer_review_confirmed="unknown")
+            mrows.append(m)
+        write_csv(os.path.join(self.d, "matrix.csv"), citecheck.MATRIX_COLUMNS, mrows)
+        text = "\n".join(section(self.render(), "## What was read"))
+        for want in ("full text: 1", "abstract only: 1", "title only: 0", "of 2 included", "identified: 3",
+                     "excluded: 1 (off topic: 1)"):
+            self.assertIn(want, text)
+
+    def test_model_use(self):
+        self.finalized()
+        self.assertIn("No token measure was recorded.", section(self.render(), "## Model use"))
+        self.cli("cost", SLUG, TRANSCRIPT)
+        with open(os.path.join(self.d, "cost.jsonl"), encoding="utf-8") as f:
+            line = json.loads(f.read().splitlines()[-1])
+        text = "\n".join(section(self.render(), "## Model use"))
+        self.assertIn(format(line["tokens"]["total"], ","), text)
+        self.assertIn("2,000,000", text)
+        self.assertNotIn("No token measure was recorded.", text)
+
+    def test_reader_safe(self):
+        self.finalized(note="a|b\x1b[2J")
+        text = self.render()
+        self.assertIn("a\\|b[2J", text)
+        self.assertNotIn("\x1b", text)
+        self.assertIsNone(re.search(r"[0-9a-fA-F]{64}", text))
+        self.assertNotIn("<!--", text)
+        self.assertIn(run.DEFAULT_STATEMENT, section(text, "## AI use disclosure"))
+        self.assertIn(EXPORTED, "\n".join(section(text, "## Export")))

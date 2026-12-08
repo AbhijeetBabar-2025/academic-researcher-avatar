@@ -615,6 +615,38 @@ placeholder (`[Author name]`, `[Department, University]`, `[Course number and na
 is legitimate). An invalid file is a Problem of `ara gate finalize`. The values come only from the user: they never go
 in run.json, which is an input of the research and plan approvals. It is an optional finalize approval input.
 
+### process-record.md (written only by `ara export`, rendered by `ara/record.py`)
+What happened in the run, for a supervisor (decisions F2, F6/D9). It is rendered from the run's files only: no clock
+and no model, so the same files give the same bytes. Headings, in order:
+- `# Process record: <title>` (paper.md's `# ` line), then one line: run, topic, paper type, and `approved for export
+  at <finalize ts>`;
+- `## Stages`: a table of Stage, Result (the feature state in plain words), Check now (PASS or FAIL when rendered; export
+  refuses unless every stage check passes) and Approval (each approval given in that stage, with its time and note, or
+  `no approval at this stage`);
+- `## Approvals`: a table of Approval, Given at, Note and Rechecked against Crossref; earlier approvals from
+  `approvals/history/` come first, marked `replaced`;
+- `## Integrity checks`: `Gate 1: <verdict>` and `Gate 2: <verdict>`, a table of each check id with passed or failed per
+  gate, and `Regressions since gate 1: <ids or none>`;
+- `## Peer review`: per decided round, `Round N: <decision label>` with the floor, a reviewer x criterion score table and
+  the comment counts (major, minor);
+- `## Revisions`: per round that asked for a revision, responses changed and declined and the delta's changed, added and
+  removed paragraphs; `Round N: no response was recorded.` when there is no response-N, or `No revision was recorded.`;
+- `## Comments not answered (known limits)`: a line saying the wording-only pass after the final decision is not
+  recorded per comment, then `- **<id>** (<severity>) <location>: <text>` for every final-round comment no recorded
+  response answered (`record.unanswered`: all round-2 comments after a round-2 accept or minor, none after a
+  response-2), or `None.`;
+- `## Who wrote what`: a table of Section, Last written by (`AI` or `the author`), Words and Recorded at, from the latest
+  provenance.jsonl line of each section;
+- `## What was read`: full text, abstract only and title only counts of the included papers (matrix.csv
+  `evidence_from`), and the PRISMA counts from screening.csv;
+- `## Model use`: a table of Measured at, Turns and Tokens per cost.jsonl line, then the latest total and the token cap
+  (the lines are not added up: their transcripts can overlap); or `No token measure was recorded.`;
+- `## AI use disclosure`: run.json `disclosure.statement`, verbatim;
+- `## Export`: the format line `ara export` passes.
+
+Text taken from files has control characters removed, cannot open an HTML comment, and has `|` escaped in table cells.
+No sha256 appears.
+
 ### cost.jsonl
 Token meter lines from `python3 -m ara cost` (avatar, task = run slug, tokens, minutes).
 
