@@ -44,6 +44,22 @@ class RefdocTest(unittest.TestCase):
         self.assertIn('PartName="/word/header1.xml"', part(out, "[Content_Types].xml"))
         self.assertEqual(paragraphs(out)[0], {"style": "Title", "text": "Title", "italic": []})
 
+    def test_touched_parts_keep_their_prefixes(self):
+        for data in (refdoc.build(minimal_reference_docx()), committed()):
+            for name, start in (("[Content_Types].xml", "<Types xmlns="),
+                                ("word/_rels/document.xml.rels", "<Relationships xmlns="),
+                                ("word/document.xml", "<w:document "), ("word/styles.xml", "<w:styles "),
+                                ("word/header1.xml", "<w:hdr ")):
+                text = part(data, name)
+                self.assertIn(start, text, name)
+                self.assertNotIn("ns0:", text, name)
+
+    def test_compact_has_no_first_line_indent(self):
+        # Compact (tight lists, table cells) is based on BodyText and would inherit its 720 first-line indent
+        self.assertEqual(refdoc.EXPECTED["first_line"]["Compact"], "0")
+        self.assertEqual(refdoc.key_values(committed())["first_line"]["Compact"], "0")
+        self.assertEqual(refdoc.key_values(refdoc.build(minimal_reference_docx()))["first_line"]["Compact"], "0")
+
     def test_build_is_deterministic(self):
         a, b = refdoc.build(minimal_reference_docx()), refdoc.build(minimal_reference_docx())
         self.assertEqual(a, b)

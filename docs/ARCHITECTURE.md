@@ -154,6 +154,7 @@ academic-researcher-avatar/
 │   ├── decided.py         decided rounds: closed rounds, reject ends the run, reviewed copies
 │   ├── export.py          DOCX build, disclosure, process record
 │   ├── refdoc.py          builds templates/apa-reference.docx from Pandoc's default (`make refdoc`)
+│   ├── refdoc_values.py   refdoc.EXPECTED and key_values: the APA values the reference document must hold
 │   └── gates.py           one gate per stage (used by verify-feature)
 ├── scripts/               avatar.sh, verify-feature.sh (template), stage.sh (human approvals)
 ├── templates/             run.json schema, brief/outline/review/response templates, apa-reference.docx

@@ -102,13 +102,14 @@ def _remove(path):
 
 def to_docx(markdown, reference_doc, out_path):
     """Convert Markdown to out_path with the reference document. On any failure out_path does not exist."""
-    exe = _exe()
     folder = os.path.dirname(os.path.abspath(out_path))
     name = os.path.basename(out_path)
-    fd, md = tempfile.mkstemp(prefix=".%s." % name, suffix=".md", dir=folder)
+    md = None
     tmp = "%s.tmp.%d" % (out_path, os.getpid())
     ok = False
     try:
+        exe = _exe()
+        fd, md = tempfile.mkstemp(prefix=".%s." % name, suffix=".md", dir=folder)
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(markdown)
         _run([exe, "-f", "markdown-smart", "-t", "docx", "--reference-doc", reference_doc, "-o", tmp, md],
@@ -121,7 +122,8 @@ def to_docx(markdown, reference_doc, out_path):
                           "command again" % folder)
         ok = True
     finally:
-        _remove(md)
+        if md:
+            _remove(md)
         _remove(tmp)
         if not ok:
             _remove(out_path)  # an earlier file would be stale

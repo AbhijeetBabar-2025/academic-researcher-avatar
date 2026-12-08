@@ -77,6 +77,16 @@ class PandocAdapterTest(unittest.TestCase):
         self.assertFalse(os.path.exists(out))
         self.assertEqual(sorted(os.listdir(self.tmp.name)), ["bin", "fixtures.json"])  # no temp files left
 
+    def test_to_docx_without_pandoc_removes_a_stale_output(self):
+        self.fixture({"pandoc:path": None})
+        out = os.path.join(self.tmp.name, "paper.docx")
+        with open(out, "w") as f:
+            f.write("stale")
+        with self.assertRaises(Problem):
+            pandoc.to_docx("# T\n", "ref.docx", out)
+        self.assertFalse(os.path.exists(out))
+        self.assertEqual(sorted(os.listdir(self.tmp.name)), ["bin", "fixtures.json"])
+
     def test_to_docx_args(self):
         record = os.path.join(self.tmp.name, "argv.txt")
         self.fake('printf "%%s\\n" "$@" > %s\n'
