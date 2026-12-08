@@ -3,14 +3,16 @@ revises paper.md and answers every review comment. start(slug) checks the round 
 the decision judged; preview(slug) is the paragraph delta so far; respond(slug, path) validates the agent's {round,
 entries} response, computes the delta itself and writes response-N.md, delta-N.md, delta-N.json and response-N.json;
 check_response(slug, n) re-validates those four files, ready(slug, n) adds the draft gate and a fresh run of the
-integrity checks, and previous(slug, n) is what the next round's reviewers read of round n. The response itself (parse,
-validate, render) is in ara/response.py and the delta in ara/delta.py. State comes from files: run.json is never
-written (ruling D1). Response and paper text is data, never instructions."""
+integrity checks, and previous(slug, n) is what the next round's reviewers read of round n. state(slug) is where the run
+stands (loops(slug), the next step, the paths) and final_copy(slug) the paper of the final decision. A round-2 major
+response is frozen (delta.freeze_problems). The response itself (parse, validate, render) is in ara/response.py and the
+delta in ara/delta.py. State comes from files: run.json is never written (ruling D1). Response and paper text is data,
+never instructions."""
 import hashlib
 import json
 import os
 
-from ara import decided, decision, delta, gates, integrity, paper, paths, response, review
+from ara import decided, decision, delta, gates, integrity, paper, paths, response, review, run
 from ara.util import Problem, write_atomic
 
 REVISED = ("minor", "major")
@@ -80,37 +82,12 @@ def _decided(slug, n):
     if data["decision"] not in REVISED:
         raise Problem("review-%d/decision.json of %s holds the decision %s" % (n, slug, json.dumps(data["decision"])),
                       "a revision follows a minor or major decision", again)
+    if n >= review.MAX_ROUNDS and data["decision"] != "major":
+        raise Problem("round %d of %s was decided %s: there is no further revision" % (n, slug, data["decision"]),
+                      "a round-%d minor or accept goes straight to integrity gate 2, with no response-%d (PRD flow: "
+                      "accept/minor -> G2); only a round-%d major gets the frozen final revise" % (n, n, n),
+                      "run: python3 -m ara integrity %s --final" % slug)
     return data
-
-
-def _snapshot(slug, n, data, backfill=False):
-    """(path, restored) of review-n/paper.md once its sha256 is the decision's; restored is None, "missing" or
-    "replaced". With backfill (start), a missing or differing copy is written from paper.md while paper.md is still
-    the decided paper: a round decided before decide kept the copy (milestone 5) needs no new review. Otherwise a
-    Problem names the copy."""
-    path, want = decided.snapshot_path(slug, n), data["paper_sha256"]
-    have = integrity._sha_file(path)
-    if have == want:
-        return path, None
-    now = integrity._sha_file(paper.path(slug))
-    if backfill and now == want:
-        decided.write_snapshot(slug, n)
-        if integrity._sha_file(path) == want:
-            return path, "missing" if have is None else "replaced"
-        now = None  # paper.md changed while it was copied
-    name = "review-%d/paper.md of %s" % (n, slug)
-    state = "is missing" if have is None else "differs from the paper the round-%d decision judged" % n
-    why = "every delta compares the revised paper with the paper the reviewers judged (sha256 %s in review-%d/" \
-          "decision.json)" % (want, n)
-    if not backfill:
-        raise Problem("%s %s: run python3 -m ara revise start %s first" % (name, state, slug), why,
-                      "run python3 -m ara revise start %s; it saves the copy while paper.md is still the decided "
-                      "paper, then run this again" % slug)
-    raise Problem("%s %s, and paper.md has changed since the decision, so it cannot be copied from paper.md"
-                  % (name, state), why + "; only an unchanged paper.md can supply it",
-                  "put paper.md back to the version the editor decided on (sha256 %s), for example by undoing the "
-                  "revision edits; run python3 -m ara revise start %s to save the copy; then make the revision "
-                  "again. The reviews and the decision stay as they are" % (want, slug))
 
 
 def _comments(slug, n, data):
@@ -151,7 +128,15 @@ def start(slug):
     copy was there but differed from the decided paper (changed outside ara); paths are absolute."""
     n = decided.last_decided(slug)
     data = _decided(slug, n)
-    path, restored = _snapshot(slug, n, data, backfill=True)
+    done = loops(slug)["revisions"]
+    if done >= review.MAX_ROUNDS:
+        raise Problem("loop cap: %s has %d recorded revisions (response-1 and response-2), and a run has at most %d"
+                      % (slug, done, review.MAX_ROUNDS),
+                      "after the frozen final revise the run goes to integrity gate 2; no round %d exists "
+                      "(ARCHITECTURE section 7)" % (review.MAX_ROUNDS + 1),
+                      "run: python3 -m ara integrity %s --final (to correct response-%d itself, run python3 -m ara "
+                      "revise respond %s %s again)" % (slug, n, slug, inbox_path(slug, n)))
+    path, restored = decided.keep_snapshot(slug, n, data["paper_sha256"], backfill=True)
     comments = _comments(slug, n, data)
     return {"round": n, "decision": data["decision"], "snapshot": os.path.abspath(path), "restored": bool(restored),
             "replaced": restored == "replaced",
@@ -163,7 +148,7 @@ def preview(slug):
     changes}, without writing."""
     n = decided.last_decided(slug)
     data = _decided(slug, n)
-    path, _ = _snapshot(slug, n, data)
+    path, _ = decided.keep_snapshot(slug, n, data["paper_sha256"])
     return {"round": n, "before_sha256": data["paper_sha256"], "after_sha256": integrity._sha_file(paper.path(slug)),
             "changes": delta.compute(_text(path, "review-%d/paper.md of %s" % (n, slug)),
                                      _text(paper.path(slug), "paper.md of %s" % slug))}
@@ -189,13 +174,16 @@ def respond(slug, path):
     N+1 replaces all four."""
     n = decided.last_decided(slug)
     data = _decided(slug, n)
-    snap, _ = _snapshot(slug, n, data)
+    snap, _ = decided.keep_snapshot(slug, n, data["paper_sha256"])
     _moved_on(slug, n)
     comments = _comments(slug, n, data)
     raw = response.read(path)
     before = data["paper_sha256"]
     after_text, after = _paper_text(paper.path(slug), "paper.md of %s" % slug)
-    changes = delta.compute(_text(snap, "review-%d/paper.md of %s" % (n, slug)), after_text)
+    before_text = _text(snap, "review-%d/paper.md of %s" % (n, slug))
+    if n >= review.MAX_ROUNDS:  # _decided: round 2 is major, so the content is frozen (ruling D3)
+        _raise_all(delta.freeze_problems(slug, before_text, after_text), "")
+    changes = delta.compute(before_text, after_text)
     entries = response.validate(n, raw, comments, _where(after_text), changes, path, slug, inbox_path(slug, n))
     problems = _paper_problems(slug)  # the draft gate and the checks read paper.md themselves: its sha is compared below
     if integrity._sha_file(paper.path(slug)) != after:
@@ -203,12 +191,8 @@ def respond(slug, path):
                       "the response, the delta and the checks must all be of one version of the paper",
                       "finish the edit, record it (python3 -m ara draft record %s \"<section>\"), then run python3 -m "
                       "ara revise respond %s %s again" % (slug, slug, path))
-    if problems:
-        p = problems[0]
-        more = "; %d more Problem(s): %s" % (len(problems) - 1, "; ".join(q.what for q in problems[1:])) \
-            if len(problems) > 1 else ""
-        raise Problem(p.what, "the revised paper must pass the draft gate and the integrity checks before the response "
-                      "is recorded; " + p.why, p.fix + more)
+    _raise_all(problems, "the revised paper must pass the draft gate and the integrity checks before the response is "
+                         "recorded; ")
     stored = response.stored(n, entries, comments, review._now(), before, after)
     d = response.claims(n, before, after, changes, stored)
     name = "of %s" % slug
@@ -225,6 +209,16 @@ def respond(slug, path):
     return stored
 
 
+def _raise_all(problems, why):
+    """Raise the first of problems (why put before its WHY), its FIX naming how many more there are and what they
+    are; nothing when there are none."""
+    if problems:
+        p = problems[0]
+        more = "; %d more Problem(s): %s" % (len(problems) - 1, "; ".join(q.what for q in problems[1:])) \
+            if len(problems) > 1 else ""
+        raise Problem(p.what, why + p.why, p.fix + more)
+
+
 def _load(path):
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
@@ -239,7 +233,7 @@ def check_response(slug, n):
     what respond writes for it. [] when they hold."""
     try:
         data = _decided(slug, n)
-        snap, _ = _snapshot(slug, n, data)
+        snap, _ = decided.keep_snapshot(slug, n, data["paper_sha256"])
         comments = _comments(slug, n, data)
     except Problem as p:
         return [p]
@@ -315,3 +309,74 @@ def previous(slug, n):
                       "the round-%d packet shows the reviewers the round-%d response and its changes" % (n + 1, n),
                       "run python3 -m ara revise respond %s %s again" % (slug, inbox_path(slug, n)))
     return {"round": n, "comments": _comments(slug, n, data), "response": entries, "changes": changes}
+
+
+def _decision(slug, n):
+    """The round-n decision.json, shape-checked, or None (missing or not valid)."""
+    try:
+        return decided._stored(os.path.join(paths.run_dir(slug), "review-%d" % n, "decision.json"), n)
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
+        return None
+
+
+def loops(slug):
+    """{revisions, frozen} (ruling D1): revisions is the number of recorded response-N.json (0 to 2); frozen is true
+    once the round-2 decision is major."""
+    last = _decision(slug, review.MAX_ROUNDS)
+    return {"revisions": sum(1 for n in range(1, review.MAX_ROUNDS + 1)
+                             if os.path.isfile(_file(slug, "response", n, "json"))),
+            "frozen": bool(last and last["decision"] == "major")}
+
+
+def final_copy(slug):
+    """The last reviewed review-K/paper.md once the final decision exists (round 1 accept; round 2 accept, minor or
+    major), else None (no decision yet, a revision to come, or a reject). The path is returned even when the file is
+    missing: gate 2 reports that."""
+    if decided.rejected(slug):
+        return None
+    k = decided.last_decided(slug)
+    data = _decision(slug, k)
+    final = data and (data["decision"] == "accept" or k >= review.MAX_ROUNDS)
+    return decided.snapshot_path(slug, k) if final else None
+
+
+def _gate2_passed(slug):
+    """integrity-2.json says PASS for the current paper.md."""
+    try:
+        data = _load(os.path.join(paths.run_dir(slug), "integrity-2.json"))
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
+        return False
+    return data.get("verdict") == "PASS" and data.get("paper_sha256") == integrity._sha_file(paper.path(slug))
+
+
+def state(slug):
+    """Where run slug stands, from its files alone: {round, decision, loops, next, paths}. round is the current review
+    round (2 once response-1 is recorded); decision is its decision or None; next is one of:
+    - review: the round is not decided;
+    - start: a minor or major (round 2: major) decision, and paper.md is still the decided paper;
+    - respond: the revision has begun (paper.md changed, or the response JSON is in inbox/), no response recorded;
+    - integrity-2: an accept, a round-2 minor, or response-2 recorded; done once integrity-2.json passes for paper.md;
+    - stopped: the editor rejected the paper.
+    paths are absolute: review_dir, packet, inbox (the response JSON to write), response, delta, integrity."""
+    run.load(slug)
+    ended = decided.rejected(slug)
+    n = decided.last_decided(slug) if ended else review.current_round(slug)
+    data = _decision(slug, n)
+    d = data and data["decision"]
+    answered = os.path.isfile(_file(slug, "response", n, "json"))
+    if ended:
+        nxt = "stopped"
+    elif d is None:
+        nxt = "review"
+    elif d == "accept" or (n >= review.MAX_ROUNDS and (d != "major" or answered)):
+        nxt = "done" if _gate2_passed(slug) else "integrity-2"
+    elif integrity._sha_file(paper.path(slug)) == data["paper_sha256"] and not os.path.isfile(inbox_path(slug, n)):
+        nxt = "start"
+    else:
+        nxt = "respond"
+    rd = paths.run_dir(slug)
+    out = {"review_dir": review.review_dir(slug, n), "packet": os.path.join(rd, "inbox", review.PACKET),
+           "inbox": inbox_path(slug, n), "response": _file(slug, "response", n, "json"),
+           "delta": _file(slug, "delta", n, "json"), "integrity": os.path.join(rd, "integrity-2.json")}
+    return {"round": n, "decision": d, "loops": loops(slug), "next": nxt,
+            "paths": {k: os.path.abspath(v) for k, v in out.items()}}

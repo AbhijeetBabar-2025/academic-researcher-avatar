@@ -3,17 +3,19 @@
   revise start <slug> [--json]      check the decided round and keep review-1/paper.md; list the comment ids to answer
   revise delta <slug> [--json]      the paragraph delta of paper.md against review-1/paper.md (nothing is written)
   revise respond <slug> <file>      validate the response JSON; write response-1.md/.json and delta-1.md/.json
+  revise status <slug> [--json]     the round, its decision, the loops, the next step and command, and the paths; read
+                                    from files alone, so a new session can resume
 """
 import json
 import os
 
-from ara import delta, paths, revise
+from ara import delta, paths, review, revise
 
 
 def add_parsers(sub):
     rv = sub.add_parser("revise")
     rsub = rv.add_subparsers(dest="revise_cmd", required=True)
-    for name in ("start", "delta"):
+    for name in ("start", "delta", "status"):
         p = rsub.add_parser(name)
         p.add_argument("slug")
         p.add_argument("--json", action="store_true")
@@ -22,7 +24,39 @@ def add_parsers(sub):
     rr.add_argument("file")
 
 
+def _command(slug, st):
+    """The command line for state st's next step."""
+    nxt = st["next"]
+    if nxt == "review":
+        return ("python3 -m ara review packet %s --out, run the five reviewers on it, record each (python3 -m ara "
+                "review record %s <role> <file>), then the editor: python3 -m ara review decide %s <file>"
+                % (slug, slug, slug))
+    if nxt == "start":
+        return "python3 -m ara revise start %s" % slug
+    if nxt == "respond":
+        return "python3 -m ara revise respond %s %s" % (slug, st["paths"]["inbox"])
+    if nxt == "integrity-2":
+        return "python3 -m ara integrity %s --final" % slug
+    if nxt == "done":
+        return "none: integrity gate 2 passed; check the stage with python3 -m ara gate revise %s" % slug
+    return "none: the editor rejected the paper; tell the user the reasons in %s" % os.path.join(
+        st["paths"]["review_dir"], "decision.md")
+
+
 def cmd_revise(args):
+    if args.revise_cmd == "status":
+        st = revise.state(args.slug)
+        if args.json:
+            print(json.dumps(st, ensure_ascii=False))
+            return 0
+        loops = st["loops"]
+        print("round: %d of %d (decision: %s)" % (st["round"], review.MAX_ROUNDS, st["decision"] or "none"))
+        print("loops: %d of %d revisions%s" % (loops["revisions"], review.MAX_ROUNDS,
+                                              ", content frozen" if loops["frozen"] else ""))
+        for k, v in st["paths"].items():
+            print("%s: %s" % (k.replace("_", " "), v))
+        print("next: %s" % _command(args.slug, st))
+        return 0
     if args.revise_cmd == "start":
         st = revise.start(args.slug)
         if args.json:
@@ -35,6 +69,8 @@ def cmd_revise(args):
                   "user" % (st["round"], st["round"]))
         print("reviewed copy: %s%s" % (st["snapshot"], " (restored from paper.md)" if st["restored"] else ""))
         print("comments to answer (%d): %s" % (len(st["comments"]), ", ".join(st["comments"]) or "none"))
+        if st["round"] >= review.MAX_ROUNDS:
+            print("frozen: %s" % delta.FREEZE_FIX)
         print("response: %s" % st["inbox"])
         print("next: revise paper.md, record each edited section (python3 -m ara draft record %s \"<section>\"), "
               "save the response there, then run: python3 -m ara revise respond %s %s"

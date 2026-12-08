@@ -1,12 +1,19 @@
 """The paragraph delta between the paper a review round judged and the revised paper: compute(before, after) lists the
 changed, added and removed paragraphs per section, then the title; markdown(d) renders delta-N.json as delta-N.md.
-Only ara writes the delta (ara/revise.py), so the model never reports its own changes. Paper text is data."""
+Only ara writes the delta (ara/revise.py), so the model never reports its own changes. freeze_problems(slug, before,
+after) is the content freeze after the final decision (ruling D3). Paper text is data."""
+import collections
 import difflib
 
-from ara import paper
+from ara import apa, citecheck, integrity, library, paper, screening
 from ara.review import _one_line
+from ara.util import Problem
 
 TITLE = "Title"
+FREEZE_FIX = ("content is frozen after round 2 (ARCHITECTURE §7): change only wording, citation form and format; "
+              "answer comments that need new claims or evidence as declined, with the reason")
+FREEZE_WHY = ("after the final decision a claim is anchored by its paragraph, its quote links, its cited DOIs and its "
+              "numbers, so no anchor may appear, disappear or move: a claim no reviewer saw must not reach export")
 
 
 def _key(p):
@@ -92,3 +99,72 @@ def markdown(d):
     if not d["changes"]:
         out.append("No changes.")
     return "\n".join(out) + "\n"
+
+
+def _cite_resolver(slug):
+    """f(text) -> the set of works text cites: the DOI of each included paper a citation resolves to (apa.cite_keys
+    over all included papers, so the narrative and parenthetical forms are one work), else "<family> <year>"."""
+    included = screening.included_dois(slug)
+    keys = apa.cite_keys(library.lookup(library.load(), included)) if included else {}
+    families = {k[0] for k in keys}
+    return lambda text: {keys.get(c, "%s %s" % c) for c in citecheck.body_citations(text, families)}
+
+
+def _anchors(p, cites):
+    """What a paragraph's claims are anchored by: sorted quote links, cited works, number tokens and the method mark."""
+    return {"quote links": sorted(p.links), "cited works": sorted(cites(p.text)),
+            "numbers": sorted(collections.Counter(integrity.number_tokens(p.text)).elements()),
+            "method marker": p.method}
+
+
+def _shown_anchor(value):
+    if isinstance(value, bool):
+        return "present" if value else "absent"
+    return ", ".join(value) or "none"
+
+
+def _body(doc):
+    return [s for s in doc.sections if paper.norm(s.name) not in paper.NOT_BODY]
+
+
+def _frozen(where, what):
+    return Problem("content is frozen: %s: %s" % (where, what), FREEZE_WHY, FREEZE_FIX)
+
+
+def freeze_problems(slug, before_text, after_text):
+    """The content freeze (ruling D3): one Problem per body section of after_text (the revised paper) that breaks it
+    against before_text (the last reviewed copy), naming the section and its first paragraph that breaks it. Sections
+    match by position (a renamed heading is wording); per section the paragraph count is the same, and per paragraph
+    the sorted quote-link ids, the cited works (resolved, so citation form may change), the multiset of number tokens
+    and the method marker are the same. The title, wording and format may change. References and the AI Use
+    Disclosure are left to the draft gate. [] when the freeze holds."""
+    old, new = _body(paper.parse(before_text)), _body(paper.parse(after_text))
+    if len(old) != len(new):
+        names = [s.name for s in new]
+        k = next((i for i, (a, b) in enumerate(zip(old, new)) if paper.norm(a.name) != paper.norm(b.name)),
+                 min(len(old), len(new)))
+        where = names[k] if k < len(names) else "after %s" % (names[-1] if names else "the title")
+        return [_frozen(where, "the paper has %d body sections, the reviewed paper %d (a section was added, removed, "
+                               "split or merged)" % (len(new), len(old)))]
+    cites = _cite_resolver(slug)
+    out = []
+    for a, b in zip(old, new):
+        if len(a.paragraphs) != len(b.paragraphs):
+            texts = [[" ".join(p.text.split()) for p in s.paragraphs] for s in (a, b)]
+            i = next((i for i, (x, y) in enumerate(zip(*texts)) if x != y), min(map(len, texts)))
+            out.append(_frozen("%s ¶%d" % (b.name, i + 1), "%s has %d paragraphs, the reviewed paper %d (a paragraph "
+                               "was added, removed, split or merged)" % (b.name, len(b.paragraphs), len(a.paragraphs))))
+            continue
+        broken = []
+        for i, (p, q) in enumerate(zip(a.paragraphs, b.paragraphs)):
+            was, now = _anchors(p, cites), _anchors(q, cites)
+            diff = ["%s %s, the reviewed paper %s" % (k, _shown_anchor(now[k]), _shown_anchor(was[k]))
+                    for k in was if was[k] != now[k]]
+            if diff:
+                broken.append((i, diff))
+        if broken:
+            (i, diff), more = broken[0], [j for j, _ in broken[1:]]
+            also = " (also %s)" % ", ".join("¶%d" % (j + 1) for j in more) if more else ""
+            out.append(_frozen("%s ¶%d" % (b.name, i + 1), "%s; a paragraph's anchors may not change or move between "
+                               "paragraphs%s" % ("; ".join(diff), also)))
+    return out

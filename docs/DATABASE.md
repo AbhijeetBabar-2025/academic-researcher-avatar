@@ -22,7 +22,7 @@ runs/<slug>/run.json (1) ──► (n) approvals/<name>.json, cost.jsonl lines, 
 | citation_style | enum | apa7 (only value in v1) |
 | drafting | bool | default true |
 | disclosure | object | {ai_drafting: bool, statement: string}; required when drafting is true, and then the statement must not be blank |
-| loops | object | {draft_retries: 0-3, revisions: 0-2, frozen: bool} |
+| loops | object | {draft_retries: 0-3, revisions: 0-2, frozen: bool}; intake default; the live values come from `ara revise status` (ruling D1: never written back, since run.json is an approval input) |
 | token_cap | int | per-run cap for the cost meter |
 
 ### feature_list.json (per run)
@@ -465,6 +465,42 @@ gate and the checks ran, respond refuses ("paper.md changed while ara revise res
 `response-N.json` (each atomically, after removing the old response-N.json), so response-N.json, which marks the round
 answered, never exists without the others. Running it again before round N+1 replaces all four. `revise.check_response`
 recomputes all four from `review-N/paper.md` and the revised paper and reports a stale or hand-edited file.
+
+### Revise state, the loop cap and the freeze (derived from files; `ara revise status`)
+Nothing is stored: `revise.state` reads the run's files each time, so a new session resumes from them alone.
+`ara revise status <slug> [--json]` prints `{round, decision, loops, next, paths}`; the plain form ends with a `next:`
+line holding the command to run.
+- **Loops (ruling D1).** `revisions` is the number of recorded `response-N.json` files (0 to 2); `frozen` is true once
+  the round-2 decision is `major`. run.json `loops` is never written: it is an input of the research, plan and finalize
+  approvals, so writing it would make them stale.
+- **Transitions (ruling D2).** `round` is the current review round (2 once response-1 is recorded); `next` is one of:
+  - `review`: the round is not decided (`ara review packet`, `record`, `decide`);
+  - `start`: round 1 `minor`/`major`, or round 2 `major`, and paper.md is still the decided paper (`ara revise start`);
+  - `respond`: the revision has begun (paper.md differs from `review-N/paper.md`, or `inbox/response-N.json` exists)
+    and no response is recorded (`ara revise respond <slug> <inbox file>`);
+  - `integrity-2`: round 1 `accept`, round 2 `accept` or `minor` (with no response-2), or response-2 recorded
+    (`ara integrity <slug> --final`); `done` once `integrity-2.json` is PASS for the current paper.md;
+  - `stopped`: a `reject` in any round ends the run.
+
+  `revise start`, `delta` and `respond` refuse a round-2 `minor` or `accept` (FIX: `python3 -m ara integrity <slug>
+  --final`). There is no round 3: `ara review record` refuses with `loop cap`, and once response-2 is recorded
+  `ara revise start` refuses with `loop cap` too. `revise.final_copy` is the last reviewed `review-K/paper.md` once the
+  final decision exists (round 1 `accept`, or any round-2 decision but `reject`), else none.
+- **The freeze (ruling D3, `delta.freeze_problems`).** It compares the current paper with the last reviewed copy and
+  applies to response-2 (`ara revise respond` refuses before anything else) and to every edit after the final
+  decision, including gate-2 fixes after an `accept`. Body sections match by position (References and the AI Use
+  Disclosure are left to the draft gate), and must keep:
+  - the same number of sections, and per section the same number of paragraphs;
+  - per paragraph, the same sorted quote-link ids, the same set of cited works (each citation resolved to its DOI
+    through `apa.cite_keys` over the included papers, so changing a narrative citation to a parenthetical one of the
+    same work passes), the same multiset of `integrity.number_tokens`, and the method marker.
+
+  Wording, the title, section headings, citation form and format may change. Each break is one Problem per section,
+  naming its first broken paragraph (`content is frozen: Satisfaction ¶1: quote links Q3, the reviewed paper Q1; ...
+  (also ¶2)`); so two swapped paragraphs or a split one are refused even when the section's totals match. The FIX is
+  `content is frozen after round 2 (ARCHITECTURE §7): change only wording, citation form and format; answer comments
+  that need new claims or evidence as declined, with the reason`. Its limit: a new uncited sentence with no number
+  inside a paragraph is not caught.
 
 ### sources/manifest.json (generated)
 A JSON list of `{pdf, pdf_sha256, txt, txt_sha256}`, one entry per text file, sorted by `txt`. Written only by

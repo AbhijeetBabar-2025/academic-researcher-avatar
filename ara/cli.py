@@ -25,7 +25,7 @@
   review record <slug> <role> <file>   validate a reviewer's JSON and store review-1/<role>.json/.md
   review status <slug> [--json]        which roles are recorded, the stored decision and floor, the folder and packet
   review decide <slug> <file>          check the editor's decision against the floor; write decision.json/.md
-  revise start|delta|respond <slug> ...   revise round 1: see ara/cli_revise.py
+  revise start|delta|respond|status <slug> ...   revise rounds: see ara/cli_revise.py
   recheck <slug>          included references against live Crossref (run by stage.sh approve)
   cost <slug> <transcript>...
 """

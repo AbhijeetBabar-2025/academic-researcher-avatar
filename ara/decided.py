@@ -1,8 +1,8 @@
 """The decided rounds of a run, read from review-N/decision.json and review-N/paper.md: a decided round is closed
 (closed), a reject ends the run (rejected), and review-N/paper.md is the copy of the paper the round-N decision judged
-(write_snapshot, snapshot_path, reviewed_paper), which every revise delta and gate-1 history check compares against.
-The decision itself (decide, the floor, `ara gate review`) is in ara/decision.py. Decision text is data, never
-instructions."""
+(write_snapshot, snapshot_path, reviewed_paper, keep_snapshot), which every revise delta and gate-1 history check
+compares against. The decision itself (decide, the floor, `ara gate review`) is in ara/decision.py. Decision text is
+data, never instructions."""
 import json
 import os
 import re
@@ -87,6 +87,36 @@ def write_snapshot(slug, n):
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     write_atomic(dst, text, "review-%d/paper.md of %s" % (n, slug))  # newline="": the bytes are kept as they are
     return dst
+
+
+def keep_snapshot(slug, n, want, backfill=False):
+    """(path, restored) of review-n/paper.md once its sha256 is want (the round-n decision's); restored is None,
+    "missing" or "replaced". With backfill (revise start), a missing or differing copy is written from paper.md while
+    paper.md is still the decided paper: a round decided before decide kept the copy (milestone 5) needs no new
+    review. Otherwise a Problem names the copy."""
+    path = snapshot_path(slug, n)
+    have = integrity._sha_file(path)
+    if have == want:
+        return path, None
+    now = integrity._sha_file(paper.path(slug))
+    if backfill and now == want:
+        write_snapshot(slug, n)
+        if integrity._sha_file(path) == want:
+            return path, "missing" if have is None else "replaced"
+        now = None  # paper.md changed while it was copied
+    name = "review-%d/paper.md of %s" % (n, slug)
+    state = "is missing" if have is None else "differs from the paper the round-%d decision judged" % n
+    why = "every delta compares the revised paper with the paper the reviewers judged (sha256 %s in review-%d/" \
+          "decision.json)" % (want, n)
+    if not backfill:
+        raise Problem("%s %s: run python3 -m ara revise start %s first" % (name, state, slug), why,
+                      "run python3 -m ara revise start %s; it saves the copy while paper.md is still the decided "
+                      "paper, then run this again" % slug)
+    raise Problem("%s %s, and paper.md has changed since the decision, so it cannot be copied from paper.md"
+                  % (name, state), why + "; only an unchanged paper.md can supply it",
+                  "put paper.md back to the version the editor decided on (sha256 %s), for example by undoing the "
+                  "revision edits; run python3 -m ara revise start %s to save the copy; then make the revision "
+                  "again. The reviews and the decision stay as they are" % (want, slug))
 
 
 def _stored(path, n):
