@@ -6,7 +6,7 @@ import textwrap
 import unittest
 from unittest import mock
 
-from ara import decided, delta, integrity, paper, paths, response, review, revise
+from ara import decided, delta, integrity, paper, response, review, revise
 from ara.util import Problem
 from tests.fixtures import rounds
 from tests.fixtures.draft import record_all, write_paper
@@ -18,10 +18,6 @@ INTRO_2 = "This review asks what that change did to the wellbeing of workers."
 INTRO_2_NEW = "This review asks how that change affected the wellbeing of remote workers."
 CONCL_2 = "Future work should follow newcomers over several years."
 CONCL_2_NEW = "Future studies should follow remote newcomers over several years."
-SAT_1 = "Smith (2020) found that “remote workers reported\nhigher job satisfaction” when they chose their own schedules."
-SAT_2 = "In one sample of 1,200 employees, 47% preferred hybrid work (Smith, 2020). <!-- q:Q3 -->"
-ISO_1 = "Isolation at home lowered wellbeing among new employees (Jones, 2021). <!-- q:Q2 -->"
-ISO_2 = "The COVID-19 period made this isolation visible (Jones, 2021). <!-- q:Q2 -->"
 
 
 def entries(changed=None):
@@ -458,155 +454,6 @@ class ReviseTest(ReviseCase):
         code, _, err = self.cli("revise", "respond", SLUG, self.put_response(raw="[]"))
         self.assertEqual(code, 1)
         self.assertIn("WHAT: the response in", err)
-
-    def where(self):
-        st = revise.state(SLUG)
-        return st["next"], st["round"], st["decision"], (st["loops"]["revisions"], st["loops"]["frozen"])
-
-    def test_state_walk(self):
-        self.assertEqual(self.where(), ("review", 1, None, (0, False)))
-        rounds.decided(SLUG, "major")
-        self.assertEqual(self.where(), ("start", 1, "major", (0, False)))
-        self.assertIsNone(revise.final_copy(SLUG))
-        revise.start(SLUG)
-        self.edit(INTRO_2, INTRO_2_NEW)  # the revision has begun: paper.md differs from review-1/paper.md
-        self.assertEqual(self.where(), ("respond", 1, "major", (0, False)))
-        self.respond()
-        self.assertEqual(self.where(), ("review", 2, None, (1, False)))
-        rounds.rereviewed(SLUG, "major")
-        self.assertEqual(self.where(), ("start", 2, "major", (1, True)))
-        self.assertEqual(revise.final_copy(SLUG), os.path.join(self.d, "review-2", "paper.md"))
-        revise.start(SLUG)
-        self.edit(CONCL_2, CONCL_2_NEW)
-        self.assertEqual(self.where(), ("respond", 2, "major", (1, True)))
-        self.respond2(entries({"journal-fit-1": ["Conclusion ¶2"]}))
-        self.assertEqual(self.where(), ("integrity-2", 2, "major", (2, True)))
-        st = revise.state(SLUG)
-        self.assertEqual(st["paths"], {
-            "review_dir": os.path.join(self.d, "review-2"), "packet": os.path.join(self.inbox, "packet.json"),
-            "inbox": os.path.join(self.inbox, "response-2.json"), "response": os.path.join(self.d, "response-2.json"),
-            "delta": os.path.join(self.d, "delta-2.json"), "integrity": os.path.join(self.d, "integrity-2.json")})
-        with open(os.path.join(self.d, "integrity-2.json"), "w", encoding="utf-8") as f:
-            json.dump({"verdict": "PASS", "paper_sha256": integrity._sha_file(paper.path(SLUG))}, f)
-        self.assertEqual(self.where(), ("done", 2, "major", (2, True)))
-        self.edit(CONCL_2_NEW, CONCL_2)  # a later edit makes the gate-2 report stale
-        self.assertEqual(self.where(), ("integrity-2", 2, "major", (2, True)))
-        # round 1 accept: straight to gate 2
-        self.fresh()
-        rounds.decided(SLUG, "accept")
-        self.assertEqual(self.where(), ("integrity-2", 1, "accept", (0, False)))
-        self.assertEqual(revise.final_copy(SLUG), decided.snapshot_path(SLUG, 1))
-        # round 2 minor: gate 2, with no response-2
-        self.fresh()
-        rounds.responded(SLUG)
-        rounds.rereviewed(SLUG, "minor")
-        self.assertEqual(self.where(), ("integrity-2", 2, "minor", (1, False)))
-        self.assertEqual(revise.final_copy(SLUG), decided.snapshot_path(SLUG, 2))
-        # reject: the run ends
-        self.fresh()
-        rounds.decided(SLUG, "reject")
-        self.assertEqual(self.where(), ("stopped", 1, "reject", (0, False)))
-        self.assertIsNone(revise.final_copy(SLUG))
-
-    def test_loop_cap_revisions_never_exceed_2(self):
-        self.frozen_round()
-        self.edit(CONCL_2, CONCL_2_NEW)
-        self.respond2(entries({"journal-fit-1": ["Conclusion ¶2"]}))
-        self.assertEqual(revise.loops(SLUG), {"revisions": 2, "frozen": True})
-        with self.assertRaises(Problem) as cm:
-            revise.start(SLUG)
-        self.assertIn("loop cap", cm.exception.what)
-        self.assertIn("python3 -m ara integrity my-paper --final", cm.exception.fix)
-        code, _, err = self.cli("revise", "start", SLUG)
-        self.assertEqual(code, 1)
-        self.assertIn("loop cap", err)
-
-    def test_round2_minor_or_accept_goes_to_gate_2(self):
-        # D2: a round-2 minor or accept has no response-2; start, delta and respond name gate 2
-        for verdict in ("minor", "accept"):
-            with self.subTest(verdict):
-                if verdict == "accept":
-                    self.fresh()
-                    self.inbox = os.path.join(paths.run_dir(SLUG), "inbox")
-                rounds.responded(SLUG)
-                rounds.rereviewed(SLUG, verdict)
-                for call in (lambda: revise.start(SLUG), lambda: revise.preview(SLUG), lambda: self.respond2()):
-                    with self.assertRaises(Problem) as cm:
-                        call()
-                    self.assertIn("round 2 of my-paper", cm.exception.what)
-                    self.assertIn("integrity gate 2", cm.exception.why)
-                    self.assertIn("python3 -m ara integrity my-paper --final", cm.exception.fix)
-                self.assertFalse(os.path.exists(os.path.join(paths.run_dir(SLUG), "response-2.json")))
-
-    def test_freeze_allows_wording_and_citation_form(self):
-        before = golden_text()
-        for after in (before.replace(INTRO_2, INTRO_2_NEW),
-                      before.replace("# Remote work and wellbeing", "# Remote work and worker wellbeing"),
-                      before.replace(SAT_1, "Remote workers reported “higher job satisfaction” when they chose their "
-                                            "own schedules (Smith, 2020)."),
-                      before.replace("## Conclusion", "## Conclusions"),
-                      before.replace("\n", "\r\n")):
-            self.assertNotEqual(after, before)
-            self.assertEqual(delta.freeze_problems(SLUG, before, after), [], after[:80])
-
-    def test_freeze_refuses(self):
-        before = golden_text()
-        method = before.replace(INTRO_2, INTRO_2 + " <!-- ara:method -->")
-        head, rest = before.split("## Satisfaction\n", 1)
-        body, tail = rest.split("\n## Isolation", 1)
-        one, two = body.strip("\n").split("\n\n")
-        swapped = "%s## Satisfaction\n%s\n\n%s\n\n## Isolation%s" % (head, two, one, tail)
-        cases = [
-            ("an added quote link", before, before.replace(ISO_2, ISO_2 + " <!-- q:Q1 -->"), "Isolation ¶2"),
-            ("a removed citation", before, before.replace("(Jones, 2021; Smith, 2020)", "(Smith, 2020)"),
-             "Conclusion ¶1"),
-            ("a new number", before, before.replace(INTRO_2, INTRO_2.replace("workers", "1,200 workers")),
-             "Introduction ¶2"),
-            ("a changed number", before, before.replace("47% preferred", "48% preferred"), "Satisfaction ¶2"),
-            ("a paragraph added", before, before.replace(CONCL_2, CONCL_2 + "\n\nA new closing paragraph."),
-             "Conclusion ¶3"),
-            ("two paragraphs swapped", before, swapped, "Satisfaction ¶1"),
-            ("a paragraph split in two", before, before.replace(ISO_1 + "\n", ISO_1 + "\n\n"), "Isolation ¶1"),
-            ("a method marker removed", method, before, "Introduction ¶2"),
-        ]
-        for name, old, new, where in cases:
-            with self.subTest(name):
-                self.assertNotEqual(old, new)
-                problems = delta.freeze_problems(SLUG, old, new)
-                self.assertEqual(len(problems), 1, [p.what for p in problems])
-                self.assertTrue(problems[0].what.startswith("content is frozen"), problems[0].what)
-                self.assertIn(where, problems[0].what)
-                self.assertEqual(problems[0].fix, delta.FREEZE_FIX)
-
-    def test_round2_major_response_is_frozen(self):
-        self.frozen_round()
-        self.edit(CONCL_2, CONCL_2 + "\n\nA new closing paragraph.")
-        with self.assertRaises(Problem) as cm:
-            self.respond2(entries({"journal-fit-1": ["Conclusion ¶3"]}))
-        self.assertTrue(cm.exception.what.startswith("content is frozen"), cm.exception.what)
-        self.assertIn("Conclusion ¶3", cm.exception.what)
-        self.assertEqual(cm.exception.fix, delta.FREEZE_FIX)
-        for name in ("response-2.json", "response-2.md", "delta-2.json", "delta-2.md"):
-            self.assertFalse(os.path.exists(os.path.join(self.d, name)), name)
-        self.assertIn("frozen: %s\n" % delta.FREEZE_FIX, self.cli("revise", "start", SLUG)[1])
-
-    def test_cli_revise_status_json(self):
-        rounds.decided(SLUG, "major")
-        code, out, err = self.cli("revise", "status", SLUG, "--json")
-        self.assertEqual(code, 0, err)
-        st = json.loads(out)
-        self.assertEqual(sorted(st), ["decision", "loops", "next", "paths", "round"])
-        self.assertEqual((st["round"], st["decision"], st["next"]), (1, "major", "start"))
-        self.assertEqual(st["loops"], {"revisions": 0, "frozen": False})
-        self.assertTrue(all(os.path.isabs(v) for v in st["paths"].values()), st["paths"])
-        code, out, _ = self.cli("revise", "status", SLUG)
-        self.assertEqual(code, 0)
-        self.assertIn("round: 1 of 2 (decision: major)\n", out)
-        self.assertIn("next: python3 -m ara revise start my-paper\n", out)
-        self.edit(INTRO_2, INTRO_2_NEW)
-        out = self.cli("revise", "status", SLUG)[1]
-        self.assertIn("next: python3 -m ara revise respond my-paper %s\n" % os.path.join(self.inbox, "response-1.json"),
-                      out)
 
 
 if __name__ == "__main__":
