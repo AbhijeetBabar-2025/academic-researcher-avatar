@@ -247,10 +247,35 @@ class ExportMarkdownTest(ReviewCase):
     def test_raw_attribute_in_body_refused(self):
         self.assert_body_refused(' `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`{=openxml}', "{=")
 
+    def test_spaced_raw_attribute_in_body_refused(self):
+        self.assert_body_refused(' `<w:p/>`{ =openxml }', "{=")
+
+    def test_html_div_in_body_refused(self):
+        self.assert_body_refused('\n<div custom-style="Title">', "<div")
+        self.write(self.paper_text().replace('<div custom-style="Title">', "x </DIV>", 1))
+        with self.assertRaises(Problem) as cm:
+            export.markdown(SLUG, True)
+        self.assertIn("Satisfaction ¶2", cm.exception.what)
+
+    def test_title_syntax_refused(self):
+        text = self.paper_text()
+        for title, label in (("::: Note", ":::"), ("Work `<w:p/>`{=openxml}", "{="), ("<div>Work", "<div")):
+            with self.subTest(title):
+                self.write(text.replace("# Remote work and wellbeing\n", "# %s\n" % title, 1))
+                for for_docx in (False, True):
+                    with self.assertRaises(Problem) as cm:
+                        export.markdown(SLUG, for_docx)
+                    self.assertIn("the title", cm.exception.what)
+                    self.assertIn(label, cm.exception.what)
+
     def test_colons_in_prose_allowed(self):
         text = self.paper_text()
-        self.write(text.replace("Future work should", "Note: a ratio of 3:1 and a::b; Future work should", 1))
-        self.assertIn("ratio of 3:1", export.markdown(SLUG, True))
+        self.write(text.replace("Future work should", "Note: a ratio of 3:1 and a::b; {x = 1} divide the work; "
+                                "Future work should", 1).replace("# Remote work and wellbeing\n",
+                                                                 "# Remote work: a::b {x = 1} divide\n", 1))
+        md = export.markdown(SLUG, True)
+        self.assertIn("ratio of 3:1 and a::b; {x = 1} divide the work;", md)
+        self.assertIn("Remote work: a::b {x = 1} divide", md)
 
     def test_missing_or_undecodable_paper_is_a_problem(self):
         self.write(None, b"# T\n\n## Introduction\n\xff\xfe bad\n")

@@ -13,6 +13,8 @@ PAGE_BREAK = '```{=openxml}\n<w:p><w:r><w:br w:type="page"/></w:r></w:p>\n```'
 _ACTIVE = set("\\`*_{}[]<>()#+-.!|~^$@\"'&")  # the ASCII punctuation Pandoc's Markdown reads; & starts an entity
 _SUBHEADING = re.compile(r"#{2,6} ")
 _FENCED_DIV = re.compile(r"\s{0,3}:{3,}")
+_RAW_ATTR = re.compile(r"\{\s*=")
+_HTML_DIV = re.compile(r"</?div", re.I)
 _LEAD_MARKER = re.compile(r"^(\s*)([-+*>#|]|\(?[0-9A-Za-z]+[.)])(?=\s|$)")  # a list, quote or heading start
 
 
@@ -43,10 +45,26 @@ def _title_md(title):
     return _LEAD_MARKER.sub(lambda m: m.group(1) + md_text(m.group(2)), title, count=1)
 
 
-def _syntax_problems(slug, sections):
-    """A Problem for each body paragraph holding a fenced-div line or raw-attribute syntax: Pandoc would read it as
-    a custom style or raw Word XML, which can restyle or swallow the generated disclosure and references."""
-    out = []
+def _syntax_labels(line):
+    """The Pandoc block or raw syntax in line: a fenced-div line (':::'), a raw attribute ('{=', spaced too) or an
+    HTML div ('<div', '</div>')."""
+    return [label for label, hit in ((":::", _FENCED_DIV.match(line)), ("{=", _RAW_ATTR.search(line)),
+                                     ("<div", _HTML_DIV.search(line))) if hit]
+
+
+def _syntax_problem(slug, label, where):
+    return Problem(
+        "paper.md of %s has Pandoc %r syntax at %s" % (slug, label, where),
+        "the export reads paper.md as Markdown: a ':::' line or a <div> opens a styled block and '{=' inserts raw "
+        "Word XML, any of which can restyle or hide the AI use disclosure and the references",
+        "remove the ':::' line, the <div> tag or the '{=...}' attribute from paper.md (write it in words), then ask "
+        "the user to reapprove: python3 scripts/stage.sh reapprove %s finalize" % slug)
+
+
+def _syntax_problems(slug, title, sections):
+    """A Problem for the title and each body paragraph holding Pandoc block or raw syntax (_syntax_labels): Pandoc
+    would read it as a custom style or raw Word XML, which can restyle or swallow the generated sections."""
+    out = [_syntax_problem(slug, label, "the title") for label in _syntax_labels(title)]
     for name, lines in sections:
         if paper.norm(name) in paper.NOT_BODY:
             continue
@@ -55,14 +73,7 @@ def _syntax_problems(slug, sections):
             if ln.strip() and not ln.lstrip().startswith("#") and (not prev.strip() or prev.lstrip().startswith("#")):
                 n += 1
             prev = ln
-            found = [label for label, hit in ((":::", _FENCED_DIV.match(ln)), ("{=", "{=" in ln)) if hit]
-            for label in found:
-                out.append(Problem(
-                    "paper.md of %s has Pandoc %r syntax at %s ¶%d" % (slug, label, name, max(n, 1)),
-                    "the export reads paper.md as Markdown: a ':::' line opens a styled block and '{=' inserts raw "
-                    "Word XML, either of which can restyle or hide the AI use disclosure and the references",
-                    "remove the ':::' line or the '{=...}' attribute from paper.md (write it in words), then ask the "
-                    "user to reapprove: python3 scripts/stage.sh reapprove %s finalize" % slug))
+            out += [_syntax_problem(slug, label, "%s ¶%d" % (name, max(n, 1))) for label in _syntax_labels(ln)]
     return out
 
 
@@ -116,7 +127,7 @@ def markdown(slug, for_docx):
     if gaps:
         raise gaps[0]
     title, sections = _split(slug, text)
-    syntax = _syntax_problems(slug, sections)
+    syntax = _syntax_problems(slug, title, sections)
     if syntax:
         raise syntax[0]
     page = finalize.title_page(slug)
