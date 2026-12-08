@@ -346,10 +346,10 @@ def stop_line(role):
 
 def record(slug, role, path):
     """Validate the review JSON in path for role and store review-N/<role>.json and .md (N: the current round); the
-    stored form is returned. Refuses what decision.record_ready refuses (a rejected run, the loop cap, a failing
-    integrity gate in round 1, a response-1 that is not ready in round 2). A refused review is logged in
-    review-N/rejects.jsonl (raised as Refused, its FIX naming the round); a missing or unreadable file is a plain
-    Problem, not logged. Recording a role again replaces its files and removes decision.json and decision.md."""
+    stored form is returned. Refuses what decision.record_ready refuses (a rejected run, a decided round, integrity
+    gate 1 in round 1, a response-1 that is not ready in round 2). A refused review is logged in rejects.jsonl (raised
+    as Refused, its FIX naming the round); a missing or unreadable file is a plain Problem, not logged. Recording a role
+    again in an undecided round replaces its files and removes a decision.json or decision.md that is not valid."""
     if role not in ROLES:
         raise Problem("unknown review role %r" % role, "the review roles are fixed", "use one of: %s" % ", ".join(ROLES))
     from ara import decision  # decision imports this module

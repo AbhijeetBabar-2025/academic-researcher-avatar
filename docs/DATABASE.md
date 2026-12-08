@@ -404,8 +404,8 @@ exists without its .md or the copy.
   follow the rules above;
 - decision.md equals the text `decide` writes for that decision.json.
 
-Because recording a review deletes the decision, a review that differs from its copy in decision.json was edited by
-hand. A valid `reject` passes: the round is complete, and it ends the run. Once any `review-N/decision.json` with the
+A decided round is closed: `ara review record` and `ara review decide` refuse it (`ara/decision.py` `closed`), so a
+review that differs from its copy in decision.json was edited by hand. A valid `reject` passes: the round is complete, and it ends the run. Once any `review-N/decision.json` with the
 keys and types above holds `reject`, `ara review record`, `ara review decide` and the revise and finalize gates give
 only the Problem `run <slug> ended: the editor rejected the paper in round N` (`ara/decision.py` `rejected`).
 

@@ -130,8 +130,7 @@ def _comments(slug, n, data):
             raise Problem("review-%d/%s.json of %s is missing, was changed after ara review record, or differs from "
                           "the %s review in review-%d/decision.json" % (n, role, slug, role, n),
                           "the response answers the comments of the reviews the editor decided on",
-                          "stop and ask the user: a review of a decided round was changed by hand; restore it, or "
-                          "run the round again from python3 -m ara review record %s %s <file>" % (slug, role))
+                          decision._restore(n, role + ".json"))
         out += [dict(c, role=role) for c in copies[k]["comments"]]
     return out
 

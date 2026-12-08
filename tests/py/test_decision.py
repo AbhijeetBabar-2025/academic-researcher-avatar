@@ -154,7 +154,6 @@ class DecisionTest(ReviewCase):
         self.assertEqual(code, 1)
         self.assertIn("WHAT:", err)
 
-
     # gate review
     def edit_paper(self):
         with open(paper.path(SLUG), encoding="utf-8") as f:
@@ -167,7 +166,6 @@ class DecisionTest(ReviewCase):
 
     def whats(self):
         return [p.what for p in decision.gate(SLUG)]
-
 
     def test_gate_golden_round_passes(self):
         self.golden_round()
@@ -198,7 +196,7 @@ class DecisionTest(ReviewCase):
                 f.write(json.dumps(line) + "\n")
 
     def changed_msg(self, role):
-        return "review-1/%s.json was changed after `ara review record`; record the review again" % role
+        return "review-1/%s.json was changed after `ara review record`" % role
 
     def test_record_logs_the_sha256_of_the_stored_review(self):
         self.record("r1")
@@ -285,11 +283,9 @@ class DecisionTest(ReviewCase):
         whats = self.whats()
         self.assertTrue(any("r3.json" in w for w in whats), whats)
 
-
     def write_decision(self, data):
         with open(os.path.join(self.rdir, "decision.json"), "w", encoding="utf-8") as f:
             json.dump(data, f)
-
 
     def test_gate_decision_round_true_or_ts_not_text(self):
         self.golden_round()
@@ -431,7 +427,6 @@ class DecisionTest(ReviewCase):
         self.assertTrue(problems)
         self.assertTrue(all(p.what.startswith("integrity gate: ") for p in problems), [p.what for p in problems])
 
-
     def test_decided_review_judged_on_another_paper_is_not_called_stale(self):
         self.golden_round()
         self.rewrite("r2", lambda d: d.update(paper_sha256="0" * 64), resign=True)
@@ -439,6 +434,59 @@ class DecisionTest(ReviewCase):
         self.assertTrue(any("review-1/r2.json of my-paper judged another paper than review-1/decision.json" in w
                             for w in whats), whats)
         self.assertFalse(any("stale" in w for w in whats), whats)
+
+    def assert_restore_fix(self, problems, name):
+        """Every Problem of a decided round asks the user to restore a file and names no command that is refused."""
+        self.assertTrue(problems)
+        for p in problems:
+            self.assertNotIn("ara review record", p.fix, p.what)
+            self.assertNotIn("ara review decide", p.fix, p.what)
+            self.assertIn("stop and ask the user", p.fix, p.what)
+            self.assertIn("cannot be recorded or decided again", p.fix, p.what)
+        self.assertTrue(any("restore %s" % name in p.fix for p in problems), [p.fix for p in problems])
+
+    def test_decided_round_fix_is_restore_not_record(self):
+        self.golden_round()
+        path = os.path.join(self.rdir, "r1.json")
+        with open(path, "rb") as f:
+            good = f.read()
+        self.rewrite("r1", lambda d: d["comments"][0].update(severity="minor"))
+        self.assert_restore_fix(decision.gate(SLUG, 1), "review-1/r1.json")
+        self.rewrite("r1", lambda d: d["comments"][0].update(severity="minor"), resign=True)
+        self.assert_restore_fix(decision.gate(SLUG, 1), "review-1/r1.json")
+        with open(path, "wb") as f:
+            f.write(good)
+        with open(os.path.join(self.rdir, "rejects.jsonl"), "a", encoding="utf-8") as f:  # the good bytes again
+            f.write(json.dumps({"ts": "2026-12-07T00:00:00Z", "role": "r1", "recorded": True,
+                                "sha256": hashlib.sha256(good).hexdigest()}) + "\n")
+        self.assertEqual(decision.gate(SLUG, 1), [])
+        dpath = os.path.join(self.rdir, "decision.json")
+        with open(dpath, encoding="utf-8") as f:
+            data = json.load(f)
+        self.write_decision(dict(data, floor="accept"))
+        self.assert_restore_fix(decision.gate(SLUG, 1), "review-1/decision.json")
+        self.write_decision(dict(data, rationale="No ids here."))
+        self.assert_restore_fix(decision.gate(SLUG, 1), "review-1/decision.json")
+        bad = json.loads(json.dumps(data))
+        bad["reviews"][1]["scores"]["search_method"] = 5
+        self.write_decision(bad)
+        self.assert_restore_fix(decision.gate(SLUG, 1), "review-1/")
+        self.write_decision(data)
+        os.remove(os.path.join(self.rdir, "decision.md"))
+        self.assert_restore_fix(decision.gate(SLUG, 1), "review-1/decision.md")
+        with open(os.path.join(self.rdir, "paper.md"), "a", encoding="utf-8") as f:
+            f.write("tampered\n")
+        self.assert_restore_fix(decision.gate(SLUG, 1), "review-1/paper.md")
+
+    def test_undecided_round_fix_still_names_record_and_decide(self):
+        self.record_round()
+        problems = decision.gate(SLUG, 1)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("ara review decide", problems[0].fix)
+        self.rewrite("r1", lambda d: d["comments"][0].update(severity="minor"))
+        fixes = [p.fix for p in decision.gate(SLUG, 1)]
+        self.assertTrue(any("python3 -m ara review record my-paper r1" in f for f in fixes), fixes)
+        self.assertIn("python3 -m ara review record my-paper r1", self.decide_refused("minor").fix)
 
 class FloorTest(unittest.TestCase):
     def five(self, change=None):

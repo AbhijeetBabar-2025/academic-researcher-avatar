@@ -53,33 +53,41 @@ def _again(slug, role):
     return "run the %s reviewer again and record it: python3 -m ara review record %s %s <file>" % (role, slug, role)
 
 
+def _restore(n, name):
+    """The FIX for a file of decided round n that is wrong: record and decide refuse a decided round (closed)."""
+    return ("stop and ask the user: a file of the decided round %d was changed outside ara; restore review-%d/%s. A "
+            "decided round cannot be recorded or decided again" % (n, n, name))
+
+
 def _check_review(slug, role, sha, n, source=None):
     """(state, value) for review-<n>/<role>.json judged on the paper with sha256 sha (paper.md, or the paper file
     source): ("ok", stored review), or ("missing" | "stale" | "bad", Problem). The stored data is validated again on
     that paper, so a hand-edited score, comment or id is caught, not only a broken file."""
     name = "review-%d/%s.json of %s" % (n, role, slug)
     path = os.path.join(review_dir(slug, n), role + ".json")
+    fix = _restore(n, role + ".json") if source else _again(slug, role)  # source: a decided round
     if not os.path.isfile(path):
         return "missing", Problem("%s is missing: the %s review is not recorded" % (name, role),
-                                  "the editor decides on all five reviews of the current paper", _again(slug, role))
+                                  "the editor decides on all five reviews of the current paper", fix)
     if integrity._sha_file(path) != recorded_sha(slug, role, n):
         # an in-range edit (a score, a severity) passes validate but would move the floor
-        return "bad", Problem("review-%d/%s.json was changed after `ara review record`; record the review again"
-                              % (n, role), "its sha256 differs from the one record logged in review-%d/%s, so the "
-                              "floor would rest on an edited review" % (n, REJECTS), _again(slug, role))
+        return "bad", Problem("review-%d/%s.json was changed after `ara review record`%s"
+                              % (n, role, "" if source else "; record the review again"),
+                              "its sha256 differs from the one record logged in review-%d/%s, so the floor would "
+                              "rest on an edited review" % (n, REJECTS), fix)
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
         if not isinstance(data, dict):
             raise ValueError("not an object")
     except (OSError, UnicodeDecodeError, ValueError, RecursionError) as e:
-        return "bad", Problem("%s is not valid JSON" % name, str(e) or type(e).__name__, _again(slug, role))
+        return "bad", Problem("%s is not valid JSON" % name, str(e) or type(e).__name__, fix)
     if data.get("paper_sha256") != sha and source:  # a decided round: judged on its copy, not on paper.md
         return "bad", Problem("%s judged another paper than review-%d/decision.json" % (name, n),
-                              "a decided round's reviews and decision judge one paper", _again(slug, role))
+                              "a decided round's reviews and decision judge one paper", fix)
     if data.get("paper_sha256") != sha:
         return "stale", Problem("%s is stale: paper.md changed after the %s review was recorded" % (name, role),
-                                "the review judged another version of the paper", _again(slug, role))
+                                "the review judged another version of the paper", fix)
     raw = {k: v for k, v in data.items() if k not in STORED_ONLY}
     if isinstance(raw.get("comments"), list):
         raw["comments"] = [{k: v for k, v in c.items() if k != "id"} if isinstance(c, dict) else c
@@ -88,9 +96,9 @@ def _check_review(slug, role, sha, n, source=None):
     try:
         again = validate(slug, role, raw, n, source)
     except Problem as p:
-        return "bad", Problem("%s fails the review schema: %s" % (name, p.what), why, _again(slug, role))
+        return "bad", Problem("%s fails the review schema: %s" % (name, p.what), why, fix)
     if _same(dict(again, ts=data.get("ts"))) != _same(data):  # JSON text: true is not 1
-        return "bad", Problem("%s was changed after it was recorded" % name, why, _again(slug, role))
+        return "bad", Problem("%s was changed after it was recorded" % name, why, fix)
     return "ok", data
 
 
@@ -359,14 +367,14 @@ def _gate_round(slug, n):
         return problems + [bad or Problem("%s is missing: the editor has not decided" % name,
                                           "the review stage ends with the editor's decision", fix)]
     sha, source = data["paper_sha256"], reviewed_paper(slug, n)
+    fix = _restore(n, "decision.json")
     if integrity._sha_file(source) != sha:
         copy = "review-%d/paper.md of %s" % (n, slug)
         what = ("%s is missing, and paper.md changed after the decision" % copy if source == paper.path(slug) else
                 "%s differs from the paper %s was decided on (the copy was changed, or the decision is stale)"
                 % (copy, name))
         return [Problem(what, "a decided round is judged on the paper its reviews and decision judged (sha256 %s)"
-                        % sha, "stop and ask the user: a file under review-%d/ was changed outside ara; restore it, "
-                        "or run the round again from python3 -m ara review record" % n)]
+                        % sha, _restore(n, "paper.md"))]
     checked = [_check_review(slug, role, sha, n, source) for role in ROLES]
     problems = [value for state, value in checked if state != "ok"]
     if problems:
@@ -378,13 +386,13 @@ def _gate_round(slug, n):
     if copies is None:
         problems.append(Problem("%s does not hold the five recorded reviews of round %d" % (name, n), why, fix))
     else:
-        # record deletes decision.json, so a review that differs from its copy here was edited by hand (an in-range
+        # a decided round refuses record, so a review that differs from its copy here was edited by hand (an in-range
         # score passes validate; this comparison is what catches it)
         for role, mine, copy in zip(ROLES, reviews, copies):
             if _same(mine) != _same(copy):
                 problems.append(Problem("review-%d/%s.json of %s differs from the %s review in decision.json: one of "
                                         "them was changed by hand" % (n, role, slug, role), why,
-                                        "%s; then %s" % (_again(slug, role), fix.replace("it is generated: ", ""))))
+                                        _restore(n, "%s.json or decision.json" % role)))
     if data["floor"] != floor:
         problems.append(Problem("%s records the floor %s, but the reviews give %s (%s)"
                                 % (name, json.dumps(data["floor"]), floor, "; ".join(reasons) or "no reasons"),
@@ -406,5 +414,5 @@ def _gate_round(slug, n):
     if not same:
         problems.append(Problem("review-%d/decision.md of %s is missing or differs from decision.json" % (n, slug),
                                 "the user reads decision.md; only ara review decide writes it, from decision.json",
-                                fix))
+                                _restore(n, "decision.md")))
     return problems

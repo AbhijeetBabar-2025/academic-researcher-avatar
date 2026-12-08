@@ -148,6 +148,8 @@ class ReviseTest(ReviseCase):
             revise.start(SLUG)
         self.assertIn("review-1/r2.json of my-paper", cm.exception.what)
         self.assertIn("review-1/r2.json of my-paper", self.refused().what)
+        self.assertIn("restore review-1/r2.json", cm.exception.fix)
+        self.assertNotIn("ara review record", cm.exception.fix)
 
     def test_start_refuses_before_decide(self):
         with self.assertRaises(Problem) as cm:
