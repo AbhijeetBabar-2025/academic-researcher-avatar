@@ -145,14 +145,17 @@ def _row(doi, name, decision, code, note):
 
 
 _TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9]*(?:\s[^<>]*)?/?>")
+_DASH_SPACE = re.compile(r" ?- ?")  # after normalise_marked: single spaces, every hyphen and dash variant is '-'
 NO_DOI_NOTE = "no DOI found in the text; add it to screening.csv by hand"
 
 
 def _title_text(text):
     """Text as title matching compares it, the same for a title and for a PDF's pages: HTML tags (<i>, <sub> ...) and
-    entities removed, '&' read as 'and', then the quote normaliser (MARKs kept)."""
+    entities removed, '&' read as 'and', then the quote normaliser (MARKs kept, dash variants made '-'), then the
+    spaces on either side of a '-' removed ("COVID- 19", "factors \u2013 How" as a PDF lays them out). Only titles are
+    compared this way; quotes keep the quote normaliser as it is."""
     from ara import evidence  # here, not at the top: evidence imports this module
-    return evidence.normalise_marked(html.unescape(_TAG.sub("", text or "")).replace("&", " and "))
+    return _DASH_SPACE.sub("-", evidence.normalise_marked(html.unescape(_TAG.sub("", text or "")).replace("&", " and ")))
 
 
 def screened_titles(rows):

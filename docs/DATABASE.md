@@ -545,7 +545,8 @@ The user puts PDFs in `sources/`; `ara corpus scan <slug>` never changes them. F
 and listed (`not a .pdf: <name>; rename it to end in .pdf`). Each PDF is identified by its text (R14, R15):
 - Title first: a screened paper (a `search` row with a DOI that is not a duplicate) whose screening or library title,
   of at least 4 words, appears in the first 2 pages is the paper, when page 1 shows no DOI or that paper's own DOI.
-  Titles and pages are compared alike: HTML tags and entities removed, `&` read as `and`, then normalised as quotes are.
+  Titles and pages are compared alike: HTML tags and entities removed, `&` read as `and`, normalised as quotes are,
+  then spaces around a hyphen or dash removed (`COVID- 19`); quote checks keep the quote normaliser unchanged.
 - Then DOI: with no title match, the first DOI on page 1 only. A screened paper's DOI there counts only when one of its
   titles (of any length) is also in the first 2 pages. A DOI the extractor ran into the next word
   (`10.1/abcReceived`) counts as the row's DOI it starts with.

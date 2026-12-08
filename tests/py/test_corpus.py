@@ -836,6 +836,29 @@ class AttachFullTextTest(unittest.TestCase):
         out = self.scan()
         self.assertIn("a.pdf: title matches 10.5555/s-1 but page 1 shows 10.5555/s-12; not attached", out)
 
+    # fix round 3 (real re-scan): spacing around a hyphen or dash must not block a title match
+    def test_spaces_around_hyphens_in_the_pdf_still_match_the_title(self):
+        self.screened(("10.5555/sasaki", "Telework during the COVID-19 pandemic: A cross-sectional study"),
+                      ("10.5555/haapakangas", "Office or home? The push and pull factors \u2013 How are perceived "
+                                              "office conditions related to remote work"))
+        self.pdf("sasaki.pdf", ["Telework during the COVID- 19 \npandemic: A cross- sectional study"])
+        self.pdf("haapakangas.pdf", ["Office or home? The push and\npull factors\u2013 How are perceived\n"
+                                     "of\ufb01ce conditions related to remote work"])
+        out = self.scan()
+        self.assertIn("sasaki.pdf: full text for 10.5555/sasaki", out)
+        self.assertIn("haapakangas.pdf: full text for 10.5555/haapakangas", out)
+        self.assertEqual(len(screening.load("my-paper")), 2)
+
+    def test_closing_up_a_spaced_dash_does_not_loosen_a_short_title(self):
+        # "Work - life balance" is two words once the dash is closed up: too short to find a paper by its title
+        self.screened(("10.5555/wlb", "Work - life balance"), ("10.5555/sc", "Self-care"))
+        self.pdf("a.pdf", ["Work-life balance in a paper nobody screened"])
+        self.pdf("b.pdf", ["Self care routines\ndoi: 10.5555/sc"])
+        out = self.scan()
+        self.assertIn("a.pdf: excluded (NO_DOI)", out)
+        self.assertIn("b.pdf: page 1 shows 10.5555/sc, a screened paper, but its title was not found; not attached", out)
+        self.assertNotIn("full text for", out)
+
     def test_stale_entry_naming_a_pdf_never_deletes_it(self):
         self.screened(self.S1)
         self.pdf("a.pdf", [self.S1[1]])
