@@ -90,6 +90,18 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
   comments, 15 major; decision major (floor major: r1 search_method 1, 15 majors); gate passes. Notes:
   `docs/notes/real-run-5.md`. Open follow-ups: first live dispatch of the Read-only reviewer and editor agents is pending; Method section from
   run data for revise; disclosure wording when only abstracts were read
+- [x] Step 6 (revise) done (2026-12-08): `ara revise start|respond|status`, `ara method` (Method paragraph from run
+  data), `delta-N` paragraph diff, round-2 packet with `previous` comments, loop cap 2 and frozen response-2 after a
+  round-2 major, `ara integrity --final` (gate 2, regressions against gate 1; integrity-1 kept as history once round 1
+  is decided), `ara gate revise`, revise guard rules (copy commands naming inbox response/delta files denied), corpus
+  scan attaches a PDF to its screened row by page-1 title (R13–R15). Real run remote-work-wellbeing: user read full
+  text (24 PDFs attached, screening.csv back to its approved sha); research and plan re-approved by the user; 67
+  round-1 comments answered (59 changed, 8 declined), 37 paragraph changes; round 2 decision minor (floor minor, 2
+  majors, no score of 1; r1 search_method 1 → 4); integrity gate 2 PASS, no regressions; gate revise passes.
+  `make check` = 194 core + 37 project + 742 Python + shell suites (academic guard 591/0); ara-6 passed via
+  `verify-feature.sh`. Notes: `docs/notes/real-run-6.md`. Open follow-ups: round-2 minor comments carried to
+  finalize; length margins in the agent files; quote normaliser and line-break hyphens; live dispatch of the
+  Read-only agent types
 
 ## 4. Stage gates
 | Before | Must be true |

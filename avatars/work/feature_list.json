@@ -235,8 +235,15 @@
       "behavior": "Step 6: Revise: response, delta, re-review, loop cap, freeze, integrity gate 2. Done when: Loop-cap and freeze tests; real run.",
       "depends_on": "5",
       "verification": "bash tests/steps/ara-6.sh && make check",
-      "state": "not_started",
-      "evidence": []
+      "state": "passing",
+      "evidence": [
+        {
+          "at": "2026-12-08T21:57:42Z",
+          "commit": "702d575",
+          "command": "bash tests/steps/ara-6.sh && make check",
+          "output": "COST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 3,500 tokens (90%). Finish the current step or checkpoint progress.\nCOST: 3,165 / 3,000 tokens (105%). Cap reached: checkpoint progress and stop.\n1MB check: 0.11s"
+        }
+      ]
     },
     {
       "id": "ara-7",
