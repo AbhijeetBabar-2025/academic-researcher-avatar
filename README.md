@@ -37,10 +37,11 @@ ARA is early. This table says what works today and what is planned. The build or
 | Academic avatar: instructions, guardrails, verification | Works today |
 | Run manifest, stage state machine, human approvals (milestone 1) | Works today |
 | Research stage: screening, PRISMA counts, quote checks (milestone 1) | Works today |
-| Outline and evidence per section (milestone 2) | Planned |
-| Drafting with quote links (milestone 3) | Planned |
-| Integrity gates (milestone 4) | Planned |
-| Simulated peer review and revision (milestones 5 and 6) | Planned |
+| Outline and evidence per section (milestone 2) | Works today |
+| Drafting with quote links (milestone 3) | Works today |
+| Integrity gates (milestone 4) | Works today |
+| Simulated peer review (milestone 5) | Works today |
+| Revision (milestone 6) | Planned |
 | DOCX export, disclosure and process record (milestone 7) | Planned |
 | Published benchmark | Planned |
 | Local web app | Planned |

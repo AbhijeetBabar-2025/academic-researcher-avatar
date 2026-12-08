@@ -84,7 +84,7 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
 - [x] Step 5 (review) done (2026-12-07): `ara review packet|record|status|decide`, `ara gate review` (re-validates
   every stored review against its recorded sha256 and recomputes the floor), editor decision floor (major on any 1 or
   3+ major comments; reject only from a major floor; rationale must cite a comment id), refusal log with STOP after 2,
-  five read-only reviewer agents + editor agent, guard rules for review-1/ and inbox shell writes. Real run
+  five read-only reviewer agents + editor agent, guard rules for review-1/ writes (inbox/ stays writable). Real run
   remote-work-wellbeing: 5 reviews recorded (one schema refusal, fixed by the reviewer from the WHAT line), 67
   comments, 15 major; decision major (floor major: r1 search_method 1, 15 majors); gate passes. Notes:
   `docs/notes/real-run-5.md`. Open follow-ups: headless check of scoped-Bash reviewer agents; Method section from
