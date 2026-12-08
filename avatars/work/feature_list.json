@@ -256,9 +256,17 @@
       "blocked_reason": "Needs the user: approve push and publish"
     },
     {
+      "id": "ara-7m",
+      "behavior": "Step 7.M: Multi-avatar shell: shared runner and job model for the academic avatar and other avatars; avatar packaging and install; own blueprint round first. Done when: a second avatar runs end to end in the shell; academic run unchanged.",
+      "depends_on": "7",
+      "verification": "bash tests/steps/ara-7m.sh && make check",
+      "state": "blocked",
+      "evidence": []
+    },
+    {
       "id": "ara-8",
       "behavior": "Step 8: Local web app (own DESIGN_SYSTEM pass first). Done when: Smoke script on localhost.",
-      "depends_on": "7.R",
+      "depends_on": "7.R, 7.M",
       "verification": "bash tests/steps/ara-8.sh && make check",
       "state": "blocked",
       "evidence": [],

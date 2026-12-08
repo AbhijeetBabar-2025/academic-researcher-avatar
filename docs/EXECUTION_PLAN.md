@@ -29,7 +29,8 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
 | 6 | Revise: response, delta, re-review, loop cap, freeze, integrity gate 2 | ENG | 5 | Loop-cap and freeze tests; real run |
 | 7 | Finalize: Pandoc DOCX (APA reference doc), disclosure, process record; examples/ from an open-access run | ENG | 6 | Golden DOCX checks; examples published locally |
 | 7.R | v0.1.0 release: benchmark run, README claims backed by results | PM/ENG | 7 | User approves push and publish |
-| 8 | Local web app (own DESIGN_SYSTEM pass first) | ENG/DESIGN | 7.R | Smoke script on localhost |
+| 7.M | Multi-avatar shell: one shared runner and job model in which the academic avatar and other avatars live and run; avatar packaging and install. Own blueprint round first (scope; what moves to avatar-harness-skills, what stays here) | PM/ENG | 7 | A second avatar runs end to end in the shell; academic run unchanged; `make check` green |
+| 8 | Local web app (own DESIGN_SYSTEM pass first), built on the 7.M shell so it can drive any avatar | ENG/DESIGN | 7.R, 7.M | Smoke script on localhost |
 
 ## 3. Implementation checkpoints
 
@@ -100,6 +101,7 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
 | Web app | DESIGN_SYSTEM full pass; localhost-only threat checks |
 
 ## Decisions & rationale
+- Multi-avatar shell is its own milestone (7.M), after milestone 7 (user, 2026-12-07): the shared parts are taken from one avatar that works end to end, not guessed in advance. The web app (8) builds on it.
 - Plugin fixes first: this project is the plugin's first real consumer; fixing the foundation avoids carrying
   workarounds.
 - Research made excellent before drafting: every later stage depends on verified sources and quotes.
