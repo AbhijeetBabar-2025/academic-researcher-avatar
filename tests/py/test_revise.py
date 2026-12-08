@@ -5,7 +5,7 @@ import textwrap
 import unittest
 from unittest import mock
 
-from ara import decision, delta, integrity, paper, response, review, revise
+from ara import decided, delta, integrity, paper, response, review, revise
 from ara.util import Problem
 from tests.fixtures import rounds
 from tests.fixtures.draft import record_all, write_paper
@@ -75,21 +75,21 @@ class ReviseTest(ReviseCase):
         rounds.decided(SLUG, "major")
         with open(paper.path(SLUG), "rb") as f:
             want = f.read()
-        with open(decision.snapshot_path(SLUG, 1), "rb") as f:
+        with open(decided.snapshot_path(SLUG, 1), "rb") as f:
             self.assertEqual(f.read(), want)
-        self.assertEqual(decision.snapshot_path(SLUG, 1), os.path.join(self.rdir, "paper.md"))
+        self.assertEqual(decided.snapshot_path(SLUG, 1), os.path.join(self.rdir, "paper.md"))
         self.assertEqual(self.decision_data()["paper_sha256"], hashlib.sha256(want).hexdigest())
 
     def test_snapshot_keeps_bytes(self):
         write_paper(SLUG, "﻿" + self.text().replace("\n", "\r\n"))
         with open(paper.path(SLUG), "rb") as f:
             want = f.read()
-        with open(decision.write_snapshot(SLUG, 1), "rb") as f:
+        with open(decided.write_snapshot(SLUG, 1), "rb") as f:
             self.assertEqual(f.read(), want)
 
     def test_start_backfills_copy_for_m5_rounds(self):
         rounds.decided(SLUG, "major")
-        snap = decision.snapshot_path(SLUG, 1)
+        snap = decided.snapshot_path(SLUG, 1)
         os.remove(snap)  # a round decided before decide kept the copy
         p = self.refused()
         self.assertIn("review-1/paper.md", p.what)
@@ -133,8 +133,8 @@ class ReviseTest(ReviseCase):
         rounds.decided(SLUG, "reject")
         with self.assertRaises(Problem) as cm:
             revise.start(SLUG)
-        self.assertEqual(cm.exception.what, decision.rejected(SLUG).what)
-        self.assertEqual(self.refused().what, decision.rejected(SLUG).what)
+        self.assertEqual(cm.exception.what, decided.rejected(SLUG).what)
+        self.assertEqual(self.refused().what, decided.rejected(SLUG).what)
 
     def test_start_refuses_review_changed_after_decide(self):
         rounds.decided(SLUG, "major")

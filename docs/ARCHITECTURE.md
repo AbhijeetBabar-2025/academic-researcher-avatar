@@ -125,7 +125,8 @@ academic-researcher-avatar/
 │   ├── draft.py           quote links, provenance, material gaps
 │   ├── integrity.py       deterministic checks → integrity-N.json/.md
 │   ├── review.py          review report schema, review packet, record
-│   ├── decision.py        editor decision rules, review gate, reject ends the run
+│   ├── decision.py        editor decision rules, review gate
+│   ├── decided.py         decided rounds: closed rounds, reject ends the run, reviewed copies
 │   ├── export.py          DOCX build, disclosure, process record
 │   └── gates.py           one gate per stage (used by verify-feature)
 ├── scripts/               avatar.sh, verify-feature.sh (template), stage.sh (human approvals)

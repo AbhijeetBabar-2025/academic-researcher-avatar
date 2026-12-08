@@ -1,4 +1,4 @@
-"""Revise round N, the last decided round (decision.last_decided): after a minor or major decision the main agent
+"""Revise round N, the last decided round (decided.last_decided): after a minor or major decision the main agent
 revises paper.md and answers every review comment. start(slug) checks the round and keeps review-N/paper.md, the paper
 the decision judged; preview(slug) is the paragraph delta so far; respond(slug, path) validates the agent's {round,
 entries} response, computes the delta itself and writes response-N.md, delta-N.md, delta-N.json and response-N.json;
@@ -10,7 +10,7 @@ import hashlib
 import json
 import os
 
-from ara import decision, delta, gates, integrity, paper, paths, response, review
+from ara import decided, decision, delta, gates, integrity, paper, paths, response, review
 from ara.util import Problem, write_atomic
 
 REVISED = ("minor", "major")
@@ -27,7 +27,7 @@ def inbox_path(slug, n):
 
 def after_path(slug, n):
     """The revised paper of round n: review-(n+1)/paper.md once round n+1 was decided on it, else paper.md."""
-    nxt = decision.snapshot_path(slug, n + 1)
+    nxt = decided.snapshot_path(slug, n + 1)
     return nxt if os.path.isfile(nxt) else paper.path(slug)
 
 
@@ -58,7 +58,7 @@ def _where(text):
 def _decided(slug, n):
     """The round-n decision.json, shape-checked. Problem when the run was rejected, the round is not decided, or the
     decision was accept (nothing to revise)."""
-    ended = decision.rejected(slug)
+    ended = decided.rejected(slug)
     if ended:
         raise ended
     path = os.path.join(paths.run_dir(slug), "review-%d" % n, "decision.json")
@@ -69,7 +69,7 @@ def _decided(slug, n):
                       "record the five reviews, then the editor's decision: python3 -m ara review decide %s <file>"
                       % slug)
     try:
-        data = decision._stored(path, n)
+        data = decided._stored(path, n)
     except (OSError, UnicodeDecodeError, ValueError, RecursionError) as e:
         raise Problem("review-%d/decision.json of %s is not valid: %s" % (n, slug, str(e) or type(e).__name__),
                       "revise reads the decision, the reviewed paper's sha256 and the comments from it", again)
@@ -88,13 +88,13 @@ def _snapshot(slug, n, data, backfill=False):
     "replaced". With backfill (start), a missing or differing copy is written from paper.md while paper.md is still
     the decided paper: a round decided before decide kept the copy (milestone 5) needs no new review. Otherwise a
     Problem names the copy."""
-    path, want = decision.snapshot_path(slug, n), data["paper_sha256"]
+    path, want = decided.snapshot_path(slug, n), data["paper_sha256"]
     have = integrity._sha_file(path)
     if have == want:
         return path, None
     now = integrity._sha_file(paper.path(slug))
     if backfill and now == want:
-        decision.write_snapshot(slug, n)
+        decided.write_snapshot(slug, n)
         if integrity._sha_file(path) == want:
             return path, "missing" if have is None else "replaced"
         now = None  # paper.md changed while it was copied
@@ -130,7 +130,7 @@ def _comments(slug, n, data):
             raise Problem("review-%d/%s.json of %s is missing, was changed after ara review record, or differs from "
                           "the %s review in review-%d/decision.json" % (n, role, slug, role, n),
                           "the response answers the comments of the reviews the editor decided on",
-                          decision._restore(n, role + ".json"))
+                          decided._restore(n, role + ".json"))
         out += [dict(c, role=role) for c in copies[k]["comments"]]
     return out
 
@@ -149,7 +149,7 @@ def start(slug):
     reviews are intact, and review-N/paper.md holds the decided paper (restored from paper.md when it is missing and
     paper.md is unchanged). Returns {round, decision, snapshot, restored, replaced, comments, inbox}; replaced means a
     copy was there but differed from the decided paper (changed outside ara); paths are absolute."""
-    n = decision.last_decided(slug)
+    n = decided.last_decided(slug)
     data = _decided(slug, n)
     path, restored = _snapshot(slug, n, data, backfill=True)
     comments = _comments(slug, n, data)
@@ -161,7 +161,7 @@ def start(slug):
 def preview(slug):
     """The delta of paper.md so far against the last decided round's copy, {round, before_sha256, after_sha256,
     changes}, without writing."""
-    n = decision.last_decided(slug)
+    n = decided.last_decided(slug)
     data = _decided(slug, n)
     path, _ = _snapshot(slug, n, data)
     return {"round": n, "before_sha256": data["paper_sha256"], "after_sha256": integrity._sha_file(paper.path(slug)),
@@ -187,7 +187,7 @@ def respond(slug, path):
     the stored response is returned. Refuses unless start has kept review-N/paper.md, while round N+1 has a recorded
     review, and while the revised paper fails the draft gate or the integrity checks. Running it again before round
     N+1 replaces all four."""
-    n = decision.last_decided(slug)
+    n = decided.last_decided(slug)
     data = _decided(slug, n)
     snap, _ = _snapshot(slug, n, data)
     _moved_on(slug, n)

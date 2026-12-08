@@ -846,8 +846,8 @@ def run_gate(stage, slug):
     if stage not in gate_names():
         raise ValueError(stage)
     if stage in ("revise", "finalize"):
-        from ara import decision  # decision imports this module
-        ended = decision.rejected(slug)
+        from ara import decided  # decided imports this module
+        ended = decided.rejected(slug)
         if ended:
             return [ended]  # a rejected paper has nothing to revise or finalize
     if stage in _BUILT:

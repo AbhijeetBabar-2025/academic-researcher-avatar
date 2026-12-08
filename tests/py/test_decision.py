@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest import mock
 
-from ara import decision, gates, integrity, paper, review, revise
+from ara import decided, decision, gates, integrity, paper, review, revise
 from ara.util import Problem
 from tests.fixtures import rounds
 from tests.fixtures.draft import record_all, write_paper
@@ -121,9 +121,9 @@ class DecisionTest(ReviewCase):
     def test_reject_ends_the_run(self):
         self.record_round(lambda role, d: d["scores"].update(search_method=1) if role == "r1" else None)
         self.write_decision({"decision": "reject"})  # not a valid decision.json: it ends nothing
-        self.assertIsNone(decision.rejected(SLUG))
+        self.assertIsNone(decided.rejected(SLUG))
         self.decide("major", "Major: r1-1 first.")
-        self.assertIsNone(decision.rejected(SLUG))
+        self.assertIsNone(decided.rejected(SLUG))
         os.remove(os.path.join(self.rdir, "decision.json"))  # a decided round is closed: undecide it by hand here
         self.decide("reject", "Reject: r1-1 shows the search cannot be reproduced.")
         with open(os.path.join(self.rdir, "rejects.jsonl"), "rb") as f:
@@ -354,8 +354,8 @@ class DecisionTest(ReviewCase):
             json.dump({"round": 1, "entries": entries}, f)
         revise.respond(SLUG, path)
         self.assertNotEqual(integrity._sha_file(paper.path(SLUG)), before)
-        self.assertEqual(integrity._sha_file(decision.reviewed_paper(SLUG, 1)), before)
-        self.assertEqual(decision.reviewed_paper(SLUG, 1), decision.snapshot_path(SLUG, 1))
+        self.assertEqual(integrity._sha_file(decided.reviewed_paper(SLUG, 1)), before)
+        self.assertEqual(decided.reviewed_paper(SLUG, 1), decided.snapshot_path(SLUG, 1))
         self.assertEqual(decision.gate(SLUG), [])
         self.assertEqual(decision.gate(SLUG, 1), [])
         code, out, err = self.cli("gate", "review", SLUG)
@@ -367,7 +367,7 @@ class DecisionTest(ReviewCase):
     def test_gate_review_copy_tampered(self):
         rounds.responded(SLUG)
         self.assertEqual(decision.gate(SLUG), [])
-        copy = decision.snapshot_path(SLUG, 1)
+        copy = decided.snapshot_path(SLUG, 1)
         with open(copy, "rb") as f:
             good = f.read()
         with open(copy, "ab") as f:
@@ -377,7 +377,7 @@ class DecisionTest(ReviewCase):
         os.remove(copy)
         whats = self.whats()
         self.assertTrue(any(w.startswith("review-1/paper.md of my-paper is missing") for w in whats), whats)
-        self.assertEqual(decision.reviewed_paper(SLUG, 1), paper.path(SLUG))
+        self.assertEqual(decided.reviewed_paper(SLUG, 1), paper.path(SLUG))
         with open(copy, "wb") as f:
             f.write(good)
         self.assertEqual(decision.gate(SLUG), [])

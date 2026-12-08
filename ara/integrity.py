@@ -554,8 +554,8 @@ def gate(slug):
     except ValueError as e:
         return [Problem("%s of %s is not valid JSON" % (REPORT, slug), str(e),
                         "it is generated: %s" % rerun)] + upstream
-    from ara import decision  # decision imports this module
-    copy = decision.history_copy(slug, data.get("paper_sha256"))
+    from ara import decided  # decided imports this module
+    copy = decided.history_copy(slug, data.get("paper_sha256"))
     problems = []
     if copy is None and data.get("paper_sha256") != _sha_file(paper.path(slug)):
         problems.append(Problem("paper.md changed after %s was written (the report is stale)" % REPORT,
