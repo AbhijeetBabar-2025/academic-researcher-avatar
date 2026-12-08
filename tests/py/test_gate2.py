@@ -4,8 +4,12 @@ import json
 import os
 import unittest
 
-from ara import gate2, gates, integrity, paper, revise
+from ara import gate2, gates, integrity, paper, paths, revise
+from ara.util import Problem
 from tests.fixtures import rounds
+from tests.fixtures.draft import write_paper
+from tests.fixtures.integrity import QUOTES
+from tests.py.test_gate_research import ABS_B, approve, write_csv
 from tests.py.test_review import SLUG
 from tests.py.test_revise import CONCL_2, CONCL_2_NEW, ReviseCase, entries
 
@@ -41,6 +45,12 @@ class Gate2Case(ReviseCase):
         """A reworded inline quotation (the freeze holds) is no longer in its paragraph's linked quote:
         QUOTE_IN_SOURCE fails at Satisfaction ¶1. (A changed source text is refused by the draft gate first.)"""
         self.edit(SATISFIED, "greater job satisfaction")
+
+    def new_quotes(self, rows):
+        """quotes.csv replaced by rows, and research and plan reapproved (the user's route to new evidence)."""
+        write_csv(os.path.join(self.d, "quotes.csv"), ["id", "doi", "page", "quote", "used_for"], rows)
+        approve(self.d, "research")
+        approve(self.d, "plan")
 
     # the three golden paths (PRD flow): r1 accept -> G2; r2 minor -> G2; r2 major -> response-2 -> G2
     def accepted(self):
@@ -217,12 +227,19 @@ class GateReviseTest(Gate2Case):
         self.assertIn("ara revise respond", gate2.gate_revise(SLUG)[0].fix)
 
     def test_paper_edited_after_response_2(self):
-        # carried item 5: the edit makes response-2 stale even once gate 2 is run again on it
+        # carried item 5: the edit makes response-2 stale; the next step is to record it again (fix round 1)
         self.major2()
-        self.edit("This review asks", "This review examines")
         self.assertEqual(self.final()[0], 0)
-        whats = self.whats()
-        self.assertTrue(any(w.startswith("response-2.json of my-paper is stale") for w in whats), whats)
+        self.edit("This review asks", "This review examines")
+        problems = gate2.gate_revise(SLUG)
+        self.assertEqual(len(problems), 1, [p.what for p in problems])
+        self.assertIn("ara revise respond", problems[0].fix)
+        code, out = self.final()
+        self.assertEqual(code, 1, out)
+        self.assertIn("ara revise respond", out)
+        self.respond2(entries({"journal-fit-1": ["Conclusion ¶2"]}))
+        self.assertEqual(self.final()[0], 0)
+        self.passes()
 
     def test_round_2_undecided(self):
         # carried item 2: gate review passes after response-1, gate revise does not
@@ -265,6 +282,98 @@ class GateReviseTest(Gate2Case):
         self.assertTrue(gates.run_gate("revise", SLUG))
         self.assertTrue(gates.run_gate("finalize", SLUG))
         self.assertEqual(self.cli("gate", "revise", SLUG)[0], 1)
+
+
+class FixRound1Test(Gate2Case):
+    def test_notes_refused_once_round_1_is_decided(self):
+        # I1: notes would rewrite integrity-1.json, the record of round 1
+        rounds.decided(SLUG, "accept")
+        before = self.bytes_of("integrity-1.json")
+        notes = os.path.join(self.inbox, "notes.json")
+        with open(notes, "w", encoding="utf-8") as f:
+            json.dump([{"location": "Satisfaction ¶1", "judgement": "supported", "note": "x"}], f)
+        code, out, err = self.cli("integrity", "notes", SLUG, notes)
+        self.assertEqual(code, 1, out)
+        self.assertIn("never rewritten", err)
+        self.assertIn("--final", err)
+        with self.assertRaises(Problem) as cm:
+            integrity.store_notes(SLUG, [])
+        self.assertIn("round 1 of my-paper is decided", cm.exception.what)
+        self.assertEqual(self.bytes_of("integrity-1.json"), before)
+
+    def test_new_evidence_after_round_1_keeps_gate_1(self):
+        # I2: once round 1 is decided, gate 1 is judged on review-1/paper.md only, not on the current inputs
+        rounds.decided(SLUG, "major")
+        self.new_quotes(QUOTES + [{"id": "Q4", "doi": "10.1234/bbb", "page": "", "quote": ABS_B,
+                                   "used_for": "findings"}])
+        self.assertEqual(gates.run_gate("integrity", SLUG), [])
+        self.assertEqual(gates.run_gate("review", SLUG), [])
+
+    def test_final_checks_the_current_quotes(self):
+        # I2: gate 2 runs the checks against the new quotes.csv: Q1 no longer holds the inline quotation
+        self.accepted()
+        rows = [dict(q, quote="when they chose their own schedules") if q["id"] == "Q1" else q for q in QUOTES]
+        self.new_quotes(rows)
+        self.assertEqual(gates.run_gate("review", SLUG), [])
+        code, out = self.final()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.report2()["regressions"], ["QUOTE_IN_SOURCE"])
+        self.new_quotes(QUOTES)
+        self.assertEqual(self.final()[0], 0)
+        self.passes()
+
+    def test_state_not_done_when_gate_2_does_not_hold(self):
+        # minor 1: a stale response-2 is respond; a bad baseline is integrity-2
+        self.major2()
+        self.assertEqual(self.final()[0], 0)
+        self.assertEqual(revise.state(SLUG)["next"], "done")
+        self.edit("This review asks", "This review examines")
+        self.assertEqual(revise.state(SLUG)["next"], "respond")
+        self.fresh()
+        self.accepted()
+        self.assertEqual(self.final()[0], 0)
+        self.assertEqual(revise.state(SLUG)["next"], "done")
+        with open(os.path.join(paths.run_dir(SLUG), "integrity-1.json"), "a", encoding="utf-8") as f:  # fresh run
+            f.write("\n")
+        self.assertEqual(revise.state(SLUG)["next"], "integrity-2")
+
+    def test_invalid_run_json_is_a_problem(self):
+        # carried item 6: an unparsable run.json is collected by gate revise and refused by --final
+        self.accepted()
+        self.assertEqual(self.final()[0], 0)
+        with open(os.path.join(self.d, "run.json"), "w", encoding="utf-8") as f:
+            f.write("{not json")
+        self.assertTrue(gate2.gate_revise(SLUG))
+        code, out = self.final()
+        self.assertEqual(code, 1, out)
+        self.assertIn("run.json", out)
+
+    def test_baseline_with_failed_checks_is_refused(self):
+        # minor 5: a PASS gate-1 report has no failed check, so the regressions cannot be falsified through it
+        self.accepted()
+        path = os.path.join(self.d, "integrity-1.json")
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        data["checks"][3]["failed"] = 1
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        code, out = self.final()
+        self.assertEqual(code, 1, out)
+        self.assertIn("integrity-1.json of my-paper is missing or not valid", out)
+        self.no_report2()
+
+    def test_draft_problems_listed_once(self):
+        # minor 4: gate 1 (inside the review gate) and gate 2 both carry the draft gate
+        self.accepted()
+        self.assertEqual(self.final()[0], 0)
+        with open(paper.path(SLUG), encoding="utf-8") as f:
+            text = f.read()
+        write_paper(SLUG, text.replace("This review asks", "This review examines"))  # not recorded
+        whats = self.whats()
+        draft = [p.what for p in gates.gate_draft(SLUG)]
+        self.assertTrue(draft)
+        for w in draft:
+            self.assertEqual(sum(w in x for x in whats), 1, (w, whats))
 
 
 if __name__ == "__main__":

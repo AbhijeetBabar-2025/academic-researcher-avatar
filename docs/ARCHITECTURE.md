@@ -97,8 +97,10 @@ no human approval after review; a valid `reject` completes the round and /paper 
 
 The revise stage follows a `minor` or `major` decision (ruling D2): the main agent revises paper.md and answers every
 comment (`ara revise respond` computes the delta itself), round 2 re-reviews, and a round-2 `major` gets one frozen
-final revise. Once round 1 is decided, `ara integrity <slug>` refuses (integrity-1 is the gate-1 evidence) and names
-`--final`. After the final decision (round 1 `accept`, round 2 `accept` or `minor`, or response-2 recorded),
+final revise. Once round 1 is decided, `ara integrity <slug>` and `ara integrity notes` refuse and name `--final`:
+integrity-1 is the record of round 1, so `ara gate integrity` then checks only that it is intact, PASS and of
+`review-1/paper.md`, not the current inputs (evidence changed after round 1 goes through the user's reapproval, and gate
+2 re-runs every check against it). After the final decision (round 1 `accept`, round 2 `accept` or `minor`, or response-2 recorded),
 `python3 -m ara integrity <slug> --final` refuses while the content freeze is broken (every edit after the final
 decision, gate-2 fixes included) or the draft gate has Problems, then runs the nine checks on the revised paper and
 writes `integrity-2.json`/`.md` with `regressions` (checks that passed at gate 1 and fail now); its verdict is PASS only

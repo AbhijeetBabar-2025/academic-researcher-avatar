@@ -41,10 +41,10 @@ def last_decided(slug):
 
 def history_copy(slug, report_sha):
     """review-1/paper.md when integrity gate 1 is judged on it (ruling D6): integrity-1.json (paper_sha256 report_sha)
-    and a valid review-1/decision.json are both of that copy, and paper.md has moved on since. Else None."""
+    and a valid review-1/decision.json are both of that copy, whether or not paper.md has moved on since. Else None."""
     path = snapshot_path(slug, 1)
     sha = integrity._sha_file(path)
-    if sha is None or sha != report_sha or sha == integrity._sha_file(paper.path(slug)):
+    if sha is None or sha != report_sha:
         return None
     try:
         data = _stored(os.path.join(review_dir(slug, 1), "decision.json"), 1)

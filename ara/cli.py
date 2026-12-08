@@ -328,6 +328,9 @@ def cmd_integrity(args):
         return 0
     if args.words[0] == "notes":
         slug, path = args.words[1:]
+        closed = gate2.gate1_closed(slug)
+        if closed:
+            raise closed
         try:
             with open(path, encoding="utf-8") as f:
                 notes = json.load(f)
@@ -339,14 +342,14 @@ def cmd_integrity(args):
         return 0
     args.slug = args.words[0]
     if args.final:
-        problems = gate2.refusals(args.slug)
+        problems, rep = gate2.final(args.slug)
         for p in problems:
             report(p)
         if problems:
             print("no integrity-2 report for %s: %d Problem(s) (above); fix them first" % (args.slug, len(problems)),
                   file=sys.stderr)
             return 1
-        return _print_integrity(args.slug, gate2.run_final(args.slug), 2)
+        return _print_integrity(args.slug, rep, 2)
     closed = gate2.gate1_closed(args.slug)
     if closed:
         raise closed

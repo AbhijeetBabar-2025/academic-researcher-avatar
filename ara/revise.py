@@ -341,12 +341,22 @@ def final_copy(slug):
 
 
 def _gate2_passed(slug):
-    """integrity-2.json says PASS for the current paper.md."""
+    """integrity-2.json says PASS for the current paper.md, against the current integrity-1.json."""
     try:
         data = _load(os.path.join(paths.run_dir(slug), "integrity-2.json"))
     except (OSError, UnicodeDecodeError, ValueError, RecursionError):
         return False
-    return data.get("verdict") == "PASS" and data.get("paper_sha256") == integrity._sha_file(paper.path(slug))
+    return data.get("verdict") == "PASS" and data.get("paper_sha256") == integrity._sha_file(paper.path(slug)) and \
+        data.get("baseline_sha256") == integrity._sha_file(os.path.join(paths.run_dir(slug), integrity.REPORT))
+
+
+def _stale_response(slug, n):
+    """response-n.json was recorded for another paper.md than the current one (or cannot be read)."""
+    try:
+        return _load(_file(slug, "response", n, "json")).get("paper_after_sha256") != \
+            integrity._sha_file(paper.path(slug))
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
+        return True
 
 
 def state(slug):
@@ -355,7 +365,8 @@ def state(slug):
     - review: the round is not decided;
     - start: a minor or major (round 2: major) decision whose review-N/paper.md is missing or differs from the
       decided paper (decide keeps it, so only a round decided before it did, or a copy changed outside ara);
-    - respond: such a decision with its review-N/paper.md kept, and no response recorded (revise and answer);
+    - respond: such a decision with its review-N/paper.md kept, and no response recorded (revise and answer), or a
+      round-2 major whose response-2 was recorded for another paper.md (record it again);
     - integrity-2: an accept, a round-2 minor, or response-2 recorded; done once integrity-2.json passes for paper.md;
     - stopped: the editor rejected the paper.
     paths are absolute: review_dir, packet, inbox (the response JSON to write), response, delta, integrity."""
@@ -369,7 +380,7 @@ def state(slug):
         nxt = "stopped"
     elif d is None:
         nxt = "review"
-    elif d == "accept" or (n >= review.MAX_ROUNDS and (d != "major" or answered)):
+    elif d == "accept" or (n >= review.MAX_ROUNDS and (d != "major" or (answered and not _stale_response(slug, n)))):
         nxt = "done" if _gate2_passed(slug) else "integrity-2"
     elif integrity._sha_file(decided.snapshot_path(slug, n)) != data["paper_sha256"]:
         nxt = "start"  # a legacy round (no copy) or a copy changed outside ara: start restores it

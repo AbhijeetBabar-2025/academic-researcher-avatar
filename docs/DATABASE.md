@@ -322,16 +322,33 @@ the gate, fail (each failure is then a Problem; the stored failures are not trus
 
 **Integrity gate 2.** `integrity-2.json` has the same shape plus `regressions` (the check ids with `failed == 0` in
 integrity-1.json and `failed > 0` now, in check order) and `baseline_sha256` (sha256 of the integrity-1.json bytes it
-was compared with); `integrity-2.md` adds a "Regressions since gate 1" section, and each verdict is appended to
+was compared with; a gate-1 report with any `failed > 0` is refused as not valid, since review began only on a PASS
+report); `integrity-2.md` adds a "Regressions since gate 1" section, and each verdict is appended to
 `integrity-2.history.jsonl` (its own STOP count). `python3 -m ara integrity <slug> --final` writes them only after the
 final decision (revise state `integrity-2` or `done`, else a Problem naming the next command), while paper.md keeps the
 freeze against the final round's `review-K/paper.md`, and while the draft gate has no Problems (except gap tags, as
-gate 1). Once `review-1/decision.json` exists, `ara integrity <slug>` without `--final` refuses: integrity-1.json and
-its history are never rewritten. `ara gate revise <slug>` fails, in order: on a reject (that Problem only); on each
+gate 1). Once `review-1/decision.json` exists, `ara integrity <slug>` without `--final` and `ara integrity notes`
+refuse (FIX: integrity-1 is never rewritten; gate 2, `--final`, checks the revised paper), so no ara command writes
+integrity-1.json or its history again.
+
+**Gate 1 after round 1 (ruling, Task 6 fix round 1, refining D6).** Once round 1 is decided (a valid
+`review-1/decision.json` whose `paper_sha256` equals `review-1/paper.md` and integrity-1.json's `paper_sha256`),
+integrity-1 is a historical record. `ara gate integrity` then checks only that integrity-1.json is intact (valid JSON),
+PASS and of `review-1/paper.md`, whether or not paper.md has changed since. It does not compare the current input hashes
+(quotes.csv, outline.md, screening.csv, library records) and does not run the checks again: evidence changed after
+round 1 (for example full text chosen during a revision, which changes quotes.csv and matrix.csv) goes through the
+user's reapproval of research and plan, and gate 2 runs every check on the current paper against the current inputs.
+If the report or the copy no longer match, the FIX is to stop and ask the user (restore the file changed outside ara),
+never to re-run `ara integrity`. Before round 1 is decided, a changed input still makes the report stale, with FIX
+`run: python3 -m ara integrity <slug>`, as above.
+
+`ara gate revise <slug>` fails, in order: on a reject (that Problem only); on each
 `ara gate review` Problem (prefixed `review gate: `); when the final decision is not made (one Problem naming the next
-command); on each `revise.check_response` Problem of round 1 (when round 2 is decided) and of round 2 (after a round-2
+command; a round-2 `major` whose response-2 was recorded for another paper.md has the next step `respond`); on each
+`revise.check_response` Problem of round 1 (when round 2 is decided) and of round 2 (after a round-2
 `major`); on a freeze break; on each `ara gate integrity` rule applied to integrity-2.json (current paper and inputs,
-the checks run again, verdict PASS; no review-1 history mode); and when integrity-1.json differs from
+the checks run again, verdict PASS; no review-1 history mode; its draft gate Problems are listed once, through the
+review gate); and when integrity-1.json differs from
 `baseline_sha256`.
 
 ### inbox/
@@ -494,7 +511,9 @@ line holding the command to run.
   - `start`: the same, but `review-N/paper.md` is missing (a round decided before decide kept it) or differs from the
     decided paper; `ara revise start` restores it (it is harmless to run at any time);
   - `integrity-2`: round 1 `accept`, round 2 `accept` or `minor` (with no response-2), or response-2 recorded
-    (`ara integrity <slug> --final`); `done` once `integrity-2.json` is PASS for the current paper.md;
+    (`ara integrity <slug> --final`); `done` once `integrity-2.json` is PASS for the current paper.md and its
+    `baseline_sha256` is that of the current integrity-1.json; a response-2 recorded for another paper.md is
+    `respond` again (record it for the edited paper);
   - `stopped`: a `reject` in any round ends the run.
 
   `revise start`, `delta` and `respond` refuse a round-2 `minor` or `accept` (FIX: `python3 -m ara integrity <slug>

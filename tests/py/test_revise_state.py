@@ -40,10 +40,12 @@ class ReviseStateTest(ReviseCase):
             "inbox": os.path.join(self.inbox, "response-2.json"), "response": os.path.join(self.d, "response-2.json"),
             "delta": os.path.join(self.d, "delta-2.json"), "integrity": os.path.join(self.d, "integrity-2.json")})
         with open(os.path.join(self.d, "integrity-2.json"), "w", encoding="utf-8") as f:
-            json.dump({"verdict": "PASS", "paper_sha256": integrity._sha_file(paper.path(SLUG))}, f)
+            json.dump({"verdict": "PASS", "paper_sha256": integrity._sha_file(paper.path(SLUG)),
+                       "baseline_sha256": integrity._sha_file(os.path.join(self.d, integrity.REPORT))}, f)
         self.assertEqual(self.where(), ("done", 2, "major", (2, True)))
-        self.edit(CONCL_2_NEW, CONCL_2)  # a later edit makes the gate-2 report stale
-        self.assertEqual(self.where(), ("integrity-2", 2, "major", (2, True)))
+        # a later edit makes the gate-2 report and response-2 stale: response-2 is recorded again first
+        self.edit(CONCL_2_NEW, CONCL_2)
+        self.assertEqual(self.where(), ("respond", 2, "major", (2, True)))
         # round 1 accept: straight to gate 2
         self.fresh()
         rounds.decided(SLUG, "accept")

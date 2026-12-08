@@ -436,6 +436,10 @@ def store_notes(slug, notes):
     fix = ("give a JSON list of {\"location\", \"judgement\", \"note\"}: location from python3 -m ara integrity pairs %s, "
            "judgement one of %s, note one line" % (slug, ", ".join(JUDGEMENTS)))
     why = "checker notes must name a paragraph the checker was shown and use the fixed judgements"
+    from ara import gate2  # gate2 imports this module
+    closed = gate2.gate1_closed(slug)
+    if closed:
+        raise closed
     path = os.path.join(paths.run_dir(slug), REPORT)
     if not os.path.isfile(path):
         raise Problem("run %s has no %s" % (slug, REPORT), "notes are stored in the report of ara integrity",
@@ -547,13 +551,18 @@ def with_draft_problems(report, problems):
 def gate(slug, n=1):
     """`ara gate integrity` (n 1): the draft gate passes, integrity-n.json is current (paper and inputs) and PASS, and
     the nine checks, run again now, pass. The checks decide, not the stored verdict: a report edited or copied into
-    place cannot pass the gate, and a source text changed after the report is checked again. Once paper.md is revised
-    after round 1 (ruling D6), the gate-1 report must be PASS and of review-1/paper.md, the paper round 1 decided on,
-    with current inputs for it; the checks are not run again (gate 2 runs them on the revised paper)."""
+    place cannot pass the gate, and a source text changed after the report is checked again. Once round 1 is decided
+    (ruling D6, fix round 1), integrity-1 is the historical record of review-1/paper.md: it must be intact, PASS and
+    of that copy (the round-1 decision's sha256); the current inputs are not compared and the checks are not run
+    again, since evidence changed after round 1 goes through the user's reapproval and gate 2 runs every check on the
+    current paper against the current inputs."""
     upstream = [Problem("draft gate: " + p.what, p.why, p.fix) for p in gates.gate_draft(slug)]
     report = names(n)[0]
     path = os.path.join(paths.run_dir(slug), report)
-    rerun = "run: python3 -m ara integrity %s%s" % (slug, " --final" if n == 2 else "")
+    closed = n == 1 and os.path.isfile(os.path.join(paths.run_dir(slug), "review-1", "decision.json"))
+    rerun = ("stop and ask the user: round 1 is decided, so ara never writes %s again; restore it, or review-1/paper.md, "
+             "if either was changed outside ara" % report if closed else
+             "run: python3 -m ara integrity %s%s" % (slug, " --final" if n == 2 else ""))
     if not os.path.isfile(path):
         return [Problem("run %s has no %s" % (slug, report), "the integrity gate reads the report of ara integrity",
                         rerun)] + upstream
@@ -567,11 +576,16 @@ def gate(slug, n=1):
                         "it is generated: %s" % rerun)] + upstream
     from ara import decided  # decided imports this module
     copy = decided.history_copy(slug, data.get("paper_sha256")) if n == 1 else None
+    if copy is not None:  # the record of round 1: not compared with the current inputs
+        if data.get("verdict") == "PASS":
+            return upstream
+        return [Problem("%s has verdict %s" % (report, data.get("verdict")),
+                        "review-1 judged a paper whose integrity report must be PASS", rerun)] + upstream
     problems = []
-    if copy is None and data.get("paper_sha256") != _sha_file(paper.path(slug)):
+    if data.get("paper_sha256") != _sha_file(paper.path(slug)):
         problems.append(Problem("paper.md changed after %s was written (the report is stale)" % report,
                                 "the report checked another version of the paper", rerun))
-    old, now = data.get("inputs") or {}, inputs(slug, None if copy is None else paper.cited_dois(slug, copy))
+    old, now = data.get("inputs") or {}, inputs(slug)
     for name in INPUT_FILES:
         if old.get(name) != now[name]:
             problems.append(Problem("%s changed after %s was written (the report is stale)" % (name, report),
@@ -583,11 +597,6 @@ def gate(slug, n=1):
                                     % (doi, report),
                                     "the report checked the paper against the earlier record, or the paper now "
                                     "cites another set of sources", rerun))
-    if copy is not None and data.get("verdict") != "PASS":
-        problems.append(Problem("%s has verdict %s" % (report, data.get("verdict")),
-                                "review-1 judged a paper whose integrity report must be PASS", rerun))
-    if copy is not None:
-        return problems + upstream
     try:
         fresh = run_checks(slug)
     except Problem as e:

@@ -633,10 +633,10 @@ class HistoryModeTest(ReviewCase):
             json.dump(dict(good, verdict="FAIL"), f)
         whats = [p.what for p in gates.run_gate("integrity", SLUG)]
         self.assertTrue(any("verdict FAIL" in w for w in whats), whats)
+        # once round 1 is decided the current inputs are not compared (fix round 1 ruling): gate 2 re-runs the checks
         with open(path, "w", encoding="utf-8") as f:
             json.dump(dict(good, inputs=dict(good["inputs"], **{"quotes.csv": "0" * 64})), f)
-        whats = [p.what for p in gates.run_gate("integrity", SLUG)]
-        self.assertTrue(any("quotes.csv changed" in w for w in whats), whats)
+        self.assertEqual(gates.run_gate("integrity", SLUG), [])
         os.remove(path)
         whats = [p.what for p in gates.run_gate("integrity", SLUG)]
         self.assertTrue(any("has no integrity-1.json" in w for w in whats), whats)
