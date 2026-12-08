@@ -5,7 +5,7 @@ SCRIPTS := $(shell find kernel scripts tests avatars -name '*.sh' -not -path './
 JSON := $(shell find . -name '*.json' -not -path './.git/*' -not -path './.harness/*')
 LISTS := $(wildcard feature_list.json) $(filter-out avatars/_template/%,$(wildcard avatars/*/feature_list.json))
 
-.PHONY: setup lint test test-core test-sh test-py validate check vcr status minimal
+.PHONY: setup lint test test-core test-sh test-py validate check vcr status minimal refdoc
 
 # Tests answer from fixture files; a test that forgets its fixture gets "no fixture for ..." instead of the network.
 test-core test-sh test-py: export ARA_FIXTURES ?= $(CURDIR)/tests/fixtures/empty.json
@@ -42,6 +42,9 @@ check: lint validate test ## Layer 3: full pipeline; must exit 0
 
 vcr: ## Verified completion rate per feature list (L07)
 	@for f in $(LISTS); do jq -r --arg f "$$f" '[.features[] | select(.state == "passing")] as $$p | [.features[] | select(.state == "passing" or .state == "active")] as $$a | "\($$f): \($$p | length)/\($$a | length) activated features passing, \([.features[] | select(.state == "not_started")] | length) not started"' "$$f"; done
+
+refdoc: ## Rebuild templates/apa-reference.docx from the installed Pandoc (commit the result)
+	@$(PY) -m ara.refdoc templates/apa-reference.docx
 
 status:
 	@bash scripts/avatar.sh status

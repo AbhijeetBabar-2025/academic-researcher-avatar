@@ -30,9 +30,12 @@ and specific (section, problem, why it matters, suggestion).
 | process-record.md | Timeline table (stage, result, approved at), AI-use disclosure, provenance summary |
 
 ## 5. DOCX (APA 7)
-Times New Roman 12 pt or Calibri 11 pt (user choice in run.json), double spacing, 1-inch margins, page numbers
-top right, title page, level 1-3 headings per APA 7, references with hanging indent. Implemented as a Pandoc
-reference document (`templates/apa-reference.docx`).
+Times New Roman 12 pt only, double spacing, 1-inch margins on US Letter, page numbers top right on every page
+(no running head), title page, level 1-3 headings per APA 7, 0.5-inch first-line indent, references with a
+0.5-inch hanging indent. The title page fields (author, affiliation, course, instructor, date) come from the run's
+`title-page.json`, written only from what the user typed; the title comes from paper.md. Implemented as a Pandoc
+reference document (`templates/apa-reference.docx`), built by `make refdoc` (`ara/refdoc.py`) and checked by
+`refdoc.EXPECTED`.
 
 ## 6. Accessibility
 Documents use real headings (not bold lines), tables with header rows, alt text for any figure, and never rely
