@@ -639,7 +639,9 @@ class AttachFullTextTest(unittest.TestCase):
         screening.save("my-paper", screening.load("my-paper") + [{
             "doi": "10.5555/s-1", "title": "a.pdf", "year": "", "origin": "corpus", "query_id": "",
             "decision": "duplicate", "reason_code": "DUPLICATE", "note": "same paper as 10.5555/s-1; file=a.pdf"}])
-        self.scan()
+        out = self.scan()
+        self.assertIn("0 new rows", out)
+        self.assertIn("0 earlier rows removed, 1 earlier rows replaced", out)
         rows = screening.load("my-paper")
         self.assertEqual([(r["doi"], r["decision"]) for r in rows], [("10.5555/s-1", "include"), ("10.9999/own-1", "")])
         self.assertTrue(os.path.exists(os.path.join(self.src, "10-9999-own-1.txt")))
@@ -754,8 +756,9 @@ class AttachFullTextTest(unittest.TestCase):
         self.scan()
         self.assertEqual(self.csv_sha(), sha)
 
-    def test_real_run_shape_migrates_to_the_pre_scan_bytes(self):
-        """21 duplicate rows, 2 rows under reference-list DOIs (with text), 1 NO_DOI manuscript (with text)."""
+    def real_run_shape(self):
+        """The old scan's state: 21 duplicate rows, 2 rows under reference-list DOIs (with text), 1 NO_DOI manuscript
+        (with text). Returns (screening.csv sha256 before those rows, the screened papers)."""
         papers = [("10.5555/r-%d" % i, "Telework study number %d of employee outcomes" % i) for i in range(30)]
         self.screened(*papers)
         sha = self.csv_sha()
@@ -776,6 +779,10 @@ class AttachFullTextTest(unittest.TestCase):
         self.old_text("cited21.pdf", "10-5465-annals-2017-0033.txt")
         self.old_text("cited22.pdf", "10-3390-ijerph20095736.txt")
         self.old_text("content.pdf", "content.txt")
+        return sha, papers
+
+    def test_real_run_shape_migrates_to_the_pre_scan_bytes(self):
+        sha, papers = self.real_run_shape()
         out = self.scan()
         self.assertEqual(self.csv_sha(), sha, out)
         self.assertIn("0 new rows", out)
@@ -788,6 +795,46 @@ class AttachFullTextTest(unittest.TestCase):
         self.assertEqual(self.csv_sha(), sha)
         self.assertIn("0 new rows, 24 PDFs already recorded, 0 text files written to sources/, 0 earlier rows removed",
                       out)
+
+    def test_real_run_shape_with_wrong_name_text_deleted_migrates_in_one_scan(self):
+        # R1: the user deleted the wrong-name text files first; the re-scan must not write them again and trust them
+        sha, papers = self.real_run_shape()
+        for txt in ("10-5465-annals-2017-0033.txt", "10-3390-ijerph20095736.txt", "content.txt"):
+            os.remove(os.path.join(self.src, txt))
+        out = self.scan()
+        self.assertEqual(self.csv_sha(), sha, out)
+        self.assertIn("24 earlier rows removed", out)
+        for txt in ("10-5465-annals-2017-0033.txt", "10-3390-ijerph20095736.txt", "content.txt"):
+            self.assert_untrusted(txt)
+        self.assertEqual(sorted(e["txt"] for e in self.manifest()),
+                         sorted(corpus._doi_slug(d) + ".txt" for d, _ in papers[:24]))
+
+    def test_old_row_whose_text_was_edited_keeps_the_backfill_path(self):
+        self.screened(self.S1)
+        self.pdf("b.pdf", [self.S1[1], "References doi: 10.5465/annals.2017.0033"])
+        screening.save("my-paper", screening.load("my-paper") + [self.old_row("b.pdf", "10.5465/annals.2017.0033")])
+        self.old_text("b.pdf", "10-5465-annals-2017-0033.txt")
+        with open(os.path.join(self.src, "10-5465-annals-2017-0033.txt"), "w", encoding="utf-8") as f:
+            f.write("a planted quote")
+        sha = self.csv_sha()
+        self.scan()
+        self.assertEqual(self.extracted, 0)
+        self.assertEqual(self.csv_sha(), sha)
+
+    # minor: pypdf can run the DOI into the next word
+    def test_page_one_doi_glued_to_the_next_word_is_the_papers_own(self):
+        self.screened(self.S1, ("10.5555/s-9", "Telework"))
+        self.pdf("a.pdf", [self.S1[1] + "\nhttps://doi.org/10.5555/s-1Received 3 May 2020"])
+        self.pdf("b.pdf", ["Telework\ndoi: 10.5555/s-9Accepted"])
+        out = self.scan()
+        self.assertIn("a.pdf: full text for 10.5555/s-1", out)
+        self.assertIn("b.pdf: full text for 10.5555/s-9", out)
+
+    def test_page_one_doi_that_extends_the_row_doi_with_a_digit_is_another_doi(self):
+        self.screened(self.S1)
+        self.pdf("a.pdf", [self.S1[1] + "\ndoi: 10.5555/s-12"])
+        out = self.scan()
+        self.assertIn("a.pdf: title matches 10.5555/s-1 but page 1 shows 10.5555/s-12; not attached", out)
 
     def test_stale_entry_naming_a_pdf_never_deletes_it(self):
         self.screened(self.S1)

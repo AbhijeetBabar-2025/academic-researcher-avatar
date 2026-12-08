@@ -547,7 +547,8 @@ and listed (`not a .pdf: <name>; rename it to end in .pdf`). Each PDF is identif
   of at least 4 words, appears in the first 2 pages is the paper, when page 1 shows no DOI or that paper's own DOI.
   Titles and pages are compared alike: HTML tags and entities removed, `&` read as `and`, then normalised as quotes are.
 - Then DOI: with no title match, the first DOI on page 1 only. A screened paper's DOI there counts only when one of its
-  titles (of any length) is also in the first 2 pages.
+  titles (of any length) is also in the first 2 pages. A DOI the extractor ran into the next word
+  (`10.1/abcReceived`) counts as the row's DOI it starts with.
 - Unclear means nothing changes (R15): one title but another DOI on page 1 (`<name>: title matches <doi> but page 1
   shows <doi2>; not attached`), a screened paper's DOI without its title (`<name>: page 1 shows <doi>, a screened
   paper, but its title was not found; not attached`), or titles of several screened papers. No row, no text; the
@@ -559,11 +560,11 @@ screening.csv and PRISMA do not change, the row keeps its decision, and the repo
 `origin=corpus` and `file=<name>` in its note (undecided with a DOI, a duplicate of an earlier corpus row,
 `NO_DOI`, or `OTHER` when it cannot be read), with its text in `<doi-slug>.txt` or `<pdf-stem>.txt`.
 Re-scans skip a PDF bound to a screened paper's text in the manifest, and every corpus row a scan wrote (undecided,
-`NO_DOI` or duplicate, with exactly the note the scan writes) is identified again from its trusted text (a duplicate
-from the PDF). It is removed when its PDF is now full text or unclear, and replaced when it reads as another DOI; a row
+`NO_DOI` or duplicate, with exactly the note the scan writes) is identified again from its trusted text, or from the
+PDF when it is a duplicate or its text file is gone (a text that exists but fails its hash is never re-read). It is removed when its PDF is now full text or unclear, and replaced when it reads as another DOI; a row
 the user decided or whose note was changed stays. Text an earlier scan wrote under a name the PDF no longer has is
 deleted with its manifest entry (only a `.txt` in `sources/` still equal to its recorded hash), and the report names
-it. The summary counts the earlier rows removed. The other rows keep their exact bytes, so removing appended rows gives
+it. The summary counts the earlier rows removed and those replaced in place. The other rows keep their exact bytes, so removing appended rows gives
 back screening.csv as it was before them. Every write goes through a temporary file (`os.replace`).
 
 ### sources/manifest.json (generated)

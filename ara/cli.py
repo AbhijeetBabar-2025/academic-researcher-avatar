@@ -244,9 +244,9 @@ def cmd_draft(args):
 
 
 def cmd_corpus(args):
-    new, skipped, texts, removed, lines = corpus.scan(args.slug)
+    new, skipped, texts, removed, replaced, lines = corpus.scan(args.slug)
     print("corpus scan %s: %d new rows, %d PDFs already recorded, %d text files written to sources/, %d earlier rows "
-          "removed" % (args.slug, new, skipped, texts, removed))
+          "removed, %d earlier rows replaced" % (args.slug, new, skipped, texts, removed, replaced))
     for line in lines:
         print(line)
     return 0

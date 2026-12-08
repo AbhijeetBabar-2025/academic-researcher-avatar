@@ -177,6 +177,11 @@ def screened_titles(rows):
     return out
 
 
+def _own(shown, doi):
+    """True when the page-1 DOI is doi, or doi run into the next word by the extractor (10.1/abcReceived)."""
+    return shown == doi or (shown.startswith(doi) and shown[len(doi):len(doi) + 1].isalpha())
+
+
 def identify(pages, screened):
     """What a PDF's pages are (R14, R15), as (kind, value). Only "paper" and "doi" ever change anything.
     - ("paper", doi): the one screened paper whose title is in the first 2 pages, with no DOI on page 1 or its own; or,
@@ -193,9 +198,10 @@ def identify(pages, screened):
     if len(hits) > 1:
         return "several", hits
     if hits:
-        return ("paper", hits[0]) if shown in ("", hits[0]) else ("mismatch", (hits[0], shown))
+        return ("paper", hits[0]) if not shown or _own(shown, hits[0]) else ("mismatch", (hits[0], shown))
     if not shown:
         return "none", ""
+    shown = max((d for d in screened if _own(shown, d)), key=len, default=shown)
     if shown in screened:
         return ("paper", shown) if any(p.search(head) for p in screened[shown][1]) else ("unconfirmed", shown)
     return "doi", shown
@@ -235,6 +241,17 @@ def _scan_written(row, name):
     if (d, c) == ("duplicate", "DUPLICATE"):
         return note.startswith("same paper as ") and note.endswith("; file=" + name)
     return False
+
+
+def _text_gone(slug, src, name, row):
+    """True when the text file of a scan-written row is missing and its PDF is the one the manifest recorded for it (or
+    has no entry): the PDF is then read again and identified under the current rules (R1), not backfilled under the
+    row's old name. A text that exists but fails its hash, or a swapped PDF, keeps the backfill path."""
+    txt = (_doi_slug(row["doi"]) if row["doi"] else name[:-4]) + ".txt"
+    if os.path.exists(os.path.join(src, txt)):
+        return False
+    entry = manifest_entry(slug, txt)
+    return not entry or entry.get("pdf_sha256") == sha256(os.path.join(src, name))
 
 
 def _drop_stale(slug, src, name, keep, why):
@@ -289,7 +306,7 @@ def _attach(slug, src, name, doi, text, attached):
 def scan(slug):
     """Process every PDF in sources/ not yet recorded, identify again every row an earlier scan wrote (_scan_written),
     and retry rows noted TIMEOUT (replaced in place). Returns (new rows, already recorded, text files written, earlier
-    rows removed, report lines: one per file processed, each file that is not a .pdf, and each text file removed).
+    rows removed, earlier rows replaced in place, report lines: one per file processed, each file that is not a .pdf, and each text file removed).
     A PDF that cannot be used is recorded and the scan goes on, except PYPDF_MISSING: that is an environment problem,
     so it raises before any row is saved. A PDF for which it is unclear which paper it is gets no row and no text (R15).
     An existing sources/*.txt is never overwritten: the text is skipped and the report line says so (a duplicate row
@@ -311,7 +328,7 @@ def scan(slug):
         m = _FILE_RE.search(r["note"]) if r["origin"] == "corpus" else None
         if m:
             index[m.group(1)] = i
-    new = skipped = texts = removed = 0
+    new = skipped = texts = removed = replaced = 0
     lines = []
 
     def recorded(name, row):
@@ -343,8 +360,8 @@ def scan(slug):
             row = _row("", name, "exclude", "OTHER", "UNSAFE_NAME")
         else:
             pages = _stored_pages(src, name, load_manifest(slug))
-            if pages is None and check and old["decision"] != "duplicate":
-                n, wrote = recorded(name, old)  # its text is not trusted, so it is not identified again
+            if pages is None and check and old["decision"] != "duplicate" and not _text_gone(slug, src, name, old):
+                n, wrote = recorded(name, old)  # its text exists but is not trusted, so it is not identified again
                 skipped, texts = skipped + n, texts + wrote
                 continue
             try:
@@ -408,9 +425,10 @@ def scan(slug):
             if check else []
         if at is None:
             records.append([None, row])
+            new += 1
         else:
             records[at] = [None, row]
-        new += 1
+            replaced += 1
         if row["decision"] == "exclude":
             what = "excluded (%s)" % (row["note"].split(";")[0] if row["reason_code"] == "OTHER" else row["reason_code"])
         elif row["decision"] == "duplicate":
@@ -420,4 +438,4 @@ def scan(slug):
         lines.append("%s: %s%s%s" % (name, what, extra, "; it replaces the row an earlier scan wrote" if check else ""))
         lines.extend(stale)
     screening.save_records(slug, header, [r for r in records if r is not None])
-    return new, skipped, texts, removed, lines
+    return new, skipped, texts, removed, replaced, lines
