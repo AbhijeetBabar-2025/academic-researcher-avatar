@@ -5,7 +5,7 @@ after) is the content freeze after the final decision (ruling D3). Paper text is
 import collections
 import difflib
 
-from ara import apa, citecheck, integrity, library, paper, run, screening
+from ara import apa, citecheck, integrity, library, method, paper, run, screening
 from ara.review import _one_line
 from ara.util import Problem
 
@@ -111,10 +111,11 @@ def _cite_resolver(slug):
     return lambda text: {keys.get(c, "%s %s" % c) for c in citecheck.body_citations(text, families)}
 
 
-def _anchors(p, cites):
-    """What a paragraph's claims are anchored by: sorted quote links, cited works, number tokens and the method mark."""
+def _anchors(p, cites, numbers=True):
+    """What a paragraph's claims are anchored by: sorted quote links, cited works, number tokens (none when numbers is
+    false) and the method mark."""
     return {"quote links": sorted(p.links), "cited works": sorted(cites(p.text)),
-            "numbers": sorted(collections.Counter(integrity.number_tokens(p.text)).elements()),
+            "numbers": sorted(collections.Counter(integrity.number_tokens(p.text)).elements()) if numbers else [],
             "method marker": p.method}
 
 
@@ -140,7 +141,8 @@ def freeze_problems(slug, before_text, after_text):
     against before_text (the last reviewed copy), naming the section and its first paragraph that breaks it. Sections
     match by position (a renamed heading is wording); per section the paragraph count is the same, and per paragraph
     the sorted quote-link ids, the cited works (resolved, so citation form may change), the multiset of number tokens
-    (compared as written, so 1,617 -> 1617 is refused) and the method marker are the same. The title and wording may
+    (compared as written, so 1,617 -> 1617 is refused; not for a marked paragraph that is a fresh `ara method`
+    render, whose numbers are the run's data) and the method marker are the same. The title and wording may
     change. References are left to the draft gate, and so is the AI Use Disclosure while run.json drafting is true
     (rule 10 ties it word for word to the user's disclosure.statement); with drafting false it is frozen like the
     body. [] when the freeze holds."""
@@ -165,7 +167,10 @@ def freeze_problems(slug, before_text, after_text):
             continue
         broken = []
         for i, (p, q) in enumerate(zip(a.paragraphs, b.paragraphs)):
-            was, now = _anchors(p, cites), _anchors(q, cites)
+            # a marked paragraph that is a fresh `ara method` render states the run's data, not claims: the draft gate
+            # demands the new render when run data changes, so its numbers are not frozen (the marker still is)
+            numbers = not (p.method and q.method and method.is_current(slug, q))
+            was, now = _anchors(p, cites, numbers), _anchors(q, cites, numbers)
             diff = ["%s %s, the reviewed paper %s" % (k, _shown_anchor(now[k]), _shown_anchor(was[k]))
                     for k in was if was[k] != now[k]]
             if diff:

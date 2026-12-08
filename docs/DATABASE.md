@@ -532,7 +532,9 @@ line holding the command to run.
   - the same number of sections, and per section the same number of paragraphs;
   - per paragraph, the same sorted quote-link ids, the same set of cited works (each citation resolved to its DOI
     through `apa.cite_keys` over the included papers, so changing a narrative citation to a parenthetical one of the
-    same work passes), the same multiset of `integrity.number_tokens`, and the method marker.
+    same work passes), the same multiset of `integrity.number_tokens`, and the method marker. The numbers of a marked
+    paragraph that is a fresh `ara method` render are not compared: it states the run's data, and the draft gate
+    demands the new render when run data changes after the decision, so freezing them would leave no passing edit.
 
   Wording, the title, section headings, citation form and layout may change. Number tokens are compared as written,
   so a format-only change to a number is refused too (`1,617` -> `1617`, or `five` -> `5`, which adds a token). Each

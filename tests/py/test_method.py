@@ -378,6 +378,21 @@ class MethodTest(unittest.TestCase):
         whats = [p.what for p in gates.gate_draft(SLUG)]
         self.assertTrue(any("method paragraph" in w for w in whats), whats)
 
+    def test_freeze_takes_a_current_method_paragraph_numbers_from_the_render(self):
+        # run data changed after the final decision: the draft gate demands the new render, so the freeze must allow it
+        from ara import delta
+        self.paste("Satisfaction")
+        before, old = self.read(), self.render()
+        self.add_rows("OFF_TOPIC")
+        new = self.render()
+        self.assertNotEqual(old, new)
+        self.assertEqual(delta.freeze_problems(SLUG, before, before.replace(old, new)), [])
+        # a marked paragraph that is not the fresh render keeps its numbers frozen
+        stale = before.replace(old, old.replace("2 were included", "5 were included"))
+        whats = [p.what for p in delta.freeze_problems(SLUG, before, stale)]
+        self.assertEqual(len(whats), 1, whats)
+        self.assertIn("numbers", whats[0])
+
     def test_two_method_markers_is_a_problem(self):
         self.paste("Satisfaction")
         self.paste("Isolation")
