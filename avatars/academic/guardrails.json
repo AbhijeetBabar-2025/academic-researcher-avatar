@@ -117,6 +117,23 @@
       "fix": "Save JSON in workspace/runs/<slug>/inbox/ with the Write tool and run python3 -m ara review record|decide as a command on its own. Read review files by their full path with cat, jq, grep or ls."
     },
     {
+      "id": "academic-revise-write",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "(?i)(?:^|/)runs/[^/]+/(?:response|delta)-[^/]*$",
+      "what": "Editing a recorded response or delta by hand blocked",
+      "why": "response-N.json and .md and delta-N.json and .md are written only by python3 -m ara revise respond, which checks that every comment is answered and computes the delta from paper.md; the round-2 packet, the freeze and the revise gate trust them, so a hand edit could claim a change that was never made.",
+      "fix": "Write the response JSON to workspace/runs/<slug>/inbox/response-<N>.json with the Write tool and run: python3 -m ara revise respond <slug> <file>. Reading response-N.md and delta-N.md is fine."
+    },
+    {
+      "id": "academic-revise-shell",
+      "tool": "^Bash$",
+      "field": "plain",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bsort\\b[^;&|\\n]*\\s(?:-[A-Za-z]*o|--output\\b)|\\buniq\\b(?:\\s+-[^\\s;&|<>]+)*\\s+[^\\s;&|<>-][^\\s;&|<>]*\\s+[^\\s;&|<>-]|\\btar\\b(?:\\s+-?[A-Za-z]*x|[^;&|\\n]*\\s(?:-[A-Za-z]*[xC]|--extract\\b|--directory\\b|--get\\b))|\\bcurl\\b[^;&|\\n]*\\s(?:-[A-Za-z]*[oO]|--output\\b|--remote-name)|\\bpython3?\\b(?!\\s+-[A-Za-z]*m\\s*ara\\b)|\\bperl\\b|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b))[\\s\\S]*(?:(?<![\\w.-])(?<!(?i:inbox)/)(?i:response|delta)[-*?\\[]|(?i:runs/)[^\\s;&|<>]*(?:[*?\\[]|\\{[^}\\s]*(?:,|\\.\\.))|\\.\\./[^\\s;&|<>]*(?:[*?\\[]|\\{[^}\\s]*(?:,|\\.\\.))|(?:[*?\\[]|\\{[^}\\s]*(?:,|\\.\\.))[^\\s;&|<>]*\\.\\./)|^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bsort\\b[^;&|\\n]*\\s(?:-[A-Za-z]*o|--output\\b)|\\buniq\\b(?:\\s+-[^\\s;&|<>]+)*\\s+[^\\s;&|<>-][^\\s;&|<>]*\\s+[^\\s;&|<>-]|\\btar\\b(?:\\s+-?[A-Za-z]*x|[^;&|\\n]*\\s(?:-[A-Za-z]*[xC]|--extract\\b|--directory\\b|--get\\b))|\\bcurl\\b[^;&|\\n]*\\s(?:-[A-Za-z]*[oO]|--output\\b|--remote-name)|\\bpython3?\\b(?!\\s+-[A-Za-z]*m\\s*ara\\b)|\\bperl\\b|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b))(?=[\\s\\S]*(?i:runs|inbox|response|delta))(?:(?!<<)[\\s\\S])*?(?:[*?\\[]|\\{[^}\\s]*(?:,|\\.\\.))|^(?=[\\s\\S]*(?i:runs\\b|response|delta))[\\s\\S]*\\bfind\\b[^;&|\\n]*\\s-(?:delete|exec|execdir|ok|okdir)\\b|\\b(?:python3?|perl|node|ruby)\\b(?!\\s+-[A-Za-z]*m\\s*ara\\b)[\\s\\S]*(?<![\\w-])(?i:revise|response|delta)(?!\\w)",
+      "what": "Shell write to a run's response or delta file blocked",
+      "why": "The response-* and delta-* files of a run are written only by python3 -m ara revise respond; the round-2 packet, the freeze and the revise gate trust them, so a write, delete or replace by path, glob (response*, delta*, a glob under runs/ or ../, any glob or {a,b}/{a..b} brace when the command names runs, inbox, response or delta), find -delete/-exec or inline python naming revise, response or delta is blocked. inbox/response-N.json stays writable.",
+      "fix": "Write the response JSON to workspace/runs/<slug>/inbox/response-<N>.json with the Write tool and run python3 -m ara revise respond <slug> <file> as a command on its own. Read response and delta files with cat, jq or grep."
+    },
+    {
       "id": "academic-screening-write",
       "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
       "match": "(?i)(?:^|/)runs/[^/]+/screening\\.csv$",

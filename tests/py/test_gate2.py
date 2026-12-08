@@ -309,6 +309,15 @@ class FixRound1Test(Gate2Case):
         self.assertEqual(gates.run_gate("integrity", SLUG), [])
         self.assertEqual(gates.run_gate("review", SLUG), [])
 
+    def test_unapproved_evidence_after_round_1_fails_gate_1(self):
+        # ruling R10's safety: gate 1 skips the input hashes after round 1, but the approval check still fires
+        rounds.decided(SLUG, "major")
+        rows = QUOTES + [{"id": "Q4", "doi": "10.1234/bbb", "page": "", "quote": ABS_B, "used_for": "findings"}]
+        write_csv(os.path.join(self.d, "quotes.csv"), ["id", "doi", "page", "quote", "used_for"], rows)
+        for stage in ("integrity", "review"):
+            whats = [p.what for p in gates.run_gate(stage, SLUG)]
+            self.assertTrue(any("quotes.csv changed after" in w and "approved" in w for w in whats), (stage, whats))
+
     def test_final_checks_the_current_quotes(self):
         # I2: gate 2 runs the checks against the new quotes.csv: Q1 no longer holds the inline quotation
         self.accepted()

@@ -21,7 +21,8 @@ Why: the user asked for a draft to learn from and edit; honesty about authorship
 `python3 -m ara gate <name> <slug>`. Stage 1 is intake -> research-plan -> (user approves) -> search -> screen ->
 matrix -> quotes -> brief -> research gate -> (user approves); stage 2 is outline -> plan gate -> (user approves);
 stage 3 is draft -> draft gate (no approval); stage 4 is integrity -> integrity gate (no approval); stage 5 is
-review -> review gate (no approval; revise comes in the next milestone, not built yet).
+review -> review gate (no approval); stage 6 is revise -> re-review -> integrity gate 2 -> revise gate (no approval;
+finalize comes in the next milestone, not built yet).
 Approvals are files written only by the user, in their own terminal (not as `!`), with
 `bash scripts/stage.sh approve <slug> <name>` (or `reapprove` after an input changed); never run it, never write
 `approvals/`. Stop and tell the user the exact line. When the user says they have approved, run `python3 -m ara run status <slug>`
@@ -112,7 +113,18 @@ commit it before approving (uncommitted changes are not used; scripts/ or kernel
   lines printed; its JSON goes to `inbox/editor.json` and `python3 -m ara review decide <slug> <file>`, which refuses a
   decision lighter than the floor. `review-1/` is written only by `ara review` (never by hand or shell); never write or soften a review
   or decision yourself. The gate is `python3 -m ara gate review <slug>`; mark `stage-review`, tell the user the
-  decision and its reasons in plain words, and stop (on `reject` the run ends there).
+  decision and its reasons in plain words (on `reject` the run ends there). The review files are `review-N/` (round 1 or 2).
+- Revise stage (at most two review rounds; `python3 -m ara revise status <slug>` names the round, the next command and
+  the paths, so a new session resumes there): `python3 -m ara revise start <slug>` lists the comment ids; revise
+  paper.md, put a Method paragraph from `python3 -m ara method <slug>` (marker included) under `### Method` in the first
+  section, and `ara draft record` each edited section (never a section the user wrote: decline those comments,
+  "user-written; the user decides"). Write `inbox/response-N.json` with the Write tool, one entry per comment id
+  (`changed` with locations and a note, or `declined` with a reason), and run `python3 -m ara revise respond <slug> <file>`;
+  `response-*` and `delta-*` are written only by `ara revise` (never by hand or shell). Round 2 repeats the review stage;
+  round 2 `major` freezes the content (wording only: no paragraph, quote link, cited paper or number added, removed or
+  moved) for response-2 and for every edit after the final decision. Then `python3 -m ara integrity <slug> --final`
+  (on FAIL a frozen fix, on `STOP:` ask the user) and `python3 -m ara gate revise <slug>`; mark `stage-revise` and stop.
+  When the evidence is abstract-only, ask the user first whether to add full text (PDFs, then their reapprovals).
 - Data analysis: put scripts beside the run and write outputs with the code that made them, so every number
   reproduces. New packages need the user's approval (the guard asks).
 - Write only inside `workspace/` and `avatars/academic/`. Never `git add` anything under `workspace/`.
