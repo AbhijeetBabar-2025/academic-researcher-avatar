@@ -544,7 +544,8 @@ line holding the command to run.
 
 ### sources/ (user PDFs, generated text)
 The user puts PDFs in `sources/`; `ara corpus scan <slug>` never changes them. Files not ending in `.pdf` are skipped
-and listed (`not a .pdf: <name>; rename it to end in .pdf`). Each PDF is identified by its text (R14, R15):
+and listed (`not a .pdf: <name>; rename it to end in .pdf`). Each PDF is identified by its text (R14, R15;
+`ara/corpus_match.py`):
 - Title first: a screened paper (a `search` row with a DOI that is not a duplicate) whose screening or library title,
   of at least 4 words, appears in the first 2 pages is the paper, when page 1 shows no DOI or that paper's own DOI.
   Titles and pages are compared alike: HTML tags and entities removed, `&` read as `and`, normalised as quotes are,

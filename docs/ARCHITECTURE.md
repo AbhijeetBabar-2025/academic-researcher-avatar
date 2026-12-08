@@ -57,13 +57,13 @@ list as a table or JSON): the agent proposes a decision for each row, the user s
 decision with `--override`, and the command checks each decision by the rules `ara prisma` counts with. The JSON list is
 the interface a future UI uses (docs/DATABASE.md, screening.csv).
 
-`ara corpus scan` (ara/corpus.py) reads the user's PDFs in `sources/`. It identifies each PDF by title before DOI: a
-screened paper whose title is in the first 2 pages (normalised as quotes are) is that paper, and the PDF becomes its
-full text (`sources/<doi-slug>.txt` and a `sources/manifest.json` entry; no screening row, no PRISMA change), unless
-page 1 shows another DOI. Only without a title match does the first DOI on page 1 count. When it is unclear which
-paper a PDF is, the scan reports it and changes nothing (R15). Any other PDF becomes a `corpus` screening row. A
-re-scan identifies every row an earlier scan wrote again, removes or replaces it, deletes text written under a wrong
-name, and keeps every other screening.csv row byte for byte (docs/DATABASE.md, sources/).
+`ara corpus scan` (ara/corpus.py) reads the user's PDFs in `sources/`. It identifies each PDF (ara/corpus_match.py)
+by title before DOI: a screened paper whose title is in the first 2 pages (normalised as quotes are) is that paper,
+and the PDF becomes its full text (`sources/<doi-slug>.txt` and a `sources/manifest.json` entry; no screening row, no
+PRISMA change), unless page 1 shows another DOI. Only without a title match does the first DOI on page 1 count.
+When it is unclear which paper a PDF is, the scan reports it and changes nothing (R15). Any other PDF becomes a
+`corpus` screening row. A re-scan identifies every row an earlier scan wrote again, removes or replaces it, deletes
+text written under a wrong name, and keeps every other screening.csv row byte for byte (docs/DATABASE.md, sources/).
 
 The plan stage (`outline.md`) follows the same path: `ara template outline` writes the skeleton, the agent fills it from
 the matrix and quotes, `ara gate plan` checks it (every claim carries a `[Qn]` or a `[MATERIAL GAP: ...]` tag), and
@@ -145,6 +145,7 @@ academic-researcher-avatar/
 │   ├── apa.py             APA 7 references and in-text citations
 │   ├── screening.py       screening.csv, reason codes, PRISMA counts
 │   ├── corpus.py          corpus scan: PDFs in sources/ to text, manifest, corpus rows
+│   ├── corpus_match.py    which screened paper a corpus PDF is (title before DOI)
 │   ├── evidence.py        quotes.csv, quote-in-source checks
 │   ├── draft.py           quote links, provenance, material gaps
 │   ├── integrity.py       deterministic checks → integrity-N.json/.md
