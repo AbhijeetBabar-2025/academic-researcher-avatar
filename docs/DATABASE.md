@@ -320,6 +320,20 @@ integrity-1.json is missing or not valid JSON, when its `paper_sha256` differs f
 from the current files and records (the report is stale: run `ara integrity` again), when the nine checks, run again by
 the gate, fail (each failure is then a Problem; the stored failures are not trusted), or when its verdict is not PASS.
 
+**Integrity gate 2.** `integrity-2.json` has the same shape plus `regressions` (the check ids with `failed == 0` in
+integrity-1.json and `failed > 0` now, in check order) and `baseline_sha256` (sha256 of the integrity-1.json bytes it
+was compared with); `integrity-2.md` adds a "Regressions since gate 1" section, and each verdict is appended to
+`integrity-2.history.jsonl` (its own STOP count). `python3 -m ara integrity <slug> --final` writes them only after the
+final decision (revise state `integrity-2` or `done`, else a Problem naming the next command), while paper.md keeps the
+freeze against the final round's `review-K/paper.md`, and while the draft gate has no Problems (except gap tags, as
+gate 1). Once `review-1/decision.json` exists, `ara integrity <slug>` without `--final` refuses: integrity-1.json and
+its history are never rewritten. `ara gate revise <slug>` fails, in order: on a reject (that Problem only); on each
+`ara gate review` Problem (prefixed `review gate: `); when the final decision is not made (one Problem naming the next
+command); on each `revise.check_response` Problem of round 1 (when round 2 is decided) and of round 2 (after a round-2
+`major`); on a freeze break; on each `ara gate integrity` rule applied to integrity-2.json (current paper and inputs,
+the checks run again, verdict PASS; no review-1 history mode); and when integrity-1.json differs from
+`baseline_sha256`.
+
 ### inbox/
 A plain folder under the run. `ara review packet <slug> --out` writes `inbox/packet.json` (atomically, and prints its
 absolute path): the packet the reviewers and the editor read with the Read tool. It is the JSON of `ara review packet`,

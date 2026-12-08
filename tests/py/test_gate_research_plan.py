@@ -158,11 +158,13 @@ class GateOtherTest(unittest.TestCase):
 
     def test_unbuilt_gates_fail_closed(self):
         run.new("my-paper", {"topic": "family firms"})
-        for name in ("revise", "finalize"):
-            problems = gates.run_gate(name, "my-paper")
-            self.assertEqual(len(problems), 1, name)
-            self.assertIn("gate %s is not implemented yet" % name, problems[0].what)
-            self.assertEqual(self.cli("gate", name, "my-paper")[0], 1)
+        problems = gates.run_gate("finalize", "my-paper")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("gate finalize is not implemented yet", problems[0].what)
+        self.assertEqual(self.cli("gate", "finalize", "my-paper")[0], 1)
+        # revise is built (ara/gate2.py): a run that has not reached it fails, without raising
+        self.assertTrue(gates.run_gate("revise", "my-paper"))
+        self.assertEqual(self.cli("gate", "revise", "my-paper")[0], 1)
 
     def test_unknown_gate_is_usage_error_listing_names(self):
         run.new("my-paper", {"topic": "family firms"})

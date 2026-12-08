@@ -836,8 +836,14 @@ def gate_review(slug):
     return decision.gate(slug)
 
 
+def gate_revise(slug):
+    """The rounds, responses, deltas, the freeze and integrity gate 2 (the body is in ara/gate2.py)."""
+    from ara import gate2  # gate2 imports this module
+    return gate2.gate_revise(slug)
+
+
 _BUILT = {"intake": gate_intake, "research-plan": gate_research_plan, "research": gate_research, "plan": gate_plan,
-          "draft": gate_draft, "integrity": gate_integrity, "review": gate_review}
+          "draft": gate_draft, "integrity": gate_integrity, "review": gate_review, "revise": gate_revise}
 
 
 def run_gate(stage, slug):

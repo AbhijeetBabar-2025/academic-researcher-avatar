@@ -1,7 +1,9 @@
-"""Integrity gate 1: nine deterministic checks of paper.md against the library, quotes.csv and the stored sources.
+"""Integrity gates 1 and 2: nine deterministic checks of paper.md against the library, quotes.csv and the stored
+sources.
 
-run_checks(slug) builds the report (integrity-N.json shape plus `inputs`); write(slug, report) writes integrity-1.json,
-integrity-1.md and a line of integrity-1.history.jsonl; gate(slug) is `ara gate integrity`. pairs(slug) is what the
+run_checks(slug) builds the report (integrity-N.json shape plus `inputs`); write(slug, report, n) writes
+integrity-N.json, integrity-N.md and a line of integrity-N.history.jsonl (names(n)); gate(slug) is `ara gate integrity`
+and gate(slug, 2) the gate-2 part of `ara gate revise` (ara/gate2.py). pairs(slug) is what the
 integrity-checker sub-agent reads; store_notes(slug, notes) keeps its judgements in checker_notes, which are advisory
 and never change the verdict."""
 import csv
@@ -25,9 +27,14 @@ CHECKS = [
     ("RETRACTED_SOURCE", "No cited source is retracted"),
     ("DISCLOSURE_PRESENT", "The AI use disclosure is present"),
 ]
-REPORT = "integrity-1.json"
-REPORT_MD = "integrity-1.md"
-HISTORY = "integrity-1.history.jsonl"
+
+
+def names(n=1):
+    """(report, markdown, history) file names of integrity gate n."""
+    return "integrity-%d.json" % n, "integrity-%d.md" % n, "integrity-%d.history.jsonl" % n
+
+
+REPORT, REPORT_MD, HISTORY = names(1)
 STOP_AFTER = 3
 JUDGEMENTS = ("supported", "partial", "unsupported")
 NOTE_KEYS = ("location", "judgement", "note")
@@ -381,6 +388,8 @@ def _sentence(s):
 def markdown(report):
     out = ["**Verdict: %s**" % report["verdict"], "", "| Check | Passed | Failed |", "|---|---|---|"]
     out += ["| %s | %d | %d |" % (c["id"], c["passed"], c["failed"]) for c in report["checks"]]
+    if "regressions" in report:  # gate 2
+        out += ["", "## Regressions since gate 1", ""] + (["- %s" % c for c in report["regressions"]] or ["None."])
     out += ["", "## Failures", ""]
     out += ["- **%s** %s: %s %s %s" % (f["check"], f["location"], _sentence(f["what"]), _sentence(f["why"][:1].upper()
             + f["why"][1:]), _sentence(f["fix"][:1].upper() + f["fix"][1:])) for f in report["failures"]] or ["None."]
@@ -390,19 +399,20 @@ def markdown(report):
     return "\n".join(out) + "\n"
 
 
-def _write_report(slug, report):
-    """integrity-1.json and integrity-1.md, each through a temporary file that then replaces it (never truncated)."""
+def _write_report(slug, report, n=1):
+    """integrity-n.json and integrity-n.md, each through a temporary file that then replaces it (never truncated)."""
     d = paths.run_dir(slug)
-    write_atomic(os.path.join(d, REPORT), json.dumps(report, indent=2, ensure_ascii=False) + "\n",
-                 "%s of %s" % (REPORT, slug))
-    write_atomic(os.path.join(d, REPORT_MD), markdown(report), "%s of %s" % (REPORT_MD, slug))
+    name, md, _ = names(n)
+    write_atomic(os.path.join(d, name), json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+                 "%s of %s" % (name, slug))
+    write_atomic(os.path.join(d, md), markdown(report), "%s of %s" % (md, slug))
 
 
-def write(slug, report):
-    """Write integrity-1.json and integrity-1.md, and append the verdict to integrity-1.history.jsonl."""
+def write(slug, report, n=1):
+    """Write integrity-n.json and integrity-n.md, and append the verdict to integrity-n.history.jsonl."""
     d = paths.run_dir(slug)
-    _write_report(slug, report)
-    with open(os.path.join(d, HISTORY), "a", encoding="utf-8") as f:
+    _write_report(slug, report, n)
+    with open(os.path.join(d, names(n)[2]), "a", encoding="utf-8") as f:
         f.write(json.dumps({"ts": report["ts"], "paper_sha256": report["paper_sha256"],
                             "verdict": report["verdict"]}, sort_keys=True) + "\n")
 
@@ -481,10 +491,10 @@ def _timestamp(ts):
         return None
 
 
-def failures_in_a_row(slug):
-    """Distinct paper.md hashes among the FAIL verdicts since the last PASS and since the latest plan approval (a
-    user-approved change of plan starts a fresh count; the same draft counts once)."""
-    path = os.path.join(paths.run_dir(slug), HISTORY)
+def failures_in_a_row(slug, n=1):
+    """Distinct paper.md hashes among the gate-n FAIL verdicts since the last PASS and since the latest plan approval
+    (a user-approved change of plan starts a fresh count; the same draft counts once)."""
+    path = os.path.join(paths.run_dir(slug), names(n)[2])
     try:
         with open(path, encoding="utf-8") as f:
             lines = f.read().splitlines()
@@ -506,10 +516,10 @@ def failures_in_a_row(slug):
     return len(hashes)
 
 
-def stop_line(slug):
+def stop_line(slug, n=1):
     return ("STOP: integrity has failed on %d different versions of paper.md in a row; stop and ask the user whether "
             "to change the scope, the sources or the angle before drafting again (ARCHITECTURE section 7)"
-            % failures_in_a_row(slug))
+            % failures_in_a_row(slug, n))
 
 
 def is_gap_problem(p):
@@ -534,17 +544,18 @@ def with_draft_problems(report, problems):
     return report
 
 
-def gate(slug):
-    """`ara gate integrity`: the draft gate passes, integrity-1.json is current (paper and inputs) and PASS, and the
-    nine checks, run again now, pass. The checks decide, not the stored verdict: a report edited or copied into place
-    cannot pass the gate, and a source text changed after the report is checked again. Once paper.md is revised after
-    round 1 (ruling D6), the report must be PASS and of review-1/paper.md, the paper round 1 decided on, with current
-    inputs for it; the checks are not run again (gate 2 runs them on the revised paper)."""
+def gate(slug, n=1):
+    """`ara gate integrity` (n 1): the draft gate passes, integrity-n.json is current (paper and inputs) and PASS, and
+    the nine checks, run again now, pass. The checks decide, not the stored verdict: a report edited or copied into
+    place cannot pass the gate, and a source text changed after the report is checked again. Once paper.md is revised
+    after round 1 (ruling D6), the gate-1 report must be PASS and of review-1/paper.md, the paper round 1 decided on,
+    with current inputs for it; the checks are not run again (gate 2 runs them on the revised paper)."""
     upstream = [Problem("draft gate: " + p.what, p.why, p.fix) for p in gates.gate_draft(slug)]
-    path = os.path.join(paths.run_dir(slug), REPORT)
-    rerun = "run: python3 -m ara integrity %s" % slug
+    report = names(n)[0]
+    path = os.path.join(paths.run_dir(slug), report)
+    rerun = "run: python3 -m ara integrity %s%s" % (slug, " --final" if n == 2 else "")
     if not os.path.isfile(path):
-        return [Problem("run %s has no %s" % (slug, REPORT), "the integrity gate reads the report of ara integrity",
+        return [Problem("run %s has no %s" % (slug, report), "the integrity gate reads the report of ara integrity",
                         rerun)] + upstream
     try:
         with open(path, encoding="utf-8") as f:
@@ -552,28 +563,28 @@ def gate(slug):
         if not isinstance(data, dict):
             raise ValueError("not an object")
     except ValueError as e:
-        return [Problem("%s of %s is not valid JSON" % (REPORT, slug), str(e),
+        return [Problem("%s of %s is not valid JSON" % (report, slug), str(e),
                         "it is generated: %s" % rerun)] + upstream
     from ara import decided  # decided imports this module
-    copy = decided.history_copy(slug, data.get("paper_sha256"))
+    copy = decided.history_copy(slug, data.get("paper_sha256")) if n == 1 else None
     problems = []
     if copy is None and data.get("paper_sha256") != _sha_file(paper.path(slug)):
-        problems.append(Problem("paper.md changed after %s was written (the report is stale)" % REPORT,
+        problems.append(Problem("paper.md changed after %s was written (the report is stale)" % report,
                                 "the report checked another version of the paper", rerun))
     old, now = data.get("inputs") or {}, inputs(slug, None if copy is None else paper.cited_dois(slug, copy))
-    for n in INPUT_FILES:
-        if old.get(n) != now[n]:
-            problems.append(Problem("%s changed after %s was written (the report is stale)" % (n, REPORT),
-                                    "the report checked the paper against the earlier %s" % n, rerun))
+    for name in INPUT_FILES:
+        if old.get(name) != now[name]:
+            problems.append(Problem("%s changed after %s was written (the report is stale)" % (name, report),
+                                    "the report checked the paper against the earlier %s" % name, rerun))
     oldlib, nowlib = old.get("library") or {}, now["library"]
     for doi in sorted(set(oldlib) | set(nowlib)):
         if oldlib.get(doi) != nowlib.get(doi):
             problems.append(Problem("the library record of %s changed after %s was written (the report is stale)"
-                                    % (doi, REPORT),
+                                    % (doi, report),
                                     "the report checked the paper against the earlier record, or the paper now "
                                     "cites another set of sources", rerun))
     if copy is not None and data.get("verdict") != "PASS":
-        problems.append(Problem("%s has verdict %s" % (REPORT, data.get("verdict")),
+        problems.append(Problem("%s has verdict %s" % (report, data.get("verdict")),
                                 "review-1 judged a paper whose integrity report must be PASS", rerun))
     if copy is not None:
         return problems + upstream
@@ -586,7 +597,7 @@ def gate(slug):
                                 "%s; then %s" % (f["fix"], rerun)))
     verdict = data.get("verdict")
     if not fresh["failures"] and verdict == "FAIL":
-        problems.append(Problem("%s has verdict FAIL" % REPORT, "a failed report never passes the gate", rerun))
+        problems.append(Problem("%s has verdict FAIL" % report, "a failed report never passes the gate", rerun))
     elif not fresh["failures"] and verdict != "PASS":
-        problems.append(Problem("%s has verdict %r" % (REPORT, verdict), "the verdict is PASS or FAIL", rerun))
+        problems.append(Problem("%s has verdict %r" % (report, verdict), "the verdict is PASS or FAIL", rerun))
     return problems + upstream

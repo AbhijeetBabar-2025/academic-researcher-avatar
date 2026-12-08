@@ -95,6 +95,19 @@ names the comment ids it rests on. `ara gate review` re-validates the stored rev
 floor and fails on a missing, stale or hand-edited review or a downgraded decision (docs/DATABASE.md, review-N). There is
 no human approval after review; a valid `reject` completes the round and /paper stops the run there.
 
+The revise stage follows a `minor` or `major` decision (ruling D2): the main agent revises paper.md and answers every
+comment (`ara revise respond` computes the delta itself), round 2 re-reviews, and a round-2 `major` gets one frozen
+final revise. Once round 1 is decided, `ara integrity <slug>` refuses (integrity-1 is the gate-1 evidence) and names
+`--final`. After the final decision (round 1 `accept`, round 2 `accept` or `minor`, or response-2 recorded),
+`python3 -m ara integrity <slug> --final` refuses while the content freeze is broken (every edit after the final
+decision, gate-2 fixes included) or the draft gate has Problems, then runs the nine checks on the revised paper and
+writes `integrity-2.json`/`.md` with `regressions` (checks that passed at gate 1 and fail now); its verdict is PASS only
+with no failure at all (zero regressions, no new failures), and it prints the STOP line after 3 FAILs as gate 1 does.
+`ara gate revise` (`ara/gate2.py`) re-validates everything from files: `ara gate review` for every round, the final
+decision (a round 2 not yet decided fails, naming the next command), each required response and delta, the freeze,
+and integrity gate 2 on the current paper.md against the gate-1 report it was computed from. A rejected run gives only
+the Problem that says it ended. Export stays blocked while gate 2 fails.
+
 The Stop hook (`kernel/hooks/verify-gate.sh`) reads only the active avatar's `feature_list.json`, never a run's, so it
 does not enforce stage gates. Stage gates are enforced at approval time (the strict re-check, run by the human's own
 process) and by `verify-feature.sh`; the guard rules are a floor under both, not the trust anchor.

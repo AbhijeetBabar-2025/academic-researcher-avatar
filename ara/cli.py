@@ -18,6 +18,7 @@
   quotes check <slug>
   gate <name> <slug>
   integrity <slug>        the nine integrity checks of paper.md; writes integrity-1.json/.md (exit 1 on FAIL)
+  integrity <slug> --final   integrity gate 2 after the final decision: integrity-2.json/.md with regressions
   integrity pairs <slug>  JSON of each linked paragraph and its quotes (what the integrity-checker reads)
   integrity notes <slug> <file>   store the checker's [{location, judgement, note}]; the verdict never changes
   review packet <slug> [--out]   JSON of everything a reviewer may read (intake, paper, outline, matrix, notes);
@@ -38,7 +39,7 @@ import re
 import shlex
 import sys
 
-from ara import apa, citecheck, cli_revise, corpus, cost, decision, evidence, gates, integrity, library, method, outline, paper, paths, provenance, review, run, screening, verify_live
+from ara import apa, citecheck, cli_revise, corpus, cost, decision, evidence, gate2, gates, integrity, library, method, outline, paper, paths, provenance, review, run, screening, verify_live
 from ara.adapters import http, openalex
 from ara.util import Problem, report
 
@@ -337,6 +338,18 @@ def cmd_integrity(args):
         print("stored %d checker note(s) in %s of %s; the verdict is unchanged" % (len(stored), integrity.REPORT, slug))
         return 0
     args.slug = args.words[0]
+    if args.final:
+        problems = gate2.refusals(args.slug)
+        for p in problems:
+            report(p)
+        if problems:
+            print("no integrity-2 report for %s: %d Problem(s) (above); fix them first" % (args.slug, len(problems)),
+                  file=sys.stderr)
+            return 1
+        return _print_integrity(args.slug, gate2.run_final(args.slug), 2)
+    closed = gate2.gate1_closed(args.slug)
+    if closed:
+        raise closed
     draft = gates.gate_draft(args.slug)
     blocking = [p for p in draft if not integrity.is_gap_problem(p)]
     if blocking:
@@ -347,16 +360,23 @@ def cmd_integrity(args):
         return 1
     rep = integrity.with_draft_problems(integrity.run_checks(args.slug), draft)
     integrity.write(args.slug, rep)
-    print("integrity %s for %s" % (rep["verdict"], args.slug))
+    return _print_integrity(args.slug, rep, 1)
+
+
+def _print_integrity(slug, rep, n):
+    """Print the gate-n report rep of slug; 0 on PASS, else 1 (with the STOP line after 3 FAILs in a row)."""
+    print("integrity %s for %s" % (rep["verdict"], slug))
     for c in rep["checks"]:
         print("  %-18s passed %d  failed %d" % (c["id"], c["passed"], c["failed"]))
     for f in rep["failures"]:
         print("- %s %s: %s\n  WHY: %s\n  FIX: %s" % (f["check"], f["location"], f["what"], f["why"], f["fix"]))
-    print("report: %s" % os.path.join(paths.run_dir(args.slug), integrity.REPORT_MD))
+    if n == 2:
+        print("regressions since gate 1: %s" % (", ".join(rep["regressions"]) or "none"))
+    print("report: %s" % os.path.join(paths.run_dir(slug), integrity.names(n)[1]))
     if rep["verdict"] == "PASS":
         return 0
-    if integrity.failures_in_a_row(args.slug) >= integrity.STOP_AFTER:
-        print(integrity.stop_line(args.slug))
+    if integrity.failures_in_a_row(slug, n) >= integrity.STOP_AFTER:
+        print(integrity.stop_line(slug, n))
     return 1
 
 
@@ -494,8 +514,9 @@ def main(argv=None):
     g = sub.add_parser("gate")
     g.add_argument("name")
     g.add_argument("slug")
-    it = sub.add_parser("integrity", usage="ara integrity <slug> | pairs <slug> | notes <slug> <file>")
+    it = sub.add_parser("integrity", usage="ara integrity <slug> [--final] | pairs <slug> | notes <slug> <file>")
     it.add_argument("words", nargs="+", metavar="args")
+    it.add_argument("--final", action="store_true")
     rv = sub.add_parser("review")
     rvsub = rv.add_subparsers(dest="review_cmd", required=True)
     rp = rvsub.add_parser("packet")
@@ -527,6 +548,8 @@ def main(argv=None):
             ap.error("--out cannot be combined with --run (raw files go to runs/<slug>/raw/)")
     if args.cmd == "integrity" and len(args.words) != {"pairs": 2, "notes": 3}.get(args.words[0], 1):
         ap.error("integrity takes <slug>, pairs <slug>, or notes <slug> <file>")
+    if args.cmd == "integrity" and args.final and args.words[0] in ("pairs", "notes"):
+        ap.error("--final only applies to integrity <slug>")
     if args.cmd == "draft" and bool(args.all) == bool(args.sections):
         ap.error("give one or more section names, or --all (not both)")
     try:
