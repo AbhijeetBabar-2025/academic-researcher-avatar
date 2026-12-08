@@ -2,7 +2,7 @@
 import os
 import unittest
 
-from ara import delta, paths, revise
+from ara import delta, paths, revise, run
 from ara.util import Problem
 from tests.fixtures import rounds
 from tests.fixtures.integrity import golden_text
@@ -12,6 +12,7 @@ from tests.py.test_revise import CONCL_2, CONCL_2_NEW, INTRO_2, INTRO_2_NEW, Rev
 SAT_1 = "Smith (2020) found that “remote workers reported\nhigher job satisfaction” when they chose their own schedules."
 SAT_2 = "In one sample of 1,200 employees, 47% preferred hybrid work (Smith, 2020). <!-- q:Q3 -->"
 ISO_1 = "Isolation at home lowered wellbeing among new employees (Jones, 2021). <!-- q:Q2 -->"
+STATEMENT = run.DEFAULT_STATEMENT
 ISO_2 = "The COVID-19 period made this isolation visible (Jones, 2021). <!-- q:Q2 -->"
 
 
@@ -76,6 +77,14 @@ class ReviseRound2Test(ReviseCase):
             ("two paragraphs swapped", before, swapped, "Satisfaction ¶1"),
             ("a paragraph split in two", before, before.replace(ISO_1 + "\n", ISO_1 + "\n\n"), "Isolation ¶1"),
             ("a method marker removed", method, before, "Introduction ¶2"),
+            # the AI Use Disclosure is frozen like any other section: with drafting false the draft gate does not
+            # compare it with run.json, so the freeze is what keeps new claims out of it
+            ("a paragraph added to the disclosure", before,
+             before.replace("\n\n## References",
+                           "\n\nRemote work raised output by 12% in every firm.\n\n## References"),
+             "AI Use Disclosure ¶2"),
+            ("a number added to the disclosure", before,
+             before.replace(STATEMENT, STATEMENT.rstrip(".") + " in 12% of firms."), "AI Use Disclosure ¶1"),
         ]
         for name, old, new, where in cases:
             with self.subTest(name):

@@ -135,7 +135,7 @@ content when round 2 is still major, and passes the run only through integrity g
 - Produces:
   - `decision.py`: `DECISIONS`, `LABELS`, `MAJOR_COMMENTS`, `decision_floor(reviews) -> (str, list)`,
     `decide(slug, path) -> dict`, `gate(slug) -> list`, `decision_markdown(d) -> str`;
-  - `decision.rejected(slug) -> Problem | None` (a valid `decision.json` with `reject` in any `review-*`);
+  - `decided.rejected(slug) -> Problem | None` (a valid `decision.json` with `reject` in any `review-*`);
   - `review.status(slug)` gains `dir` and `packet` (absolute paths).
 
 - [ ] **Step 1: Move, with no behaviour change.**
@@ -240,9 +240,9 @@ content when round 2 is still major, and passes the run only through integrity g
   `docs/DATABASE.md` (response, delta, `review-N/paper.md`), `docs/ARCHITECTURE.md` §8 (`.json` companions)
 
 **Interfaces:**
-- Consumes: `decision.rejected`, `decision.decide`, `review.locations`, `integrity.run_checks`, `gates.gate_draft`.
+- Consumes: `decided.rejected`, `decision.decide`, `review.locations`, `integrity.run_checks`, `gates.gate_draft`.
 - Produces:
-  - `decision.snapshot_path(slug, n) -> str` and `decision.write_snapshot(slug, n) -> str`;
+  - `decided.snapshot_path(slug, n) -> str` and `decided.write_snapshot(slug, n) -> str`;
   - `delta.compute(before_text, after_text) -> list[dict]` (the changes, with `comment_ids` empty) and
     `delta.markdown(d) -> str`;
   - `revise.start(slug) -> dict`, `revise.preview(slug) -> dict` (the delta without writing),
@@ -312,13 +312,13 @@ content when round 2 is still major, and passes the run only through integrity g
   `tests/py/test_decision.py`, `tests/py/test_integrity.py`
 
 **Interfaces:**
-- Consumes: `revise.ready(slug, 1)`, `decision.snapshot_path`.
+- Consumes: `revise.ready(slug, 1)`, `decided.snapshot_path`.
 - Produces:
   - `review.MAX_ROUNDS = 2` (replaces `ROUND`);
   - `review.current_round(slug) -> int`: 2 when `response-1.json` exists, else 1;
   - `review.review_dir(slug, n=None)`;
   - `decision.gate(slug, n=None)`, which checks every existing round when `n` is None;
-  - `decision.reviewed_paper(slug, n) -> str`: the copy if it exists, else paper.md;
+  - `decided.reviewed_paper(slug, n) -> str`: the copy if it exists, else paper.md;
   - the round-2 packet key `previous`: `{round: 1, comments: [{id, role, severity, location, text}], response:
     [entries], changes: [{after, kind, comment_ids}]}`.
 

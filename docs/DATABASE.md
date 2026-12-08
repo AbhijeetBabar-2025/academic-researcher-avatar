@@ -475,9 +475,10 @@ line holding the command to run.
   approvals, so writing it would make them stale.
 - **Transitions (ruling D2).** `round` is the current review round (2 once response-1 is recorded); `next` is one of:
   - `review`: the round is not decided (`ara review packet`, `record`, `decide`);
-  - `start`: round 1 `minor`/`major`, or round 2 `major`, and paper.md is still the decided paper (`ara revise start`);
-  - `respond`: the revision has begun (paper.md differs from `review-N/paper.md`, or `inbox/response-N.json` exists)
-    and no response is recorded (`ara revise respond <slug> <inbox file>`);
+  - `respond`: round 1 `minor`/`major`, or round 2 `major`, with `review-N/paper.md` kept (decide writes it) and no
+    response recorded: revise paper.md and run `ara revise respond <slug> <inbox file>`;
+  - `start`: the same, but `review-N/paper.md` is missing (a round decided before decide kept it) or differs from the
+    decided paper; `ara revise start` restores it (it is harmless to run at any time);
   - `integrity-2`: round 1 `accept`, round 2 `accept` or `minor` (with no response-2), or response-2 recorded
     (`ara integrity <slug> --final`); `done` once `integrity-2.json` is PASS for the current paper.md;
   - `stopped`: a `reject` in any round ends the run.
@@ -488,14 +489,16 @@ line holding the command to run.
   final decision exists (round 1 `accept`, or any round-2 decision but `reject`), else none.
 - **The freeze (ruling D3, `delta.freeze_problems`).** It compares the current paper with the last reviewed copy and
   applies to response-2 (`ara revise respond` refuses before anything else) and to every edit after the final
-  decision, including gate-2 fixes after an `accept`. Body sections match by position (References and the AI Use
-  Disclosure are left to the draft gate), and must keep:
+  decision, including gate-2 fixes after an `accept`. Sections match by position, and every section but References
+  (rendered from the library and checked by the draft gate) must keep, the AI Use Disclosure included (with
+  `drafting: false` no gate compares it with run.json, so the freeze is what keeps new claims out of it):
   - the same number of sections, and per section the same number of paragraphs;
   - per paragraph, the same sorted quote-link ids, the same set of cited works (each citation resolved to its DOI
     through `apa.cite_keys` over the included papers, so changing a narrative citation to a parenthetical one of the
     same work passes), the same multiset of `integrity.number_tokens`, and the method marker.
 
-  Wording, the title, section headings, citation form and format may change. Each break is one Problem per section,
+  Wording, the title, section headings and citation form may change. Number tokens are compared as written, so a
+  format-only change to a number is refused too (`1,617` -> `1617`, or `five` -> `5`, which adds a token). Each break is one Problem per section,
   naming its first broken paragraph (`content is frozen: Satisfaction ¶1: quote links Q3, the reviewed paper Q1; ...
   (also ¶2)`); so two swapped paragraphs or a split one are refused even when the section's totals match. The FIX is
   `content is frozen after round 2 (ARCHITECTURE §7): change only wording, citation form and format; answer comments

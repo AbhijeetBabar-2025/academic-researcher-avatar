@@ -123,8 +123,9 @@ def _shown_anchor(value):
     return ", ".join(value) or "none"
 
 
-def _body(doc):
-    return [s for s in doc.sections if paper.norm(s.name) not in paper.NOT_BODY]
+def _frozen_sections(doc):
+    """Every section but References (rendered from the library; the draft gate checks it against the citations)."""
+    return [s for s in doc.sections if paper.norm(s.name) != paper.norm(paper.REFERENCES)]
 
 
 def _frozen(where, what):
@@ -132,20 +133,21 @@ def _frozen(where, what):
 
 
 def freeze_problems(slug, before_text, after_text):
-    """The content freeze (ruling D3): one Problem per body section of after_text (the revised paper) that breaks it
+    """The content freeze (ruling D3): one Problem per section of after_text (the revised paper) that breaks it
     against before_text (the last reviewed copy), naming the section and its first paragraph that breaks it. Sections
     match by position (a renamed heading is wording); per section the paragraph count is the same, and per paragraph
     the sorted quote-link ids, the cited works (resolved, so citation form may change), the multiset of number tokens
-    and the method marker are the same. The title, wording and format may change. References and the AI Use
-    Disclosure are left to the draft gate. [] when the freeze holds."""
-    old, new = _body(paper.parse(before_text)), _body(paper.parse(after_text))
+    (compared as written, so 1,617 -> 1617 is refused) and the method marker are the same. The title and wording may
+    change. The AI Use Disclosure is frozen like the body (with drafting false no gate compares it with run.json);
+    References are left to the draft gate. [] when the freeze holds."""
+    old, new = _frozen_sections(paper.parse(before_text)), _frozen_sections(paper.parse(after_text))
     if len(old) != len(new):
         names = [s.name for s in new]
         k = next((i for i, (a, b) in enumerate(zip(old, new)) if paper.norm(a.name) != paper.norm(b.name)),
                  min(len(old), len(new)))
         where = names[k] if k < len(names) else "after %s" % (names[-1] if names else "the title")
-        return [_frozen(where, "the paper has %d body sections, the reviewed paper %d (a section was added, removed, "
-                               "split or merged)" % (len(new), len(old)))]
+        return [_frozen(where, "the paper has %d sections besides References, the reviewed paper %d (a section was "
+                               "added, removed, split or merged)" % (len(new), len(old)))]
     cites = _cite_resolver(slug)
     out = []
     for a, b in zip(old, new):

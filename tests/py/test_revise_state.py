@@ -17,19 +17,21 @@ class ReviseStateTest(ReviseCase):
     def test_state_walk(self):
         self.assertEqual(self.where(), ("review", 1, None, (0, False)))
         rounds.decided(SLUG, "major")
-        self.assertEqual(self.where(), ("start", 1, "major", (0, False)))
+        # decide keeps review-1/paper.md, so the revision can begin at once; start is only needed for a legacy round
+        # (test_state_start_only_for_a_missing_or_wrong_copy) and stays harmless to run
+        self.assertEqual(self.where(), ("respond", 1, "major", (0, False)))
         self.assertIsNone(revise.final_copy(SLUG))
         revise.start(SLUG)
-        self.edit(INTRO_2, INTRO_2_NEW)  # the revision has begun: paper.md differs from review-1/paper.md
         self.assertEqual(self.where(), ("respond", 1, "major", (0, False)))
+        self.edit(INTRO_2, INTRO_2_NEW)
         self.respond()
         self.assertEqual(self.where(), ("review", 2, None, (1, False)))
         rounds.rereviewed(SLUG, "major")
-        self.assertEqual(self.where(), ("start", 2, "major", (1, True)))
+        self.assertEqual(self.where(), ("respond", 2, "major", (1, True)))
         self.assertEqual(revise.final_copy(SLUG), os.path.join(self.d, "review-2", "paper.md"))
         revise.start(SLUG)
-        self.edit(CONCL_2, CONCL_2_NEW)
         self.assertEqual(self.where(), ("respond", 2, "major", (1, True)))
+        self.edit(CONCL_2, CONCL_2_NEW)
         self.respond2(entries({"journal-fit-1": ["Conclusion ¶2"]}))
         self.assertEqual(self.where(), ("integrity-2", 2, "major", (2, True)))
         st = revise.state(SLUG)
@@ -59,6 +61,19 @@ class ReviseStateTest(ReviseCase):
         self.assertEqual(self.where(), ("stopped", 1, "reject", (0, False)))
         self.assertIsNone(revise.final_copy(SLUG))
 
+    def test_state_start_only_for_a_missing_or_wrong_copy(self):
+        # a round decided before decide kept the copy (milestone 5), or a copy changed outside ara: start restores it
+        rounds.decided(SLUG, "major")
+        snap = decided.snapshot_path(SLUG, 1)
+        os.remove(snap)
+        self.assertEqual(self.where(), ("start", 1, "major", (0, False)))
+        revise.start(SLUG)
+        self.assertEqual(self.where(), ("respond", 1, "major", (0, False)))
+        with open(snap, "a", encoding="utf-8") as f:
+            f.write("tampered\n")
+        self.assertEqual(self.where(), ("start", 1, "major", (0, False)))
+        revise.start(SLUG)
+        self.assertEqual(self.where(), ("respond", 1, "major", (0, False)))
 
     def test_cli_revise_status_json(self):
         rounds.decided(SLUG, "major")
@@ -66,17 +81,17 @@ class ReviseStateTest(ReviseCase):
         self.assertEqual(code, 0, err)
         st = json.loads(out)
         self.assertEqual(sorted(st), ["decision", "loops", "next", "paths", "round"])
-        self.assertEqual((st["round"], st["decision"], st["next"]), (1, "major", "start"))
+        self.assertEqual((st["round"], st["decision"], st["next"]), (1, "major", "respond"))
         self.assertEqual(st["loops"], {"revisions": 0, "frozen": False})
         self.assertTrue(all(os.path.isabs(v) for v in st["paths"].values()), st["paths"])
         code, out, _ = self.cli("revise", "status", SLUG)
         self.assertEqual(code, 0)
         self.assertIn("round: 1 of 2 (decision: major)\n", out)
-        self.assertIn("next: python3 -m ara revise start my-paper\n", out)
-        self.edit(INTRO_2, INTRO_2_NEW)
-        out = self.cli("revise", "status", SLUG)[1]
         self.assertIn("next: python3 -m ara revise respond my-paper %s\n" % os.path.join(self.inbox, "response-1.json"),
                       out)
+        os.remove(decided.snapshot_path(SLUG, 1))  # a legacy round: start first
+        out = self.cli("revise", "status", SLUG)[1]
+        self.assertIn("next: python3 -m ara revise start my-paper\n", out)
 
 
 if __name__ == "__main__":

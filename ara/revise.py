@@ -353,8 +353,9 @@ def state(slug):
     """Where run slug stands, from its files alone: {round, decision, loops, next, paths}. round is the current review
     round (2 once response-1 is recorded); decision is its decision or None; next is one of:
     - review: the round is not decided;
-    - start: a minor or major (round 2: major) decision, and paper.md is still the decided paper;
-    - respond: the revision has begun (paper.md changed, or the response JSON is in inbox/), no response recorded;
+    - start: a minor or major (round 2: major) decision whose review-N/paper.md is missing or differs from the
+      decided paper (decide keeps it, so only a round decided before it did, or a copy changed outside ara);
+    - respond: such a decision with its review-N/paper.md kept, and no response recorded (revise and answer);
     - integrity-2: an accept, a round-2 minor, or response-2 recorded; done once integrity-2.json passes for paper.md;
     - stopped: the editor rejected the paper.
     paths are absolute: review_dir, packet, inbox (the response JSON to write), response, delta, integrity."""
@@ -370,8 +371,8 @@ def state(slug):
         nxt = "review"
     elif d == "accept" or (n >= review.MAX_ROUNDS and (d != "major" or answered)):
         nxt = "done" if _gate2_passed(slug) else "integrity-2"
-    elif integrity._sha_file(paper.path(slug)) == data["paper_sha256"] and not os.path.isfile(inbox_path(slug, n)):
-        nxt = "start"
+    elif integrity._sha_file(decided.snapshot_path(slug, n)) != data["paper_sha256"]:
+        nxt = "start"  # a legacy round (no copy) or a copy changed outside ara: start restores it
     else:
         nxt = "respond"
     rd = paths.run_dir(slug)
