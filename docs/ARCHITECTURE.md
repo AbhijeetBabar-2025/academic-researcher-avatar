@@ -118,6 +118,15 @@ decision (a round 2 not yet decided fails, naming the next command), each requir
 and integrity gate 2 on the current paper.md against the gate-1 report it was computed from. A rejected run gives only
 the Problem that says it ended. Export stays blocked while gate 2 fails.
 
+The finalize stage follows a passing `ara gate revise` (decisions F1, D3). `ara gate finalize` (`ara/finalize.py`) is
+the export precondition: gate revise (its Problems prefixed `revise gate: `), no visible `[MATERIAL GAP` tag in
+paper.md (a tag inside a comment is stripped like any comment), and a valid `title-page.json` when there is one; title
+fields the user left out print a placeholder and a `WARNING` line, not a Problem. The user then runs
+`stage.sh approve <slug> finalize`, which runs this gate in strict mode and the live recheck, and records the sha-256 of
+the paper and the review and revise record (D1); a missing optional input is recorded `""` and stays current while it
+is still missing (D2). `finalize.approval_problem` refuses an approval whose inputs changed, until the user runs
+`stage.sh reapprove <slug> finalize`.
+
 The Stop hook (`kernel/hooks/verify-gate.sh`) reads only the active avatar's `feature_list.json`, never a run's, so it
 does not enforce stage gates. Stage gates are enforced at approval time (the strict re-check, run by the human's own
 process) and by `verify-feature.sh`; the guard rules are a floor under both, not the trust anchor.

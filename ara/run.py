@@ -15,8 +15,14 @@ APPROVALS = {"research-plan": "research", "research": "plan", "plan": "draft", "
 _RESEARCH_INPUTS = ["run.json", "rq-brief.md", "screening.csv", "prisma.json", "matrix.csv", "quotes.csv", "brief.md"]
 APPROVAL_INPUTS = {"research-plan": ["run.json", "rq-brief.md"], "research": _RESEARCH_INPUTS,
                    "plan": _RESEARCH_INPUTS + ["outline.md"],
-                   # the finalize gate is not built yet (it fails closed); it extends this list
-                   "finalize": _RESEARCH_INPUTS}
+                   # D1: the exported text and the review and revise record (cost.jsonl, inbox/ and notes left out)
+                   "finalize": _RESEARCH_INPUTS + ["outline.md", "paper.md", "provenance.jsonl", "integrity-1.json",
+                                                   "integrity-2.json", "review-1/decision.json",
+                                                   "review-2/decision.json", "response-1.json", "response-2.json",
+                                                   "delta-1.json", "delta-2.json", "title-page.json"]}
+# D2: inputs that exist only on some paths; stage.sh records "" for a missing file, which stays current only for these
+OPTIONAL_INPUTS = frozenset({"review-2/decision.json", "response-1.json", "response-2.json", "delta-1.json",
+                             "delta-2.json", "title-page.json"})
 
 DEFAULT_STATEMENT = ("Parts of the text were drafted with AI assistance (Claude) under the author's direction "
                      "and checked against the cited sources.")
@@ -153,12 +159,19 @@ def file_sha(path):
 
 def stale_inputs(slug, name, data):
     """Inputs of approval `name` whose sha-256 differs from what `data` (the approval) recorded; None when the
-    approval records no input hashes at all."""
+    approval records no input hashes at all. A recorded "" (stage.sh's mark for a missing file) is current only for
+    an OPTIONAL_INPUTS name whose file is still missing (D2); an input whose key is absent is stale."""
     inputs = data.get("inputs") if isinstance(data, dict) else None
     if not isinstance(inputs, dict):
         return None
     d = paths.run_dir(slug)
-    return [n for n in APPROVAL_INPUTS[name] if inputs.get(n) is None or inputs.get(n) != file_sha(os.path.join(d, n))]
+
+    def current(n):
+        now = file_sha(os.path.join(d, n))
+        if inputs.get(n) == "" and now is None:
+            return n in OPTIONAL_INPUTS
+        return inputs.get(n) is not None and inputs.get(n) == now
+    return [n for n in APPROVAL_INPUTS[name] if not current(n)]
 
 
 def new(slug, intake):

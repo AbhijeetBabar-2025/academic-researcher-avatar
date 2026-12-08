@@ -39,7 +39,7 @@ import re
 import shlex
 import sys
 
-from ara import apa, citecheck, cli_revise, corpus, cost, decision, evidence, gate2, gates, integrity, library, method, outline, paper, paths, provenance, review, run, screening, verify_live
+from ara import apa, citecheck, cli_revise, corpus, cost, decision, evidence, finalize, gate2, gates, integrity, library, method, outline, paper, paths, provenance, review, run, screening, verify_live
 from ara.adapters import http, openalex
 from ara.util import Problem, report
 
@@ -313,7 +313,7 @@ def cmd_gate(args):
     problems = gates.run_gate(args.name, args.slug)
     for p in problems:
         report(p)
-    warnings = {"plan": gates.plan_warnings, "draft": gates.draft_warnings}.get(args.name)
+    warnings = {"plan": gates.plan_warnings, "draft": gates.draft_warnings, "finalize": finalize.warnings}.get(args.name)
     if warnings:
         for line in warnings(args.slug):
             print(line, file=sys.stderr)

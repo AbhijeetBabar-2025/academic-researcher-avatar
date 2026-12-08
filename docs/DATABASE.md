@@ -587,7 +587,14 @@ Name is `research-plan`, `research`, `plan` or `finalize`; `stage` holds that na
 `scripts/stage.sh approve` or `reapprove`, after the matching gate passed in strict mode (R28: `ARA_STRICT=1`,
 ARA_FIXTURES unset, the workspace pinned). `inputs` covers `run.json`, `rq-brief.md` (research-plan) and also
 `screening.csv`, `prisma.json`, `matrix.csv`, `quotes.csv`, `brief.md` (research), plus `outline.md` (plan); the gates
-refuse an approval whose inputs changed (the plan gate checks the research approval this way). `rechecked` is `true` when `python3 -m ara recheck` re-fetched every included reference from Crossref
+refuse an approval whose inputs changed (the plan gate checks the research approval this way). A finalize approval
+(milestone 7, decision D1) covers the plan inputs plus `paper.md`, `provenance.jsonl`, `integrity-1.json`,
+`integrity-2.json`, `review-1/decision.json`, `review-2/decision.json`, `response-1.json`, `response-2.json`,
+`delta-1.json`, `delta-2.json` and `title-page.json`; it leaves out `cost.jsonl` (appended every session), `approvals/`,
+`inbox/` and checker notes. stage.sh records `""` for a missing file. A recorded `""` stays current only for an
+optional input whose file is still missing (`run.OPTIONAL_INPUTS`, D2: `review-2/decision.json`, `response-1.json`,
+`response-2.json`, `delta-1.json`, `delta-2.json`, `title-page.json`, which exist only on some paths); a required input
+recorded `""`, or any input whose key is absent (an approval from before the list grew), is stale. `rechecked` is `true` when `python3 -m ara recheck` re-fetched every included reference from Crossref
 (and abstract evidence from OpenAlex) in the same strict environment and found no difference (research, finalize);
 `rechecked_at` is that UTC time. A research-plan approval has no included DOIs to recheck: `rechecked: false`,
 `rechecked_at: null`. `head_sha` is the commit whose code ran the approval (ara/ and templates/ are copied from it;
@@ -598,6 +605,15 @@ gone or not behind HEAD (history rewritten), or when more than 5000 commits foll
 files elsewhere are only listed as warnings, since they cannot reach the approval's copy of the code) and asks the human to confirm every earlier approval of the run, listed with its
 `rechecked` state (`--yes` confirms without a terminal). `reapprove` moves the old file
 to `approvals/history/<name>-<UTC time>.json`.
+
+### title-page.json (optional, written by the main agent with the user's own values)
+`{"author": "A. Student", "course": "PSY 101: Research Methods"}`: only the keys `author`, `affiliation`, `course`,
+`instructor` and `date` (decision D4), each a string of 1 to 200 characters on one line with no control characters.
+The APA 7 student title page prints the title (paper.md's `# ` line), then these values; a missing key prints its
+placeholder (`[Author name]`, `[Department, University]`, `[Course number and name]`, `[Instructor name]`,
+`[Due date]`) and `ara gate finalize` prints a `WARNING` line naming it, which is not a Problem (an anonymous submission
+is legitimate). An invalid file is a Problem of `ara gate finalize`. The values come only from the user: they never go
+in run.json, which is an input of the research and plan approvals. It is an optional finalize approval input.
 
 ### cost.jsonl
 Token meter lines from `python3 -m ara cost` (avatar, task = run slug, tokens, minutes).

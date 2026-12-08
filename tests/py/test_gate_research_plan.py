@@ -158,9 +158,13 @@ class GateOtherTest(unittest.TestCase):
 
     def test_unbuilt_gates_fail_closed(self):
         run.new("my-paper", {"topic": "family firms"})
-        problems = gates.run_gate("finalize", "my-paper")
+        self.assertEqual(set(gates._BUILT), set(gates.gate_names()))
+        with mock.patch.object(gates, "_BUILT", {}):
+            problems = gates.run_gate("intake", "my-paper")
         self.assertEqual(len(problems), 1)
-        self.assertIn("gate finalize is not implemented yet", problems[0].what)
+        self.assertIn("gate intake is not implemented yet", problems[0].what)
+        # finalize is built (ara/finalize.py): a run that has not reached it fails, without raising
+        self.assertTrue(gates.run_gate("finalize", "my-paper"))
         self.assertEqual(self.cli("gate", "finalize", "my-paper")[0], 1)
         # revise is built (ara/gate2.py): a run that has not reached it fails, without raising
         self.assertTrue(gates.run_gate("revise", "my-paper"))
