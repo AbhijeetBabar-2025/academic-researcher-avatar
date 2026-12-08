@@ -122,6 +122,10 @@ def _edit_styles(root):
 
     _new_style(root, "TitlePage", "Title Page", False)
     _new_style(root, "PaperTitle", "Paper Title", True)
+    if "SourceCode" not in _styles(root):  # else Pandoc adds its own to every docx, with no APA spacing
+        code = _set(ET.SubElement(root, _w("style")), type="paragraph", customStyle="1", styleId="SourceCode")
+        _set(_child(code, "name"), val="Source Code")
+        _set(_child(code, "basedOn"), val="Normal")
     styles = _styles(root)
 
     for f in root.iter(_w("rFonts")):

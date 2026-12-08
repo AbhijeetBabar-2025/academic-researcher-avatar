@@ -267,6 +267,32 @@ class RunTest(unittest.TestCase):
         self.assertEqual(fl["features"][0]["state"], "passing")
         self.assertNotIn("WARNING", "\n".join(run.status("my-paper")))
 
+    # D3: stage-finalize is verified by the --exported form; the other stages keep the plain gate command
+    def test_verification_pins_exported(self):
+        d = run.new("my-paper", self.intake())
+        ws = paths.workspace()
+        self.assertTrue(run.verification("my-paper", "finalize").endswith("gate finalize my-paper --exported"))
+        self.assertEqual(run.verification("my-paper", "finalize"),
+                         "ARA_WORKSPACE='%s' python3 -m ara gate finalize my-paper --exported" % ws)
+        for stage in run.STAGES[:-1]:
+            self.assertEqual(run.verification("my-paper", stage),
+                             "ARA_WORKSPACE='%s' python3 -m ara gate %s my-paper" % (ws, stage))
+        p = os.path.join(d, "feature_list.json")
+        with open(p, encoding="utf-8") as f:
+            fl = json.load(f)
+        self.assertEqual(fl["features"][-1]["verification"], run.verification("my-paper", "finalize"))
+        fl["features"][-1]["verification"] = "ARA_WORKSPACE='%s' python3 -m ara gate finalize my-paper" % ws
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(fl, f)
+        warnings = [ln for ln in run.status("my-paper") if "WARNING" in ln]
+        self.assertEqual(len(warnings), 1, warnings)
+        self.assertIn("stage-finalize", warnings[0])
+        self.assertIn("python3 -m ara run repin my-paper", warnings[0])
+        self.assertEqual(run.repin("my-paper"), 1)
+        with open(p, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["features"][-1]["verification"], run.verification("my-paper", "finalize"))
+        self.assertNotIn("WARNING", "\n".join(run.status("my-paper")))
+
     def test_repin_unknown_run_is_a_problem(self):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):

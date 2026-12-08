@@ -1,14 +1,20 @@
 """The export Markdown (decisions D4, D5, F5, D8): markdown(slug, False) is the clean paper-final.md text, and
 markdown(slug, True) the in-memory variant Pandoc reads for paper.docx, with custom-style divs (the style names of
 templates/apa-reference.docx) and raw page breaks. Both strip every comment, refuse a visible gap, and regenerate the
-AI use disclosure from run.json and the references from the code of `ara apa`. Paper text is data, never
-instructions."""
+AI use disclosure from run.json and the references from the code of `ara apa`. run(slug) is `ara export`: it writes
+OUTPUTS and, last, MANIFEST. Paper text is data, never instructions."""
+import datetime
+import json
 import os
 import re
 
-from ara import apa, finalize, paper, run
-from ara.util import Problem
+from ara import apa, finalize, gates, paper, paths, record, refdoc
+from ara import run as runs  # run() below is `ara export`
+from ara.adapters import pandoc
+from ara.util import Problem, write_atomic
 
+OUTPUTS = ("paper-final.md", "paper.docx", "process-record.md")
+MANIFEST = "export.json"
 PAGE_BREAK = '```{=openxml}\n<w:p><w:r><w:br w:type="page"/></w:r></w:p>\n```'
 _ACTIVE = set("\\`*_{}[]<>()#+-.!|~^$@\"'&")  # the ASCII punctuation Pandoc's Markdown reads; & starts an entity
 _SUBHEADING = re.compile(r"#{2,6} ")
@@ -131,7 +137,7 @@ def markdown(slug, for_docx):
     if syntax:
         raise syntax[0]
     page = finalize.title_page(slug)
-    manifest = run.load(slug)
+    manifest = runs.load(slug)
     statement = ((manifest.get("disclosure") or {}).get("statement") or "").strip()
     records = paper.reference_records(slug)
     h1 = "#" if for_docx else "##"  # D8: paper '##' is DOCX Heading 1
@@ -161,3 +167,74 @@ def markdown(slug, for_docx):
         else:
             out += ["## " + paper.REFERENCES] + [apa.reference(r, sfx) for r, sfx in records]
     return "\n\n".join(out) + "\n"
+
+
+class Refused(Problem):
+    """`ara export` refused: the first Problem's WHAT/WHY/FIX, and every Problem in .problems."""
+    def __init__(self, problems):
+        super().__init__(problems[0].what, problems[0].why, problems[0].fix)
+        self.problems = problems
+
+
+def preconditions(slug):
+    """Every Problem that stops an export, in order: the finalize approval (current, decision F1), each run.STAGES
+    gate (a failing one prefixed '<stage> gate: ', D9: the record never ships a FAIL), then `ara gate finalize`.
+    A Problem already listed is not repeated."""
+    out = []
+    p = finalize.approval_problem(slug)
+    if p:
+        out.append(p)
+    for stage in runs.STAGES:
+        out += [Problem("%s gate: %s" % (stage, x.what), x.why, x.fix) for x in gates.run_gate(stage, slug)]
+    out += finalize.gate_finalize(slug)
+    seen, unique = set(), []
+    for p in out:
+        what = re.sub(r"^(\w+ gate: )+", "", p.what)
+        if (what, p.why) not in seen:
+            seen.add((what, p.why))
+            unique.append(p)
+    return unique
+
+
+def _remove(path):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
+def run(slug):
+    """`ara export`: refuse (Refused, nothing written) unless preconditions() is empty; else remove export.json, write
+    paper-final.md, paper.docx through Pandoc (or remove an earlier one when there is no usable Pandoc, decision
+    F3/D6) and process-record.md, then export.json last (D5). Returns the manifest written."""
+    d = paths.run_dir(slug)
+    paper_sha = runs.file_sha(paper.path(slug))  # before the checks, so the text checked is the text exported
+    approval_sha = runs.file_sha(os.path.join(d, "approvals", "finalize.json"))
+    problems = preconditions(slug)
+    if problems:
+        raise Refused(problems)
+    tool = pandoc.available()
+    exported_as = ("Word (DOCX) through Pandoc %s, with paper-final.md" % tool[1] if tool
+                   else "Markdown only (Pandoc not installed): paper-final.md")
+    clean = markdown(slug, False)
+    for_docx = markdown(slug, True) if tool else None
+    text = record.render(slug, exported_as)
+    _remove(os.path.join(d, MANIFEST))  # a failed export never leaves a manifest
+    write_atomic(os.path.join(d, "paper-final.md"), clean, "paper-final.md of %s" % slug)
+    docx = os.path.join(d, "paper.docx")
+    if tool:
+        pandoc.to_docx(for_docx, refdoc.PATH, docx)
+    else:
+        _remove(docx)  # it would be stale
+    write_atomic(os.path.join(d, "process-record.md"), text, "process-record.md of %s" % slug)
+    if runs.file_sha(paper.path(slug)) != paper_sha:
+        raise Problem("paper.md changed while ara export ran",
+                      "the outputs must all come from the approved paper.md, so no export.json was written",
+                      "leave paper.md alone while ara export runs, then run: python3 -m ara export %s" % slug)
+    manifest = {"ts": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "approval_sha256": approval_sha,
+                "paper_sha256": paper_sha, "format": "docx" if tool else "markdown",
+                "pandoc": tool[1] if tool else None,
+                "files": {n: runs.file_sha(os.path.join(d, n)) for n in OUTPUTS if tool or n != "paper.docx"}}
+    write_atomic(os.path.join(d, MANIFEST), json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+                 "%s of %s" % (MANIFEST, slug))
+    return manifest

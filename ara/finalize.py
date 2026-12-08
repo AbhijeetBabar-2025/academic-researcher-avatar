@@ -5,7 +5,7 @@ import json
 import os
 import unicodedata
 
-from ara import gate2, gates, integrity, paper, paths
+from ara import gate2, gates, integrity, paper, paths, run
 from ara.util import Problem
 
 TITLE_PAGE = "title-page.json"
@@ -140,6 +140,68 @@ def gate_finalize(slug):
     except Problem as p:
         problems.append(p)
     return problems
+
+
+_MANIFEST_KEYS = {"ts", "approval_sha256", "paper_sha256", "format", "pandoc", "files"}  # D5
+
+
+def _manifest_problems(slug):
+    """One Problem per way export.json does not match the approval, paper.md and the outputs (decision D5)."""
+    from ara import export  # export imports this module
+    d = paths.run_dir(slug)
+    fix = "run: python3 -m ara export %s" % slug
+
+    def bad(what, why):
+        return Problem(what, why, fix)
+    path = os.path.join(d, export.MANIFEST)
+    try:
+        with open(path, encoding="utf-8") as f:
+            m = json.load(f)
+    except FileNotFoundError:
+        return [bad("run %s has no %s" % (slug, export.MANIFEST),
+                    "ara export writes it last, so the run was never exported or its last export did not finish")]
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as e:
+        return [bad("%s of %s is not valid JSON" % (export.MANIFEST, slug), str(e))]
+    keys = sorted(m) if isinstance(m, dict) else None
+    if keys != sorted(_MANIFEST_KEYS) or not isinstance(m["files"], dict) or m["format"] not in ("docx", "markdown"):
+        return [bad("%s of %s is not an export manifest" % (export.MANIFEST, slug),
+                    "it must be an object with exactly the keys %s, files an object and format docx or markdown"
+                    % ", ".join(sorted(_MANIFEST_KEYS)))]
+    out = []
+    if m["approval_sha256"] != run.file_sha(os.path.join(d, "approvals", "finalize.json")):
+        out.append(bad("%s was made under an earlier finalize approval" % export.MANIFEST,
+                       "the outputs must come from the current approval; the user approved again after the export"))
+    if m["paper_sha256"] != run.file_sha(paper.path(slug)):
+        out.append(bad("paper.md of %s changed after the export" % slug,
+                       "%s records the sha-256 of the paper.md it exported" % export.MANIFEST))
+    files = m["files"]
+    for name in export.OUTPUTS:
+        now = run.file_sha(os.path.join(d, name))
+        if name in files and files[name] != now:
+            out.append(bad("%s of %s %s" % (name, slug, "is missing" if now is None else "changed after the export"),
+                           "%s records the sha-256 of each file ara export wrote" % export.MANIFEST))
+        elif name not in files and (now is not None or name != "paper.docx"):
+            out.append(bad("%s does not list %s" % (export.MANIFEST, name),
+                           "ara export writes paper-final.md and process-record.md, and paper.docx only with Pandoc; "
+                           "a file it did not write is not part of the export"))
+    unknown = sorted(n for n in files if n not in export.OUTPUTS)
+    if unknown:
+        out.append(bad("%s lists files ara export never writes: %s" % (export.MANIFEST, ", ".join(unknown)),
+                       "its files are %s" % ", ".join(export.OUTPUTS)))
+    if m["format"] == "docx" and "paper.docx" not in files:
+        out.append(bad("%s says format docx but lists no paper.docx" % export.MANIFEST,
+                       "a Word export records the sha-256 of paper.docx"))
+    return out
+
+
+def gate_exported(slug):
+    """`ara gate finalize <slug> --exported` (decision D3): the gate's Problems, a stale or missing finalize approval,
+    then each mismatch between export.json and the approval, paper.md and the outputs."""
+    problems = gates.run_gate("finalize", slug)
+    p = approval_problem(slug)
+    if p:
+        problems.append(p)
+    return problems + _manifest_problems(slug)
 
 
 def warnings(slug):

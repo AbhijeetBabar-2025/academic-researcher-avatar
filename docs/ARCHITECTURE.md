@@ -127,6 +127,17 @@ the paper and the review and revise record (D1); a missing optional input is rec
 is still missing (D2). `finalize.approval_problem` refuses an approval whose inputs changed, until the user runs
 `stage.sh reapprove <slug> finalize`.
 
+`ara export <slug>` (`ara/export.py`, `ara/cli_export.py`; decisions F1, D5, F3/D6, F6/D9) refuses, writing nothing,
+unless the finalize approval is current, every stage gate in `run.STAGES` passes (a failing one prefixed
+`<stage> gate: `, so the process record never ships a FAIL) and `ara gate finalize` passes. It then removes
+`export.json`, writes `paper-final.md` (the clean Markdown), `paper.docx` through Pandoc with
+`templates/apa-reference.docx` (without a usable Pandoc it removes an earlier `paper.docx` and prints the install
+command as a notice, exit 0), `process-record.md` (`ara/record.py`), and `export.json` last, with the sha-256 of the
+approval, paper.md and each output. A Pandoc failure exits 1 with no `export.json`, and paper.md changing during the
+run writes none. `ara gate finalize <slug> --exported` adds a current approval and an `export.json` that matches the
+approval, paper.md and the outputs; `run.verification` pins this form for `stage-finalize` (D3), and
+`ara run repin` rewrites older runs.
+
 The Stop hook (`kernel/hooks/verify-gate.sh`) reads only the active avatar's `feature_list.json`, never a run's, so it
 does not enforce stage gates. Stage gates are enforced at approval time (the strict re-check, run by the human's own
 process) and by `verify-feature.sh`; the guard rules are a floor under both, not the trust anchor.
@@ -161,7 +172,10 @@ academic-researcher-avatar/
 │   ├── review.py          review report schema, review packet, record
 │   ├── decision.py        editor decision rules, review gate
 │   ├── decided.py         decided rounds: closed rounds, reject ends the run, reviewed copies
-│   ├── export.py          DOCX build, disclosure, process record
+│   ├── finalize.py        gate finalize (and --exported), title page, the finalize approval check
+│   ├── export.py          `ara export`: paper-final.md, paper.docx through Pandoc, export.json
+│   ├── record.py          process-record.md, rendered from the run's files
+│   ├── cli_export.py      the `ara export` command and `gate finalize --exported`
 │   ├── refdoc.py          builds templates/apa-reference.docx from Pandoc's default (`make refdoc`)
 │   ├── refdoc_values.py   refdoc.EXPECTED and key_values: the APA values the reference document must hold
 │   └── gates.py           one gate per stage (used by verify-feature)
@@ -215,7 +229,7 @@ academic-researcher-avatar/
 | integrity | `integrity-1.json`, `integrity-1.md` (and `-2`) |
 | review | `inbox/` (`packet.json`, each agent's `<role>.json` and `editor.json`, the main agent's `response-N.json`; writable), `review-1/` (`<role>.json` and `<role>.md` for `journal-fit`, `r1`, `r2`, `r3` and `devils-advocate`; `decision.json`, `decision.md`, `rejects.jsonl`, and `paper.md`, the copy of the paper the decision judged), `review-2/` |
 | revise | `response-1.md`, `delta-1.md` (and `-2`), each with its `.json` companion (`response-1.json`, `delta-1.json`), all written by `ara revise respond` |
-| finalize | `paper.docx`, `process-record.md` |
+| finalize | `title-page.json` (optional, the user's values), then from `ara export` only: `paper-final.md`, `paper.docx` (with Pandoc), `process-record.md` and, last, `export.json` |
 | all | `approvals/<name>.json` (human-only; earlier ones in `approvals/history/`), `cost.jsonl` |
 
 ## 9. AI usage

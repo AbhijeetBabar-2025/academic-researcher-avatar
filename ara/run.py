@@ -91,8 +91,10 @@ def _write_json(path, data):
 
 def verification(slug, stage):
     """The stage's gate command with the workspace pinned (C3): verify-feature.sh runs it, so an ARA_WORKSPACE set
-    around that call cannot point the gate at another folder."""
-    return "ARA_WORKSPACE='%s' python3 -m ara gate %s %s" % (paths.workspace().replace("'", "'\\''"), stage, slug)
+    around that call cannot point the gate at another folder. Finalize pins the --exported form (decision D3): the
+    stage is done only when export.json matches the outputs."""
+    cmd = "ARA_WORKSPACE='%s' python3 -m ara gate %s %s" % (paths.workspace().replace("'", "'\\''"), stage, slug)
+    return cmd + " --exported" if stage == "finalize" else cmd
 
 
 def template(slug, name):
