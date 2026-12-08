@@ -148,8 +148,8 @@ def _moved_on(slug, n):
 def start(slug):
     """Begin revising the last decided round N: the run is not rejected, the decision is minor or major, the five
     reviews are intact, and review-N/paper.md holds the decided paper (restored from paper.md when it is missing and
-    paper.md is unchanged). Returns {round, decision, snapshot, restored, replaced, comments, inbox}; replaced means a copy was
-    there but differed from the decided paper (changed outside ara); paths are absolute."""
+    paper.md is unchanged). Returns {round, decision, snapshot, restored, replaced, comments, inbox}; replaced means a
+    copy was there but differed from the decided paper (changed outside ara); paths are absolute."""
     n = decision.last_decided(slug)
     data = _decided(slug, n)
     path, restored = _snapshot(slug, n, data, backfill=True)
@@ -301,7 +301,10 @@ def ready(slug, n):
 def previous(slug, n):
     """What the round-(n+1) reviewers read of round n (the packet's previous): {round, comments: [{id, role, severity,
     location, text}], response: [the entries as the main agent gave them], changes: [{after, kind, comment_ids}]},
-    from the decided reviews, response-n.json and delta-n.json (record checks them first, through ready)."""
+    from the decided reviews, response-n.json and delta-n.json, once check_response finds them intact and current."""
+    problems = check_response(slug, n)
+    if problems:
+        raise problems[0]
     data = _decided(slug, n)
     try:
         stored, d = _load(_file(slug, "response", n, "json")), _load(_file(slug, "delta", n, "json"))

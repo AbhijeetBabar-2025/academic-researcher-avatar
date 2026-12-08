@@ -129,6 +129,7 @@ class ReviseTest(ReviseCase):
             revise.start(SLUG)
         self.assertIn("accepted", cm.exception.what)
         self.assertIn("python3 -m ara integrity my-paper --final", cm.exception.fix)
+        os.remove(os.path.join(self.rdir, "decision.json"))  # a decided round is closed: undecide it by hand here
         rounds.decided(SLUG, "reject")
         with self.assertRaises(Problem) as cm:
             revise.start(SLUG)

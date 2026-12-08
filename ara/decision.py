@@ -74,6 +74,9 @@ def _check_review(slug, role, sha, n, source=None):
             raise ValueError("not an object")
     except (OSError, UnicodeDecodeError, ValueError, RecursionError) as e:
         return "bad", Problem("%s is not valid JSON" % name, str(e) or type(e).__name__, _again(slug, role))
+    if data.get("paper_sha256") != sha and source:  # a decided round: judged on its copy, not on paper.md
+        return "bad", Problem("%s judged another paper than review-%d/decision.json" % (name, n),
+                              "a decided round's reviews and decision judge one paper", _again(slug, role))
     if data.get("paper_sha256") != sha:
         return "stale", Problem("%s is stale: paper.md changed after the %s review was recorded" % (name, role),
                                 "the review judged another version of the paper", _again(slug, role))
@@ -143,12 +146,15 @@ def decision_markdown(d):
 def decide(slug, path):
     """Validate the editor's {decision, rationale} in path against the five stored reviews of the current round and
     paper, and write review-N/paper.md (a copy of the paper), decision.md and decision.json; the decision is returned.
-    Refuses once the paper was rejected."""
+    Refuses once the paper was rejected, and once the round is decided (closed)."""
     run.load(slug)
     ended = rejected(slug)
     if ended:
         raise ended
     n = current_round(slug)
+    shut = closed(slug, n)
+    if shut:
+        raise shut
     sha = integrity._sha_file(paper.path(slug))
     checked = [(role,) + _check_review(slug, role, sha, n) for role in ROLES]
     missing = [role for role, state, _ in checked if state == "missing"]
@@ -221,20 +227,38 @@ def history_copy(slug, report_sha):
     return path if data["paper_sha256"] == sha else None
 
 
+def closed(slug, n):
+    """The Problem that round n is decided (a valid review-<n>/decision.json), so no review or decision may replace
+    its record, naming the next step; None while it is undecided."""
+    try:
+        d = _stored(os.path.join(review_dir(slug, n), "decision.json"), n)["decision"]
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
+        return None
+    last = n >= MAX_ROUNDS
+    if d == "accept" or (last and d != "major"):
+        nxt = "go to integrity gate 2: python3 -m ara integrity %s --final" % slug
+    elif last:
+        nxt = "revise once more with the content frozen: python3 -m ara revise start %s" % slug
+    else:
+        nxt = "revise and answer every comment (python3 -m ara revise start %s, then python3 -m ara revise respond " \
+              "%s <file>); round %d then re-reviews the revised paper" % (slug, slug, n + 1)
+    cap = ("loop cap: ", ", and a run has at most %d review rounds" % MAX_ROUNDS) if last else ("", "")
+    return Problem("%sround %d of %s is decided (%s)%s" % (cap[0], n, slug, d, cap[1]),
+                   "a decided round is closed: its reviews, decision and review-%d/paper.md record what the editor "
+                   "judged, so no review or decision may replace them" % n,
+                   "record and decide nothing more in round %d; %s" % (n, nxt))
+
+
 def record_ready(slug, n):
-    """Raise the Problem that stops a round-n review from being recorded: a rejected run, the loop cap (the last
-    round is decided), integrity gate 1 (round 1), or a round n-1 response that is not ready (revise.ready)."""
+    """Raise the Problem that stops a round-n review from being recorded: a rejected run, a decided round (closed; the
+    loop cap for the last round), integrity gate 1 (round 1), or a round n-1 response that is not ready
+    (revise.ready)."""
     ended = rejected(slug)
     if ended:
         raise ended
-    if n >= MAX_ROUNDS and os.path.isfile(os.path.join(review_dir(slug, n), "decision.json")):
-        raise Problem("loop cap: round %d of %s is decided, and a run has at most %d review rounds"
-                      % (n, slug, MAX_ROUNDS),
-                      "the revision loop stops after round %d; there is no round %d (ARCHITECTURE section 7)"
-                      % (MAX_ROUNDS, n + 1),
-                      "record no more reviews; follow the round-%d decision in review-%d/decision.md: after major, "
-                      "revise once more with the content frozen; after accept or minor, go to integrity gate 2"
-                      % (n, n))
+    shut = closed(slug, n)
+    if shut:
+        raise shut
     if n == 1:
         problems = gates.run_gate("integrity", slug)
         prefix, why = "integrity gate: ", "review starts only after integrity gate 1 passes; "

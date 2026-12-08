@@ -124,6 +124,7 @@ class DecisionTest(ReviewCase):
         self.assertIsNone(decision.rejected(SLUG))
         self.decide("major", "Major: r1-1 first.")
         self.assertIsNone(decision.rejected(SLUG))
+        os.remove(os.path.join(self.rdir, "decision.json"))  # a decided round is closed: undecide it by hand here
         self.decide("reject", "Reject: r1-1 shows the search cannot be reproduced.")
         with open(os.path.join(self.rdir, "rejects.jsonl"), "rb") as f:
             log = f.read()
@@ -430,6 +431,14 @@ class DecisionTest(ReviewCase):
         self.assertTrue(problems)
         self.assertTrue(all(p.what.startswith("integrity gate: ") for p in problems), [p.what for p in problems])
 
+
+    def test_decided_review_judged_on_another_paper_is_not_called_stale(self):
+        self.golden_round()
+        self.rewrite("r2", lambda d: d.update(paper_sha256="0" * 64), resign=True)
+        whats = self.whats()
+        self.assertTrue(any("review-1/r2.json of my-paper judged another paper than review-1/decision.json" in w
+                            for w in whats), whats)
+        self.assertFalse(any("stale" in w for w in whats), whats)
 
 class FloorTest(unittest.TestCase):
     def five(self, change=None):

@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from ara import cli, decision, integrity, paper, review
+from ara import cli, decision, integrity, paper, review, revise
 from ara.util import Problem
 from tests.fixtures import rounds
 from tests.fixtures.draft import record_all, write_paper
@@ -592,6 +592,76 @@ class RoundTwoTest(ReviewCase):
             self.assertEqual(f.read(), before)  # the round-2 decision stands
         self.assertFalse(os.path.exists(os.path.join(self.d, "review-3")))
 
+
+    def test_closed_round_1_refuses_record_and_decide(self):
+        # decide round 1, start the revision, edit paper.md, then record r1 for round 1: refused, nothing changes
+        rounds.decided(SLUG, "major")
+        revise.start(SLUG)
+        with open(paper.path(SLUG), encoding="utf-8") as f:
+            text = f.read()
+        write_paper(SLUG, text.replace(rounds.INTRO_2, rounds.INTRO_2_NEW, 1))
+        record_all(SLUG)
+        names = ("decision.json", "decision.md", "r1.json", "rejects.jsonl", "paper.md")
+
+        def files():
+            out = {}
+            for name in names:
+                with open(os.path.join(self.rdir, name), "rb") as f:
+                    out[name] = f.read()
+            return out
+
+        before = files()
+        with self.assertRaises(Problem) as cm:
+            self.record("r1")
+        p = cm.exception
+        self.assertNotIsInstance(p, review.Refused)
+        self.assertIn("round 1 of my-paper is decided (major)", p.what)
+        self.assertIn("python3 -m ara revise", p.fix)
+        with self.assertRaises(Problem) as cm:
+            self.decide("major", "Major: r1-1 first.")
+        self.assertIn("round 1 of my-paper is decided (major)", cm.exception.what)
+        code, _, err = self.cli("review", "record", SLUG, "r1", os.path.join(self.inbox, "r1.json"))
+        self.assertEqual(code, 1)
+        self.assertIn("is decided", err)
+        self.assertEqual(files(), before)
+        self.assertEqual(review.rejects(SLUG, "r1", 1), 0)
+        self.assertEqual(decision.gate(SLUG, 1), [])
+        self.assertEqual(self.cli("gate", "review", SLUG)[0], 0)
+
+    def test_closed_round_names_the_next_step(self):
+        rounds.decided(SLUG, "accept")
+        with self.assertRaises(Problem) as cm:
+            self.record("r1")
+        self.assertIn("round 1 of my-paper is decided (accept)", cm.exception.what)
+        self.assertIn("integrity gate 2", cm.exception.fix)
+        self.assertIn("python3 -m ara integrity my-paper --final", cm.exception.fix)
+
+    def test_closed_round_2_refuses_record_and_decide(self):
+        rounds.responded(SLUG)
+        rounds.rereviewed(SLUG, "minor")
+        with open(os.path.join(self.r2dir, "decision.json"), "rb") as f:
+            before = f.read()
+        with self.assertRaises(Problem) as cm:
+            self.decide("major", "Major: r1-1 first.")
+        self.assertIn("loop cap", cm.exception.what)
+        self.assertIn("round 2 of my-paper is decided (minor)", cm.exception.what)
+        self.assertIn("integrity gate 2", cm.exception.fix)
+        with open(os.path.join(self.r2dir, "decision.json"), "rb") as f:
+            self.assertEqual(f.read(), before)
+        self.assertEqual(decision.gate(SLUG), [])
+
+    def test_packet_refuses_a_changed_response(self):
+        rounds.responded(SLUG)
+        path = os.path.join(self.d, "response-1.json")
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        data["entries"][1]["text"] = "Done, see the new paragraph."
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        with self.assertRaises(Problem) as cm:
+            review.packet(SLUG)
+        self.assertIn("response-1.md of my-paper is missing or differs", cm.exception.what)
+        self.assertIn("python3 -m ara revise respond", cm.exception.fix)
 
 if __name__ == "__main__":
     unittest.main()
