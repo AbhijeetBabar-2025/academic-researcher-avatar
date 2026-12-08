@@ -57,8 +57,10 @@ def _searches(slug, years):
         m = _RAW_NAME.match(name)
         if not m:
             raise Problem("raw/%s of %s is not named Qn-k.json" % (name, slug),
-                          "the method paragraph counts searches by their query id, and only `ara search --run` "
-                          "writes search files into raw/", "move the file out of raw/, or " + _SEARCH_FIX % slug)
+                          "the method paragraph matches searches to screening.csv by query id, and `ara search "
+                          "--run` names every search file Qn-k.json, so this file was not written by a search",
+                          "stop and ask the user what the file is; a search is recorded only with: python3 -m ara "
+                          "search \"<query>\" --run %s --qid Qn" % slug)
         try:
             with open(p, encoding="utf-8") as f:
                 data = json.load(f)
@@ -90,17 +92,10 @@ def _searches(slug, years):
 
 
 def _query_ids(slug, years):
-    """The screened search query ids, each with a raw/ file; Problem when the two sets differ."""
+    """The search query ids with screening.csv rows, each with a raw/ file; Problem when one has none."""
     raw = _searches(slug, years)
     screened = {r["query_id"] for r in screening.load(slug) if r["origin"] == "search"}
-    extra = sorted(set(raw) - screened)
-    if extra:
-        raise Problem("raw/ of %s has search files for %s, which no screening.csv row comes from"
-                      % (slug, ", ".join("%s (%s)" % (q, ", ".join(raw[q])) for q in extra)),
-                      "the method paragraph counts only searches whose results were screened: screening.csv is "
-                      "an approved input, raw/ is not",
-                      "move those files out of raw/, or record the search with: python3 -m ara search \"<query>\" "
-                      "--run %s --qid Qn" % slug)
+    # a raw file whose id has no screening rows (every result already recorded) is checked above but not counted
     missing = sorted(screened - set(raw))
     if missing:
         raise Problem("screening.csv of %s has search rows for %s, which have no raw/ search file"
@@ -151,8 +146,9 @@ def _were(n):
 
 
 def _search_sentence(f, corpus):
-    found = "Records were identified by searching %s with %s for work published from %d to %d" % (
-        " and ".join(SOURCES), _n(len(f["query_ids"]), "search query", "search queries"), f["year_from"], f["year_to"])
+    found = ("Records were identified by searching %s with %s that contributed records to screening, for work "
+             "published from %d to %d" % (" and ".join(SOURCES), _n(len(f["query_ids"]), "search query",
+                                                                     "search queries"), f["year_from"], f["year_to"]))
     return found + (", and %s supplied by the author." % _n(corpus, "PDF", "PDFs") if corpus else ".")
 
 

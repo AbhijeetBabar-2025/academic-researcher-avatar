@@ -15,7 +15,8 @@ SLUG = "my-paper"
 MARKER = "<!-- ara:method -->"
 ABSTRACTS = "Only the abstracts of the included papers were read; no full text was read."
 WINDOW = ["from_publication_date:2015-01-01", "to_publication_date:2024-12-31"]
-SEARCH = "Records were identified by searching OpenAlex with 1 search query for work published from 2015 to 2024."
+SEARCH = ("Records were identified by searching OpenAlex with 1 search query that contributed records to screening, "
+          "for work published from 2015 to 2024.")
 SCREEN = ("Of 3 records identified, 0 duplicates were removed; 3 were screened on title and abstract, of which 1 was "
           "excluded (off topic, 1) and 2 were included.")
 
@@ -143,13 +144,27 @@ class MethodTest(unittest.TestCase):
         self.requery("Q1", "Q2", "Q3")
         self.raw("Q2-1", "two")
         self.raw("Q3-1", "three")
-        self.assertIn("OpenAlex with 3 search queries for work", self.render())
+        self.assertIn("OpenAlex with 3 search queries that contributed records to screening, for work", self.render())
 
-    def test_extra_raw_file_is_a_problem(self):
-        self.raw("Q9-1", "never screened")
-        p = self.problem()
-        self.assertIn("Q9", p.what)
-        self.assertIn("screening.csv", p.why)
+    def test_zero_yield_raw_file_is_ignored(self):
+        self.raw("Q9-1", "every result already recorded")  # a real search that added no screening rows
+        self.assertTrue(self.render().startswith(SEARCH), self.render())
+
+    def test_zero_yield_raw_file_is_still_checked(self):
+        self.raw("Q9-1", "x", source="OpenAlex, which showed that 47% of remote workers report burnout,")
+        self.assertIn("Q9-1.json", self.problem().what)
+        self.raw("Q9-1", "x", window=["from_publication_date:2010-01-01", "to_publication_date:2024-12-31"])
+        self.assertIn("Q9-1.json", self.problem().what)
+
+    def test_search_problems_never_say_to_move_or_delete_files(self):
+        self.raw("extra-search", "one")
+        fixes = [self.problem().fix]
+        os.remove(os.path.join(self.d, "raw", "extra-search.json"))
+        self.requery("Q1", "Q2", "Q1")
+        fixes.append(self.problem().fix)
+        for fix in fixes:
+            for word in ("move", "delete", "remove"):
+                self.assertNotIn(word, fix.lower())
 
     def test_missing_raw_file_is_a_problem(self):
         self.requery("Q1", "Q2", "Q1")

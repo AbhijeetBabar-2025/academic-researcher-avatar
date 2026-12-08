@@ -226,16 +226,17 @@ whitespace stripped from each line, leading and trailing blank lines dropped, li
     previous author; when it is the user, the FIX starts with "stop and ask the user".
 12. **The method paragraph.** `python3 -m ara method <slug>` prints one line of fixed copy built only from run data
     (`ara/method.py`):
-    - the searches: the source (only names in `method.SOURCES`, today OpenAlex), the number of distinct search
-      `query_id`s in screening.csv, and run.json `year_from` to `year_to`. Every value is in a closed vocabulary or
+    - the searches: the source (only names in `method.SOURCES`, today OpenAlex), the number of search queries
+      that contributed records to screening (distinct search `query_id`s in screening.csv), and run.json `year_from` to `year_to`. Every value is in a closed vocabulary or
       checked against the approved inputs (screening.csv, rq-brief.md, run.json). raw/ is not approved, so none of its
       free text is shown, and each `raw/*.json` file is only checked:
       - its name is `Qn-k.json`;
       - its `source` is in `SOURCES` (`fixture` included in the refusal);
       - its `from_publication_date`/`to_publication_date` filters equal the run.json years.
 
-      A raw query id with no screening rows, or a screened query id with no raw file, is a Problem, and so is any
-      failed check above;
+      A raw file whose query id has no screening rows (a search whose results were all already recorded) is checked
+      but not counted. A screened query id with no raw file is a Problem, and so is any failed check above. No FIX
+      tells the user to move or delete a search file;
     - the PDFs supplied by the author (corpus rows);
     - the brief's inclusion and exclusion criteria: quotation marks dropped and year ranges with an en dash; their case
       is never changed (a lowercased proper noun would be an error);
