@@ -34,5 +34,6 @@ STEP="paper.md mentions ara method"; step grep -q "ara method" "$P"
 STEP="paper.md mentions ara gate revise"; step grep -q "ara gate revise" "$P"
 STEP="paper.md gives the round-2 editor response-1.md by its run path"; step grep -q "workspace/runs/<slug>/response-1.md" "$P"
 STEP="paper.md resumes with ara revise status"; step grep -q "ara revise status <slug>" "$P"
+STEP="paper.md End lists the unanswered round-2 comments"; step grep -q "review-2/<role>.md.*not answered" "$P"
 STEP="paper.md stays at most 80 lines"; step sh -c '[ "$(wc -l < "$1")" -le 80 ]' _ "$P"
 [ $fail -eq 0 ]
