@@ -225,11 +225,21 @@ whitespace stripped from each line, leading and trailing blank lines dropped, li
     run it with `--author user` when the user edited it (with drafting off, only the second). The Problem names the
     previous author; when it is the user, the FIX starts with "stop and ask the user".
 12. **The method paragraph.** `python3 -m ara method <slug>` prints one line of fixed copy built only from run data
-    (`ara/method.py`): the search source (OpenAlex, when screening.csv has search rows), every rq-brief search phrase in
-    `*…*`, run.json `year_from` to `year_to`, the PDFs supplied by the author (corpus rows), the brief's inclusion and
-    exclusion criteria, the PRISMA counts of `screening.counts` (identified, duplicates removed, screened, excluded with
-    each reason code, included), and what was read of the included papers (matrix.csv `evidence_from`: full text,
-    abstract only, or title alone). Quotation marks in the brief are dropped. It then prints `<!-- ara:method -->`. A
+    (`ara/method.py`):
+    - the searches, from the run's `raw/*.json` search files: their `source`, the number of distinct queries, and the
+      date window of their `from_publication_date`/`to_publication_date` filters. Windows that differ between queries
+      are listed with their query counts, never merged into one. Only when no file has a date filter does it name the
+      run.json intake window, saying no filter was recorded. Search rows in screening.csv with no raw file, or a raw
+      file that is not a search file, are a Problem;
+    - the PDFs supplied by the author (corpus rows);
+    - the brief's inclusion and exclusion criteria: quotation marks dropped, the first letter lowercased unless the
+      first word is an acronym, year ranges with an en dash;
+    - the PRISMA counts of `screening.counts`. Exclusions with a metadata code (`NO_DOI`, `RETRACTED`,
+      `NOT_PEER_REVIEWED_VENUE`, `OUT_OF_RANGE`) are reported as automatic, apart from those excluded on title and
+      abstract. Each reason is a plain label, by count, highest first;
+    - what was read of the included papers (matrix.csv `evidence_from`: full text, abstract only, or title alone).
+
+    It then prints `<!-- ara:method -->`. A
     marked paragraph whose text equals a fresh render (whitespace normalised) is exempt from rule 6 and from integrity
     NUMBER_IN_QUOTE and PARAGRAPH_CITED. A marked paragraph that differs (edited, or the run data changed since) is a
     Problem whose FIX is to paste the output of `python3 -m ara method <slug>` again; it gets no exemption. An unmarked

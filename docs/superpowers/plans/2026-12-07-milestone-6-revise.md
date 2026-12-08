@@ -177,7 +177,7 @@ content when round 2 is still major, and passes the run only through integrity g
 
 **Files:**
 - Create: `ara/method.py`, `tests/py/test_method.py`
-- Modify: `ara/paper.py` (marker), `ara/gates.py` (draft rule 5 exemption, method rule), `ara/integrity.py`
+- Modify: `ara/paper.py` (marker), `ara/gates.py` (draft rule 6 exemption, method rule), `ara/integrity.py`
   (exemptions), `ara/cli.py` (`ara method <slug>`), `docs/DATABASE.md` (paper.md rule 12)
 
 **Interfaces:**
@@ -225,7 +225,7 @@ content when round 2 is still major, and passes the run only through integrity g
     (<CODE n, …>), and <n> were included. <evidence sentence>`
   - `paper.parse`: a comment `ara:method` (whitespace allowed) sets `.method` on its paragraph, attaching like a quote
     link. A second marker in the paper is a `paper.problems` entry.
-  - Gates: a marked paragraph is exempt from draft rule 5 and from integrity NUMBER_IN_QUOTE and PARAGRAPH_CITED only
+  - Gates: a marked paragraph is exempt from draft rule 6 and from integrity NUMBER_IN_QUOTE and PARAGRAPH_CITED only
     when `is_current`, which compares whitespace-normalised text with a fresh render.
 - [ ] **Step 4: Run** the method, paper, gate_draft and integrity test modules. Expected: PASS.
 - [ ] **Step 5: Commit:** `feat(method): ara method renders the method paragraph from run data`.

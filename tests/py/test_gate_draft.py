@@ -434,17 +434,17 @@ class GateDraftTest(unittest.TestCase):
         self.assertNotIn("when the AI drafted", p[0].fix)
 
     # rule 13: upstream
-    def test_rule12_stale_plan_approval_fails(self):
+    def test_rule13_stale_plan_approval_fails(self):
         self.outline(OUTLINE + "\n<!-- a note -->\n")
         t = self.one()
         self.assertIn("outline.md changed after the plan stage was approved", t)
         self.assertIn("reapprove my-paper plan", t)
 
-    def test_rule12_missing_plan_approval_fails(self):
+    def test_rule13_missing_plan_approval_fails(self):
         os.remove(self.path("approvals/plan.json"))
         self.assertIn("no human approval", self.one())
 
-    def test_rule12_plan_gate_problems_are_prefixed(self):
+    def test_rule13_plan_gate_problems_are_prefixed(self):
         os.remove(self.path("approvals/research.json"))
         whats = self.whats()
         self.assertTrue(whats)
