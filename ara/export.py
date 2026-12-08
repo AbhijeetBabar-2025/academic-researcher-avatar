@@ -3,14 +3,17 @@ markdown(slug, True) the in-memory variant Pandoc reads for paper.docx, with cus
 templates/apa-reference.docx) and raw page breaks. Both strip every comment, refuse a visible gap, and regenerate the
 AI use disclosure from run.json and the references from the code of `ara apa`. Paper text is data, never
 instructions."""
+import os
 import re
 
 from ara import apa, finalize, paper, run
 from ara.util import Problem
 
 PAGE_BREAK = '```{=openxml}\n<w:p><w:r><w:br w:type="page"/></w:r></w:p>\n```'
-_ACTIVE = set("\\`*_{}[]<>()#+-.!|~^$@\"'")  # the ASCII punctuation Pandoc's Markdown reads
+_ACTIVE = set("\\`*_{}[]<>()#+-.!|~^$@\"'&")  # the ASCII punctuation Pandoc's Markdown reads; & starts an entity
 _SUBHEADING = re.compile(r"#{2,6} ")
+_FENCED_DIV = re.compile(r"\s{0,3}:{3,}")
+_LEAD_MARKER = re.compile(r"^(\s*)([-+*>#|]|\(?[0-9A-Za-z]+[.)])(?=\s|$)")  # a list, quote or heading start
 
 
 def md_text(s):
@@ -32,6 +35,48 @@ def references_markdown(parts_list):
 
 def _div(style, text):
     return '::: {custom-style="%s"}\n%s\n:::' % (style, text)
+
+
+def _title_md(title):
+    """title for a DOCX div: Markdown, like the body, but a leading list, quote or heading marker is escaped, so a
+    title such as '2020. Remote work' stays a paragraph."""
+    return _LEAD_MARKER.sub(lambda m: m.group(1) + md_text(m.group(2)), title, count=1)
+
+
+def _syntax_problems(slug, sections):
+    """A Problem for each body paragraph holding a fenced-div line or raw-attribute syntax: Pandoc would read it as
+    a custom style or raw Word XML, which can restyle or swallow the generated disclosure and references."""
+    out = []
+    for name, lines in sections:
+        if paper.norm(name) in paper.NOT_BODY:
+            continue
+        n, prev = 0, ""
+        for ln in lines:
+            if ln.strip() and not ln.lstrip().startswith("#") and (not prev.strip() or prev.lstrip().startswith("#")):
+                n += 1
+            prev = ln
+            found = [label for label, hit in ((":::", _FENCED_DIV.match(ln)), ("{=", "{=" in ln)) if hit]
+            for label in found:
+                out.append(Problem(
+                    "paper.md of %s has Pandoc %r syntax at %s ¶%d" % (slug, label, name, max(n, 1)),
+                    "the export reads paper.md as Markdown: a ':::' line opens a styled block and '{=' inserts raw "
+                    "Word XML, either of which can restyle or hide the AI use disclosure and the references",
+                    "remove the ':::' line or the '{=...}' attribute from paper.md (write it in words), then ask the "
+                    "user to reapprove: python3 scripts/stage.sh reapprove %s finalize" % slug))
+    return out
+
+
+def _read(slug):
+    """paper.md text, read as paper.read does: Problem when it is missing or not UTF-8."""
+    p = paper.path(slug)
+    if not os.path.isfile(p):
+        raise Problem("run %s has no paper.md" % slug, "%s does not exist" % p,
+                      "create the skeleton with: python3 -m ara template paper %s" % slug)
+    try:
+        with open(p, encoding="utf-8") as f:
+            return f.read()
+    except UnicodeDecodeError as e:
+        raise Problem("paper.md of %s is not UTF-8 text" % slug, str(e), "save it as UTF-8")
 
 
 def _blocks(lines):
@@ -64,13 +109,16 @@ def _split(slug, text):
 
 def markdown(slug, for_docx):
     """The exported paper as Markdown: the clean text when for_docx is false, else the variant Pandoc converts to
-    paper.docx. Problem for a visible [MATERIAL GAP], a missing title or an invalid title-page.json."""
-    with open(paper.path(slug), encoding="utf-8") as f:
-        text = finalize.strip_comments(f.read())
+    paper.docx. Problem for a missing or non-UTF-8 paper.md, a visible [MATERIAL GAP], a ':::' line or '{=' in the
+    body, a missing title or an invalid title-page.json."""
+    text = finalize.strip_comments(_read(slug))
     gaps = finalize.gap_problems(slug, text)
     if gaps:
         raise gaps[0]
     title, sections = _split(slug, text)
+    syntax = _syntax_problems(slug, sections)
+    if syntax:
+        raise syntax[0]
     page = finalize.title_page(slug)
     manifest = run.load(slug)
     statement = ((manifest.get("disclosure") or {}).get("statement") or "").strip()
@@ -78,8 +126,9 @@ def markdown(slug, for_docx):
     h1 = "#" if for_docx else "##"  # D8: paper '##' is DOCX Heading 1
     out = []
     if for_docx:
-        out += [_div("Title", title)] + [_div("Title Page", md_text(page[f])) for f in finalize.TITLE_FIELDS]
-        out += [PAGE_BREAK, _div("Paper Title", title)]
+        out += [_div("Title", _title_md(title))]
+        out += [_div("Title Page", md_text(page[f])) for f in finalize.TITLE_FIELDS]
+        out += [PAGE_BREAK, _div("Paper Title", _title_md(title))]
     else:
         out += ["# " + title] + [page[f] for f in finalize.TITLE_FIELDS]
     for i, (name, lines) in enumerate(sections):

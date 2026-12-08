@@ -9,7 +9,7 @@ from tests.fixtures import rounds
 from tests.py.test_gate_research import RECS, approve
 from tests.py.test_review import SLUG, ReviewCase
 
-PUNCT = "\\`*_{}[]<>()#+-.!|~^$@\"'"
+PUNCT = "\\`*_{}[]<>()#+-.!|~^$@\"'&"
 STATEMENT_MARKUP = "Drafted with *AI* help_under [x] direction (Claude)."
 
 
@@ -71,6 +71,17 @@ class ExportMarkdownTest(ReviewCase):
                 self.assertEqual(apa.reference(r), "".join("*%s*" % t if i else t for t, i in apa.reference_parts(r)))
         italic = [t for t, i in apa.reference_parts(RECS[0]) if i]
         self.assertEqual(italic, ["Work Journal", "1"])
+        golden = {  # as `ara apa` printed them before reference_parts existed (HEAD 4a37885)
+            "10.1234/aaa": "Smith, A. (2020a). Remote work and satisfaction. *Work Journal*, *1*(2), 1–10. "
+                           "https://doi.org/10.1234/aaa",
+            "10.1/nojournal": "Smith, A. (2020a). Remote work and satisfaction. , *1*(2), 1–10. "
+                              "https://doi.org/10.1/nojournal",
+            "10.1/ip": "Remote work and satisfaction. (2020a). *Work Journal*, *7*(3), 100–120. https://doi.org/10.1/ip",
+        }
+        for r in RECS[:1] + [dict(base, doi="10.1/nojournal", journal=None),
+                             dict(base, doi="10.1/ip", authors=[], volume="7", issue="3", pages="100-120")]:
+            with self.subTest("golden " + r["doi"]):
+                self.assertEqual(apa.reference(r, "a"), golden[r["doi"]])
 
     def test_reference_texts_equal_ara_apa(self):
         texts = export.reference_texts(SLUG)
@@ -94,6 +105,7 @@ class ExportMarkdownTest(ReviewCase):
         self.assertEqual(export.md_text(PUNCT), "".join("\\" + c for c in PUNCT))
         self.assertEqual(export.md_text("Ab 12 é"), "Ab 12 é")
         self.assertTrue(export.md_text("1. x").startswith("1\\."))
+        self.assertEqual(export.md_text("Cats &amp; dogs &copy; x"), "Cats \\&amp; dogs \\&copy; x")
 
     def test_markers_stripped_both_variants(self):
         text = self.paper_text()
@@ -168,9 +180,10 @@ class ExportMarkdownTest(ReviewCase):
 
     def test_references_markdown(self):
         parts = [[("A, B. (2020). T. ", False), ("J", True), (", ", False), ("1", True), (". x", False)],
-                 [("1. *x* ", False), ("A_b", True)]]
+                 [("1. *x* ", False), ("A_b", True)], [("Cats &amp; dogs. ", False), ("R&amp;D", True)]]
         self.assertEqual(export.references_markdown(parts),
-                         "A, B\\. \\(2020\\)\\. T\\. *J*, *1*\\. x\n\n1\\. \\*x\\* *A\\_b*")
+                         "A, B\\. \\(2020\\)\\. T\\. *J*, *1*\\. x\n\n1\\. \\*x\\* *A\\_b*\n\n"
+                         "Cats \\&amp; dogs\\. *R\\&amp;D*")
 
     def test_clean_variant_has_no_pandoc_syntax(self):
         md = export.markdown(SLUG, False)
@@ -209,3 +222,64 @@ class ExportMarkdownTest(ReviewCase):
             md = export.markdown(SLUG, for_docx)
             self.assertNotIn("AI Use Disclosure", md)
             self.assertIn("References\n", md)
+
+    def assert_body_refused(self, insert, label):
+        """paper.md with insert appended to Satisfaction ¶2: markdown() refuses it, naming Satisfaction ¶2."""
+        text = self.paper_text()
+        para = "In one sample of 1,200 employees, 47% preferred hybrid work (Smith, 2020)."
+        self.assertIn(para, text)
+        self.write(text.replace(para, para + insert, 1))
+        for for_docx in (False, True):
+            with self.assertRaises(Problem) as cm:
+                export.markdown(SLUG, for_docx)
+            p = cm.exception
+            self.assertIn("Satisfaction ¶2", p.what)
+            self.assertIn("paper.md of my-paper", p.what)
+            self.assertIn(label, p.what)
+            self.assertTrue(p.why and p.fix)
+
+    def test_fenced_div_in_body_refused(self):
+        self.assert_body_refused('\n::: {custom-style="Bibliography"}', ":::")
+        self.write(self.paper_text().replace("\n::: {", "\n   :::: {", 1))
+        with self.assertRaises(Problem):
+            export.markdown(SLUG, True)
+
+    def test_raw_attribute_in_body_refused(self):
+        self.assert_body_refused(' `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`{=openxml}', "{=")
+
+    def test_colons_in_prose_allowed(self):
+        text = self.paper_text()
+        self.write(text.replace("Future work should", "Note: a ratio of 3:1 and a::b; Future work should", 1))
+        self.assertIn("ratio of 3:1", export.markdown(SLUG, True))
+
+    def test_missing_or_undecodable_paper_is_a_problem(self):
+        self.write(None, b"# T\n\n## Introduction\n\xff\xfe bad\n")
+        with self.assertRaises(Problem) as cm:
+            export.markdown(SLUG, True)
+        self.assertIn("paper.md of my-paper is not UTF-8 text", cm.exception.what)
+        os.remove(paper.path(SLUG))
+        with self.assertRaises(Problem) as cm:
+            export.markdown(SLUG, False)
+        self.assertIn("run my-paper has no paper.md", cm.exception.what)
+
+    def test_title_list_marker_escaped_in_docx(self):
+        text = self.paper_text()
+        cases = {"2020. Remote work": "2020\\. Remote work", "- x": "\\- x", "> x": "\\> x", "+ x": "\\+ x",
+                 "* x": "\\* x", "(a) x": "\\(a\\) x", "i. x": "i\\. x", "#2 x": "#2 x",
+                 "*Italic* title": "*Italic* title"}
+        for title, want in cases.items():
+            with self.subTest(title):
+                self.write(text.replace("# Remote work and wellbeing\n", "# %s\n" % title, 1))
+                md = export.markdown(SLUG, True)
+                self.assertIn('::: {custom-style="Title"}\n%s\n:::' % want, md)
+                self.assertIn('::: {custom-style="Paper Title"}\n%s\n:::' % want, md)
+                self.assertTrue(export.markdown(SLUG, False).startswith("# %s\n" % title))
+
+    def test_comment_inside_paragraph(self):
+        text = self.paper_text()
+        old = "Future work should follow newcomers over several years."
+        self.write(text.replace(old, "Future work should <!-- a\nb --> follow newcomers over several years.", 1))
+        for for_docx in (False, True):
+            md = export.markdown(SLUG, for_docx)
+            self.assertNotIn("-->", md)
+            self.assertIn("\n\nFuture work should\n follow newcomers over several years.\n\n", md)
