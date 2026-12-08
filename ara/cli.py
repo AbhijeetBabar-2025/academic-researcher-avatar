@@ -389,6 +389,7 @@ def cmd_review(args):
     if args.json:
         print(json.dumps(st, ensure_ascii=False))
         return 0
+    print("round: %d of %d" % (st["round"], review.MAX_ROUNDS))
     for role in review.ROLES:
         print("%-16s %s" % (role, st["roles"][role]))
     print("decision: %s (floor: %s)" % (st["decision"] or "none", st["floor"] or "none"))

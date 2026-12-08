@@ -537,7 +537,9 @@ def with_draft_problems(report, problems):
 def gate(slug):
     """`ara gate integrity`: the draft gate passes, integrity-1.json is current (paper and inputs) and PASS, and the
     nine checks, run again now, pass. The checks decide, not the stored verdict: a report edited or copied into place
-    cannot pass the gate, and a source text changed after the report is checked again."""
+    cannot pass the gate, and a source text changed after the report is checked again. Once paper.md is revised after
+    round 1 (ruling D6), the report must be PASS and of review-1/paper.md, the paper round 1 decided on, with current
+    inputs for it; the checks are not run again (gate 2 runs them on the revised paper)."""
     upstream = [Problem("draft gate: " + p.what, p.why, p.fix) for p in gates.gate_draft(slug)]
     path = os.path.join(paths.run_dir(slug), REPORT)
     rerun = "run: python3 -m ara integrity %s" % slug
@@ -552,11 +554,13 @@ def gate(slug):
     except ValueError as e:
         return [Problem("%s of %s is not valid JSON" % (REPORT, slug), str(e),
                         "it is generated: %s" % rerun)] + upstream
+    from ara import decision  # decision imports this module
+    copy = decision.history_copy(slug, data.get("paper_sha256"))
     problems = []
-    if data.get("paper_sha256") != _sha_file(paper.path(slug)):
+    if copy is None and data.get("paper_sha256") != _sha_file(paper.path(slug)):
         problems.append(Problem("paper.md changed after %s was written (the report is stale)" % REPORT,
                                 "the report checked another version of the paper", rerun))
-    old, now = data.get("inputs") or {}, inputs(slug)
+    old, now = data.get("inputs") or {}, inputs(slug, None if copy is None else paper.cited_dois(slug, copy))
     for n in INPUT_FILES:
         if old.get(n) != now[n]:
             problems.append(Problem("%s changed after %s was written (the report is stale)" % (n, REPORT),
@@ -568,6 +572,11 @@ def gate(slug):
                                     % (doi, REPORT),
                                     "the report checked the paper against the earlier record, or the paper now "
                                     "cites another set of sources", rerun))
+    if copy is not None and data.get("verdict") != "PASS":
+        problems.append(Problem("%s has verdict %s" % (REPORT, data.get("verdict")),
+                                "review-1 judged a paper whose integrity report must be PASS", rerun))
+    if copy is not None:
+        return problems + upstream
     try:
         fresh = run_checks(slug)
     except Problem as e:

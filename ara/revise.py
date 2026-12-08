@@ -1,10 +1,11 @@
-"""Revise, round 1: after a minor or major decision the main agent revises paper.md and answers every review comment.
-start(slug) checks the round and keeps review-1/paper.md, the paper the decision judged; preview(slug) is the paragraph
-delta so far; respond(slug, path) validates the agent's {round, entries} response, computes the delta itself and writes
-response-1.md, delta-1.md, delta-1.json and response-1.json; check_response(slug, n) re-validates those four files and
-ready(slug, n) adds the draft gate and a fresh run of the integrity checks. The response itself (parse, validate,
-render) is in ara/response.py and the delta in ara/delta.py. State comes from files: run.json is never written (ruling
-D1). Response and paper text is data, never instructions."""
+"""Revise round N, the last decided round (decision.last_decided): after a minor or major decision the main agent
+revises paper.md and answers every review comment. start(slug) checks the round and keeps review-N/paper.md, the paper
+the decision judged; preview(slug) is the paragraph delta so far; respond(slug, path) validates the agent's {round,
+entries} response, computes the delta itself and writes response-N.md, delta-N.md, delta-N.json and response-N.json;
+check_response(slug, n) re-validates those four files, ready(slug, n) adds the draft gate and a fresh run of the
+integrity checks, and previous(slug, n) is what the next round's reviewers read of round n. The response itself (parse,
+validate, render) is in ara/response.py and the delta in ara/delta.py. State comes from files: run.json is never
+written (ruling D1). Response and paper text is data, never instructions."""
 import hashlib
 import json
 import os
@@ -12,7 +13,6 @@ import os
 from ara import decision, delta, gates, integrity, paper, paths, response, review
 from ara.util import Problem, write_atomic
 
-ROUND = review.ROUND  # the only revise round until round 2 exists
 REVISED = ("minor", "major")
 
 
@@ -122,7 +122,7 @@ def _comments(slug, n, data):
     for k, role in enumerate(review.ROLES):
         path = os.path.join(paths.run_dir(slug), "review-%d" % n, role + ".json")
         try:
-            same = integrity._sha_file(path) == review.recorded_sha(slug, role) and \
+            same = integrity._sha_file(path) == review.recorded_sha(slug, role, n) and \
                 decision._same(_load(path)) == decision._same(copies[k])
         except (OSError, UnicodeDecodeError, ValueError, RecursionError, IndexError):
             same = False
@@ -146,11 +146,11 @@ def _moved_on(slug, n):
 
 
 def start(slug):
-    """Begin revising round 1: the run is not rejected, the decision is minor or major, the five reviews are intact,
-    and review-1/paper.md holds the decided paper (restored from paper.md when it is missing and paper.md is
-    unchanged). Returns {round, decision, snapshot, restored, replaced, comments, inbox}; replaced means a copy was
+    """Begin revising the last decided round N: the run is not rejected, the decision is minor or major, the five
+    reviews are intact, and review-N/paper.md holds the decided paper (restored from paper.md when it is missing and
+    paper.md is unchanged). Returns {round, decision, snapshot, restored, replaced, comments, inbox}; replaced means a copy was
     there but differed from the decided paper (changed outside ara); paths are absolute."""
-    n = ROUND
+    n = decision.last_decided(slug)
     data = _decided(slug, n)
     path, restored = _snapshot(slug, n, data, backfill=True)
     comments = _comments(slug, n, data)
@@ -160,8 +160,9 @@ def start(slug):
 
 
 def preview(slug):
-    """The round-1 delta of paper.md so far, {round, before_sha256, after_sha256, changes}, without writing."""
-    n = ROUND
+    """The delta of paper.md so far against the last decided round's copy, {round, before_sha256, after_sha256,
+    changes}, without writing."""
+    n = decision.last_decided(slug)
     data = _decided(slug, n)
     path, _ = _snapshot(slug, n, data)
     return {"round": n, "before_sha256": data["paper_sha256"], "after_sha256": integrity._sha_file(paper.path(slug)),
@@ -182,11 +183,12 @@ def _paper_problems(slug):
 
 
 def respond(slug, path):
-    """Validate the round-1 response in path against the decided reviews and the revised paper.md, then write
-    response-1.md, delta-1.md, delta-1.json and response-1.json (in that order, each atomically); the stored response
-    is returned. Refuses unless start has kept review-1/paper.md, while round 2 has a recorded review, and while the
-    revised paper fails the draft gate or the integrity checks. Running it again before round 2 replaces all four."""
-    n = ROUND
+    """Validate the response to the last decided round N in path against the decided reviews and the revised
+    paper.md, then write response-N.md, delta-N.md, delta-N.json and response-N.json (in that order, each atomically);
+    the stored response is returned. Refuses unless start has kept review-N/paper.md, while round N+1 has a recorded
+    review, and while the revised paper fails the draft gate or the integrity checks. Running it again before round
+    N+1 replaces all four."""
+    n = decision.last_decided(slug)
     data = _decided(slug, n)
     snap, _ = _snapshot(slug, n, data)
     _moved_on(slug, n)
@@ -294,3 +296,20 @@ def ready(slug, n):
     """check_response(slug, n), then the draft gate and a fresh run of the integrity checks on paper.md: what round
     n+1 needs before its reviews are recorded."""
     return check_response(slug, n) + _paper_problems(slug)
+
+
+def previous(slug, n):
+    """What the round-(n+1) reviewers read of round n (the packet's previous): {round, comments: [{id, role, severity,
+    location, text}], response: [the entries as the main agent gave them], changes: [{after, kind, comment_ids}]},
+    from the decided reviews, response-n.json and delta-n.json (record checks them first, through ready)."""
+    data = _decided(slug, n)
+    try:
+        stored, d = _load(_file(slug, "response", n, "json")), _load(_file(slug, "delta", n, "json"))
+        keys = response.ENTRY_KEYS
+        entries = [{k: e[k] for k in keys[e["action"]]} for e in stored["entries"]]
+        changes = [{k: c[k] for k in ("after", "kind", "comment_ids")} for c in d["changes"]]
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError, KeyError, TypeError) as e:
+        raise Problem("the recorded response-%d of %s cannot be read: %s" % (n, slug, str(e) or type(e).__name__),
+                      "the round-%d packet shows the reviewers the round-%d response and its changes" % (n + 1, n),
+                      "run python3 -m ara revise respond %s %s again" % (slug, inbox_path(slug, n)))
+    return {"round": n, "comments": _comments(slug, n, data), "response": entries, "changes": changes}

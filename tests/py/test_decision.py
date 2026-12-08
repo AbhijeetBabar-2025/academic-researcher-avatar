@@ -4,8 +4,9 @@ import os
 import unittest
 from unittest import mock
 
-from ara import decision, gates, paper, review
+from ara import decision, gates, integrity, paper, review, revise
 from ara.util import Problem
+from tests.fixtures import rounds
 from tests.fixtures.draft import record_all, write_paper
 from tests.py.test_review import SLUG, ReviewCase
 
@@ -329,12 +330,60 @@ class DecisionTest(ReviewCase):
         self.record_round()
         self.decide_refused("minor", "See foo-r1-1 and r1-1-x.")
 
-    def test_gate_paper_edited_after_review(self):
+    def test_gate_paper_edited_after_decide_is_a_revision(self):
+        # a decided round is judged against review-1/paper.md, so an edit after decide does not make it stale (an
+        # edit between record and decide still does: test_decide_refuses_stale_reviews)
         self.golden_round()
         self.edit_paper()
         record_all()
+        self.assertEqual(decision.gate(SLUG), [])
+
+    def test_gate_review_after_revision(self):
+        rounds.decided(SLUG, "major")
+        before = self.decision_data()["paper_sha256"]
+        conclusion_2 = "\nFuture work should follow newcomers over several years.\n"
+        with open(paper.path(SLUG), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn(conclusion_2, text)
+        write_paper(SLUG, text.replace(conclusion_2, "\n", 1))  # r3-1 points at Conclusion ¶2, now removed
+        record_all()
+        self.assertNotIn("Conclusion ¶2", review.locations(SLUG))
+        revise.start(SLUG)
+        ids = [c["id"] for r in self.decision_data()["reviews"] for c in r["comments"]]
+        entries = [{"id": i, "action": "changed", "locations": ["Conclusion ¶2"], "text": "Removed it."} if i == "r3-1"
+                   else {"id": i, "action": "declined", "text": "Out of scope."} for i in ids]
+        path = os.path.join(self.inbox, "response-1.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"round": 1, "entries": entries}, f)
+        revise.respond(SLUG, path)
+        self.assertNotEqual(integrity._sha_file(paper.path(SLUG)), before)
+        self.assertEqual(integrity._sha_file(decision.reviewed_paper(SLUG, 1)), before)
+        self.assertEqual(decision.reviewed_paper(SLUG, 1), decision.snapshot_path(SLUG, 1))
+        self.assertEqual(decision.gate(SLUG), [])
+        self.assertEqual(decision.gate(SLUG, 1), [])
+        code, out, err = self.cli("gate", "review", SLUG)
+        self.assertEqual(code, 0, err)
+        # round 1 is still checked: an edited review is caught against its recorded sha256
+        self.rewrite("r1", lambda d: d["comments"][0].update(severity="minor"))
+        self.assertTrue(any(self.changed_msg("r1") in w for w in self.whats()), self.whats())
+
+    def test_gate_review_copy_tampered(self):
+        rounds.responded(SLUG)
+        self.assertEqual(decision.gate(SLUG), [])
+        copy = decision.snapshot_path(SLUG, 1)
+        with open(copy, "rb") as f:
+            good = f.read()
+        with open(copy, "ab") as f:
+            f.write(b"\nA paragraph no reviewer saw.\n")
         whats = self.whats()
-        self.assertTrue(any("stale" in w and "r1" in w for w in whats), whats)
+        self.assertTrue(any(w.startswith("review-1/paper.md of my-paper") for w in whats), whats)
+        os.remove(copy)
+        whats = self.whats()
+        self.assertTrue(any(w.startswith("review-1/paper.md of my-paper is missing") for w in whats), whats)
+        self.assertEqual(decision.reviewed_paper(SLUG, 1), paper.path(SLUG))
+        with open(copy, "wb") as f:
+            f.write(good)
+        self.assertEqual(decision.gate(SLUG), [])
 
     def test_gate_decision_downgraded_by_hand(self):
         self.golden_round()

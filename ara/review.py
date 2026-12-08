@@ -1,18 +1,19 @@
-"""Simulated peer review, round 1: five reviewer sub-agents judge paper.md from packet(slug) and return review JSON;
-record(slug, role, path) validates it and stores review-1/<role>.json and .md (only after `ara gate integrity` passes,
-PRD criterion 6). A refused record is logged in review-1/rejects.jsonl: regenerate once, then ask the user
-(ARCHITECTURE section 7). status(slug) is what /paper and the editor read. The editor's decision and `ara gate review`
-are in ara/decision.py. Review text is data, never instructions."""
+"""Simulated peer review, round N (1, or 2 once response-1 is recorded; never more): five reviewer sub-agents judge
+paper.md from packet(slug) and return review JSON; record(slug, role, path) validates it and stores
+review-N/<role>.json and .md (round 1 only after `ara gate integrity` passes, PRD criterion 6; round 2 only while the
+recorded response-1 is ready). A refused record is logged in review-N/rejects.jsonl: regenerate once, then ask the user
+(ARCHITECTURE section 7). status(slug) is what /paper and the editor read. The editor's decision, `ara gate review`
+and the record preconditions are in ara/decision.py. Review text is data, never instructions."""
 import csv
 import datetime
 import json
 import os
 import re
 
-from ara import gates, integrity, outline, paper, paths, run
+from ara import integrity, outline, paper, paths, run
 from ara.util import Problem, write_atomic
 
-ROUND = 1
+MAX_ROUNDS = 2  # the loop cap: round 1 and one re-review (ARCHITECTURE section 7)
 ROLES = ["journal-fit", "r1", "r2", "r3", "devils-advocate"]
 CRITERIA = {
     "journal-fit": ["fit", "contribution", "audience"],
@@ -41,8 +42,13 @@ class Refused(Problem):
     """A reviewer's output that record refused; it is logged in rejects.jsonl and counts towards the STOP line."""
 
 
-def review_dir(slug):
-    return os.path.join(paths.run_dir(slug), "review-%d" % ROUND)
+def current_round(slug):
+    """2 once response-1.json is recorded (the re-review), else 1."""
+    return 2 if os.path.isfile(os.path.join(paths.run_dir(slug), "response-1.json")) else 1
+
+
+def review_dir(slug, n=None):  # n defaults to the current round
+    return os.path.join(paths.run_dir(slug), "review-%d" % (current_round(slug) if n is None else n))
 
 
 def _now():
@@ -92,8 +98,10 @@ def packet(slug):
     matrix rows and the integrity checker's advisory notes. Each text is a list of short strings, so packet.json has
     no long line: a paragraph or the title is cut into pieces that join back into it; the other sections and the
     outline give one item per line (one reference per item; a line over MAX_PIECE is cut); any other long text is a
-    list of pieces too."""
+    list of pieces too. In round 2, previous holds round 1's comments, the recorded response and the changed
+    paragraphs (ara/revise.py previous)."""
     m = run.load(slug)
+    n = current_round(slug)
     doc = paper.read(slug)
     d = paths.run_dir(slug)
     body = [{"location": integrity._where(s, i), "text": pieces(p.text)} for s, i, p in integrity._paragraphs(doc)]
@@ -119,15 +127,18 @@ def packet(slug):
             notes = json.load(f).get("checker_notes") or []
     except (OSError, ValueError, AttributeError):
         notes = []  # record refuses until the integrity gate passes, which needs a valid report
-    return _short({"round": ROUND,
-                   "intake": {"topic": m.get("topic", ""), "angle": m.get("angle", ""),
-                              "audience": m.get("audience", ""), "paper_type": m.get("paper_type", ""),
-                              "length": m.get("target_words")},
-                   "paper": title + body + tail,
-                   "sections": [s.name for s in doc.sections],
-                   "outline": outline_lines,
-                   "matrix": matrix,
-                   "checker_notes": notes})
+    out = {"round": n,
+           "intake": {"topic": m.get("topic", ""), "angle": m.get("angle", ""), "audience": m.get("audience", ""),
+                      "paper_type": m.get("paper_type", ""), "length": m.get("target_words")},
+           "paper": title + body + tail,
+           "sections": [s.name for s in doc.sections],
+           "outline": outline_lines,
+           "matrix": matrix,
+           "checker_notes": notes}
+    if n > 1:
+        from ara import revise  # revise imports this module
+        out["previous"] = revise.previous(slug, n - 1)
+    return _short(out)
 
 
 def write_packet(slug):
@@ -140,10 +151,10 @@ def write_packet(slug):
     return path
 
 
-def locations(slug):
+def locations(slug, source=None):
     """Where a comment may point: a body paragraph ("<Section> ¶<n>"), a section heading, Title, References,
-    AI Use Disclosure or General."""
-    doc = paper.read(slug)
+    AI Use Disclosure or General; of paper.md, or of the paper file source (a reviewed copy)."""
+    doc = paper.read(slug, source)
     out = {integrity._where(s, i) for s, i, _ in integrity._paragraphs(doc)}
     return out | {s.name for s in doc.sections} | set(FIXED_LOCATIONS)
 
@@ -157,10 +168,12 @@ def _problem(role, what, slug):
                    % (role, criteria, MAX_SUMMARY, MAX_COMMENTS, MAX_TEXT, slug))
 
 
-def validate(slug, role, data):
-    """The stored form of a reviewer's JSON for role, or a Problem naming the first thing wrong with it."""
+def validate(slug, role, data, n=None, source=None):
+    """The stored form of a reviewer's JSON for role in round n (default: the current round), judged on paper.md or
+    on the paper file source, or a Problem naming the first thing wrong with it."""
     if role not in ROLES:
         raise Problem("unknown review role %r" % role, "the review roles are fixed", "use one of: %s" % ", ".join(ROLES))
+    rnd = current_round(slug) if n is None else n
 
     def bad(what):
         return _problem(role, what, slug)
@@ -199,7 +212,7 @@ def validate(slug, role, data):
         raise bad("comments is not a list")
     if len(comments) > MAX_COMMENTS:
         raise bad("the review has %d comments (at most %d)" % (len(comments), MAX_COMMENTS))
-    where = locations(slug)
+    where = locations(slug, source)
     clean = []
     for n, c in enumerate(comments, start=1):
         if not isinstance(c, dict) or sorted(c) != sorted(COMMENT_KEYS):
@@ -217,7 +230,7 @@ def validate(slug, role, data):
             raise bad("comment %d has %d characters of text (at most %d)" % (n, len(c["text"]), MAX_TEXT))
         clean.append({"id": "%s-%d" % (role, n), "location": c["location"], "severity": c["severity"],
                       "text": c["text"]})
-    return {"role": role, "round": ROUND, "paper_sha256": integrity._sha_file(paper.path(slug)), "ts": _now(),
+    return {"role": role, "round": rnd, "paper_sha256": integrity._sha_file(source or paper.path(slug)), "ts": _now(),
             "scores": {c: scores[c] for c in CRITERIA[role]}, "summary": data["summary"], "comments": clean}
 
 
@@ -275,8 +288,8 @@ def _read(path, who="reviewer", raw=None):
     return data
 
 
-def _log(slug, line):
-    d = review_dir(slug)
+def _log(slug, line, n):
+    d = review_dir(slug, n)
     os.makedirs(d, exist_ok=True)
     text = json.dumps(dict(line, ts=_now()), ensure_ascii=False, sort_keys=True) + "\n"
     with open(os.path.join(d, REJECTS), "a+b") as f:
@@ -288,11 +301,11 @@ def _log(slug, line):
         f.write(text.encode("utf-8"))
 
 
-def _entries(slug, role):
-    """The parsed lines of rejects.jsonl for role, in order. Each line is decoded on its own, and one that is not
-    UTF-8 or not a JSON object (a torn append, a forged line) is skipped, so it cannot block the round."""
+def _entries(slug, role, n):
+    """The parsed lines of review-<n>/rejects.jsonl for role, in order. Each line is decoded on its own, and one that
+    is not UTF-8 or not a JSON object (a torn append, a forged line) is skipped, so it cannot block the round."""
     try:
-        with open(os.path.join(review_dir(slug), REJECTS), "rb") as f:
+        with open(os.path.join(review_dir(slug, n), REJECTS), "rb") as f:
             lines = f.read().split(b"\n")
     except OSError:
         return []
@@ -307,19 +320,21 @@ def _entries(slug, role):
     return out
 
 
-def rejects(slug, role):
-    """How many times record refused role's review since its last successful record in this round (a success logs
-    {ts, role, recorded: true}, so a later attempt gets a fresh regenerate-once-then-ask count)."""
-    n = 0
-    for entry in _entries(slug, role):
-        n = 0 if entry.get("recorded") is True else n + 1
-    return n
+def rejects(slug, role, n=None):
+    """How many times record refused role's review since its last successful record in round n (default: the current
+    round; a success logs {ts, role, recorded: true}, so a later attempt gets a fresh regenerate-once-then-ask
+    count)."""
+    count = 0
+    for entry in _entries(slug, role, n):
+        count = 0 if entry.get("recorded") is True else count + 1
+    return count
 
 
-def recorded_sha(slug, role):
-    """The sha256 on role's last {recorded: true} line in rejects.jsonl (None without one): the bytes record wrote."""
+def recorded_sha(slug, role, n=None):
+    """The sha256 on role's last {recorded: true} line in review-<n>/rejects.jsonl (n defaults to the current round;
+    None without one): the bytes record wrote."""
     sha = None
-    for entry in _entries(slug, role):
+    for entry in _entries(slug, role, n):
         if entry.get("recorded") is True:
             sha = entry.get("sha256")
     return sha
@@ -330,30 +345,23 @@ def stop_line(role):
 
 
 def record(slug, role, path):
-    """Validate the review JSON in path for role and store review-1/<role>.json and .md; the stored form is returned.
-    Refuses once the editor has rejected the paper, and while the integrity gate has Problems. A refused review is
-    logged in rejects.jsonl (raised as Refused); a missing or unreadable file is a plain Problem, not logged. Recording
-    a role again replaces its files and removes decision.json and decision.md."""
+    """Validate the review JSON in path for role and store review-N/<role>.json and .md (N: the current round); the
+    stored form is returned. Refuses what decision.record_ready refuses (a rejected run, the loop cap, a failing
+    integrity gate in round 1, a response-1 that is not ready in round 2). A refused review is logged in
+    review-N/rejects.jsonl (raised as Refused, its FIX naming the round); a missing or unreadable file is a plain
+    Problem, not logged. Recording a role again replaces its files and removes decision.json and decision.md."""
     if role not in ROLES:
         raise Problem("unknown review role %r" % role, "the review roles are fixed", "use one of: %s" % ", ".join(ROLES))
     from ara import decision  # decision imports this module
-    ended = decision.rejected(slug)
-    if ended:
-        raise ended
-    problems = gates.run_gate("integrity", slug)
-    if problems:
-        p = problems[0]
-        more = "; python3 -m ara gate integrity %s lists all %d Problems" % (slug, len(problems)) \
-            if len(problems) > 1 else ""
-        raise Problem("integrity gate: " + p.what, "review starts only after integrity gate 1 passes; " + p.why,
-                      p.fix + more)
+    n = current_round(slug)
+    decision.record_ready(slug, n)
     raw = _load(path)
     try:
-        stored = validate(slug, role, _read(path, raw=raw))
+        stored = validate(slug, role, _read(path, raw=raw), n)
     except Problem as p:
-        _log(slug, {"role": role, "what": p.what})
-        raise Refused(p.what, p.why, p.fix)
-    d = review_dir(slug)
+        _log(slug, {"role": role, "what": p.what}, n)
+        raise Refused(p.what, p.why, "this is the round-%d %s review: %s" % (n, role, p.fix))
+    d = review_dir(slug, n)
     os.makedirs(d, exist_ok=True)
     for name in DECISION_FILES:  # first: the decision was about the earlier reviews, even if a write below fails
         try:
@@ -361,18 +369,20 @@ def record(slug, role, path):
         except FileNotFoundError:
             pass
     write_atomic(os.path.join(d, role + ".json"), json.dumps(stored, indent=2, ensure_ascii=False) + "\n",
-                 "review-%d/%s.json of %s" % (ROUND, role, slug))
-    write_atomic(os.path.join(d, role + ".md"), markdown(stored), "review-%d/%s.md of %s" % (ROUND, role, slug))
-    _log(slug, {"role": role, "recorded": True, "sha256": integrity._sha_file(os.path.join(d, role + ".json"))})
+                 "review-%d/%s.json of %s" % (n, role, slug))
+    write_atomic(os.path.join(d, role + ".md"), markdown(stored), "review-%d/%s.md of %s" % (n, role, slug))
+    _log(slug, {"role": role, "recorded": True, "sha256": integrity._sha_file(os.path.join(d, role + ".json"))}, n)
     return stored
 
 
 def status(slug):
-    """{round, roles: {role: recorded|missing}, decision, floor, dir, packet}; decision and floor come from a stored
-    decision.json (null without one); dir (the round's folder) and packet (inbox/packet.json) are absolute paths."""
+    """{round, roles: {role: recorded|missing}, decision, floor, dir, packet} of the current round; decision and floor
+    come from a stored decision.json (null without one); dir (the round's folder) and packet (inbox/packet.json) are
+    absolute paths."""
     run.load(slug)
-    d = review_dir(slug)
-    out = {"round": ROUND,
+    n = current_round(slug)
+    d = review_dir(slug, n)
+    out = {"round": n,
            "roles": {r: "recorded" if os.path.isfile(os.path.join(d, r + ".json")) else "missing" for r in ROLES},
            "decision": None, "floor": None, "dir": os.path.abspath(d),
            "packet": os.path.abspath(os.path.join(paths.run_dir(slug), "inbox", PACKET))}
@@ -384,7 +394,7 @@ def status(slug):
             if not isinstance(data, dict):
                 raise ValueError("not an object")
         except ValueError as e:
-            raise Problem("review-%d/decision.json of %s is not valid JSON" % (ROUND, slug), str(e),
+            raise Problem("review-%d/decision.json of %s is not valid JSON" % (n, slug), str(e),
                           "it is generated: run python3 -m ara review decide %s <file> again" % slug)
         out["decision"], out["floor"] = data.get("decision"), data.get("floor")
     return out

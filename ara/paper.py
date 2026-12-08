@@ -226,22 +226,25 @@ def path(slug):
     return os.path.join(paths.run_dir(slug), "paper.md")
 
 
-def read(slug):
-    """The parsed paper.md of a run; Problem when it is missing or not UTF-8."""
-    p = path(slug)
+def read(slug, source=None):
+    """The parsed paper.md of a run, or of the paper file source (a reviewed copy such as review-1/paper.md); Problem
+    when it is missing or not UTF-8."""
+    p = source or path(slug)
+    name = os.path.relpath(p, paths.run_dir(slug)) if source else "paper.md"
     if not os.path.isfile(p):
-        raise Problem("run %s has no paper.md" % slug, "%s does not exist" % p,
+        raise Problem("run %s has no %s" % (slug, name), "%s does not exist" % p,
                       "create the skeleton with: python3 -m ara template paper %s" % slug)
     try:
         with open(p, encoding="utf-8-sig") as f:
             return parse(f.read())
     except UnicodeDecodeError as e:
-        raise Problem("paper.md of %s is not UTF-8 text" % slug, str(e), "save it as UTF-8")
+        raise Problem("%s of %s is not UTF-8 text" % (name, slug), str(e), "save it as UTF-8")
 
 
-def cited_dois(slug):
-    """DOIs of the included papers that paper.md cites in its prose (a/b suffixes over all included papers), in APA order."""
-    paper = read(slug)
+def cited_dois(slug, source=None):
+    """DOIs of the included papers that paper.md (or the paper file source) cites in its prose (a/b suffixes over all
+    included papers), in APA order."""
+    paper = read(slug, source)
     included = screening.included_dois(slug)
     if not included:
         return []  # library.lookup of no DOIs is the whole library

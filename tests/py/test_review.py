@@ -11,6 +11,7 @@ from unittest import mock
 
 from ara import cli, decision, integrity, paper, review
 from ara.util import Problem
+from tests.fixtures import rounds
 from tests.fixtures.draft import record_all, write_paper
 from tests.fixtures.integrity import make_golden
 
@@ -144,6 +145,7 @@ class ReviewTest(ReviewCase):
         for role in review.ROLES:
             self.assertTrue(any(ln.split()[:1] == [role] for ln in lines), out)
         self.assertTrue(any(ln.split()[:2] == ["r2", "recorded"] for ln in lines), out)
+        self.assertEqual(lines[0], "round: 1 of 2")
 
     def test_status_prints_folder_and_packet(self):
         # a resumed session finds the round's files from status alone, with nothing taken from the conversation
@@ -464,6 +466,131 @@ class ReviewTest(ReviewCase):
         with self.assertRaises(Problem) as cm:
             review.packet(SLUG)
         self.assertIn("matrix.csv", cm.exception.what)
+
+
+class RoundTwoTest(ReviewCase):
+    """Round 2 (the re-review): the same roles, schema and floor in review-2/, after a recorded response-1."""
+    def setUp(self):
+        super().setUp()
+        self.r2dir = os.path.join(self.d, "review-2")
+
+    def sha(self, path):
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+
+    def test_round2_packet_has_previous_round(self):
+        self.assertNotIn("previous", review.packet(SLUG))
+        self.assertEqual(review.current_round(SLUG), 1)
+        rounds.responded(SLUG)
+        self.assertEqual(review.current_round(SLUG), 2)
+        self.assertEqual(review.review_dir(SLUG), self.r2dir)
+        self.assertEqual(review.review_dir(SLUG, 1), self.rdir)
+        pk = review.packet(SLUG)
+        self.assertEqual(pk["round"], 2)
+        prev = pk["previous"]
+        self.assertEqual(sorted(prev), ["changes", "comments", "response", "round"])
+        self.assertEqual(prev["round"], 1)
+        ids = [c["id"] for r in self.decision_data()["reviews"] for c in r["comments"]]
+        self.assertEqual(len(ids), 9)
+        self.assertEqual([c["id"] for c in prev["comments"]], ids)
+        self.assertEqual(prev["comments"][1], {
+            "id": "r1-1", "role": "r1", "severity": "major", "location": "Introduction ¶1",
+            "text": "Describe the databases, search strings and date range used to find the studies."})
+        self.assertEqual([e["id"] for e in prev["response"]], ids)
+        self.assertEqual(prev["response"][0], {"id": "journal-fit-1", "action": "changed",
+                                               "locations": ["Introduction ¶2"], "text": "Restated the question."})
+        self.assertEqual(prev["response"][1], {"id": "r1-1", "action": "declined",
+                                               "text": "Out of scope for a short review."})
+        self.assertEqual(prev["changes"], [{"after": "Introduction ¶2", "kind": "changed",
+                                            "comment_ids": ["journal-fit-1"]}])
+        para = next(p["text"] for p in pk["paper"] if p["location"] == "Introduction ¶2")
+        self.assertEqual("".join(para), rounds.INTRO_2_NEW)  # the packet shows the revised paper
+        path = review.write_packet(SLUG)
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        self.assertEqual(json.loads(text), pk)
+        longest = max(len(ln) for ln in text.split("\n"))
+        self.assertLessEqual(longest, review.MAX_LINE, "a packet.json line has %d characters" % longest)
+
+    def test_round2_record_and_decide(self):
+        rounds.responded(SLUG)
+        one = self.decision_data()
+        stored = self.record("r1")
+        self.assertEqual(stored["round"], 2)
+        self.assertEqual(stored["paper_sha256"], self.sha(paper.path(SLUG)))
+        self.assertEqual([c["id"] for c in stored["comments"]], ["r1-1", "r1-2", "r1-3"])  # ids are per round
+        for name in ("r1.json", "r1.md", "rejects.jsonl"):
+            self.assertTrue(os.path.isfile(os.path.join(self.r2dir, name)), name)
+        self.assertEqual(self.decision_data(), one)  # round 1 keeps its decision
+        st = review.status(SLUG)
+        self.assertEqual((st["round"], st["dir"], st["roles"]["r1"], st["roles"]["r2"], st["decision"]),
+                         (2, self.r2dir, "recorded", "missing", None))
+        # a refusal is logged and counted in review-2/, and its FIX names the round
+        with self.assertRaises(review.Refused) as cm:
+            self.record("r2", raw="not json")
+        self.assertIn("this is the round-2 r2 review: ", cm.exception.fix)
+        self.assertEqual((review.rejects(SLUG, "r2"), review.rejects(SLUG, "r2", 1)), (1, 0))
+        with self.assertRaises(review.Refused) as cm:
+            self.record("r2", self.changed("r2", lambda d: d["scores"].update(coverage=9)))
+        self.assertIn("this is the round-2 r2 review: ", cm.exception.fix)
+        self.assertEqual(review.rejects(SLUG, "r2"), 2)
+        for role in review.ROLES:
+            if role != "r1":
+                self.record(role)
+        # the editor floor rules are unchanged: the golden reviews give minor
+        with self.assertRaises(Problem) as cm:
+            self.decide("accept", "Fine as it is.")
+        self.assertIn("lighter than the floor minor", cm.exception.what)
+        self.assertFalse(os.path.exists(os.path.join(self.r2dir, "decision.json")))
+        out = self.decide("minor")
+        self.assertEqual((out["round"], out["decision"], out["floor"]), (2, "minor", "minor"))
+        self.assertEqual(out["paper_sha256"], self.sha(paper.path(SLUG)))
+        with open(os.path.join(self.r2dir, "decision.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f), out)
+        self.assertTrue(os.path.isfile(os.path.join(self.r2dir, "decision.md")))
+        self.assertEqual(self.sha(os.path.join(self.r2dir, "paper.md")), out["paper_sha256"])
+        self.assertEqual(self.decision_data(), one)
+        st = review.status(SLUG)
+        self.assertEqual((st["round"], st["decision"], st["floor"]), (2, "minor", "minor"))
+        code, out, err = self.cli("review", "status", SLUG)
+        self.assertEqual(code, 0, err)
+        self.assertIn("round: 2 of 2\n", out)
+        self.assertIn("folder: %s\n" % self.r2dir, out)
+        self.assertEqual(decision.gate(SLUG), [])
+        self.assertEqual(decision.gate(SLUG, 1), [])
+        self.assertEqual(decision.gate(SLUG, 2), [])
+
+    def test_round2_record_refuses_stale_response(self):
+        rounds.responded(SLUG)
+        with open(paper.path(SLUG), encoding="utf-8") as f:
+            text = f.read()
+        write_paper(SLUG, text.replace("Future work should follow", "Future studies should follow", 1))
+        record_all(SLUG)
+        with self.assertRaises(Problem) as cm:
+            self.record("r1")
+        p = cm.exception
+        self.assertNotIsInstance(p, review.Refused)  # not the reviewer's fault: no regenerate/STOP count
+        self.assertTrue(p.what.startswith("revise round 1: "), p.what)
+        self.assertIn("response-1.json of my-paper is stale", p.what)
+        self.assertIn("ara revise respond", p.fix)
+        self.assertFalse(os.path.exists(os.path.join(self.r2dir, "r1.json")))
+        self.assertEqual(review.rejects(SLUG, "r1"), 0)
+
+    def test_loop_cap_no_round_3(self):
+        rounds.responded(SLUG)
+        rounds.rereviewed(SLUG, "major")
+        with open(os.path.join(self.r2dir, "decision.json"), "rb") as f:
+            before = f.read()
+        with self.assertRaises(Problem) as cm:
+            self.record("r1")
+        self.assertIn("loop cap", cm.exception.what)
+        self.assertIn("2", cm.exception.what)
+        code, _, err = self.cli("review", "record", SLUG, "r1", os.path.join(self.inbox, "r1.json"))
+        self.assertEqual(code, 1)
+        self.assertIn("loop cap", err)
+        with open(os.path.join(self.r2dir, "decision.json"), "rb") as f:
+            self.assertEqual(f.read(), before)  # the round-2 decision stands
+        self.assertFalse(os.path.exists(os.path.join(self.d, "review-3")))
 
 
 if __name__ == "__main__":
