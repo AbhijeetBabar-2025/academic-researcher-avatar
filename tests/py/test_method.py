@@ -291,6 +291,32 @@ class MethodTest(unittest.TestCase):
         self.assertIn("Records were identified from 4 PDFs supplied by the author.", text)
         self.assertNotIn("OpenAlex", text)
 
+    def test_attached_full_text_adds_no_record_and_counts_from_the_matrix(self):
+        # R13: a PDF of a screened paper is its full text, so identification is unchanged; the full-text count comes
+        # from matrix.csv evidence_from, not from the PDFs in sources/
+        from ara import corpus
+        before = self.render()
+        src = os.path.join(self.d, "sources")
+        os.makedirs(src, exist_ok=True)
+        with open(os.path.join(src, "smith.pdf"), "wb") as f:
+            f.write(b"%PDF-1.4 the user's copy")
+        with mock.patch.object(corpus.pdf, "extract", return_value=["Remote work and satisfaction doi: 10.1234/aaa"]):
+            corpus.scan(SLUG)
+        self.assertTrue(os.path.exists(os.path.join(src, "10-1234-aaa.txt")))
+        self.assertEqual(self.render(), before)  # the matrix still says abstract for both papers
+        self.assertTrue(before.endswith(" " + ABSTRACTS), before)
+        path = os.path.join(self.d, "matrix.csv")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        self.assertEqual(text.count(",abstract,"), 2, text)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text.replace(",abstract,", ",full-text,", 1))
+        text = self.render()
+        self.assertIn(" %s " % SCREEN, text)
+        self.assertNotIn("author", text)
+        self.assertTrue(text.endswith(" The full text was read for 1 of the 2 included papers, and only the abstract "
+                                      "for 1."), text)
+
     def test_render_has_no_quotation_marks(self):
         path = os.path.join(self.d, "rq-brief.md")
         with open(path, encoding="utf-8") as f:
