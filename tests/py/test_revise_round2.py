@@ -1,4 +1,5 @@
 """The loop cap, the round-2 transitions and the content freeze (ruling D2, D3)."""
+import json
 import os
 import unittest
 
@@ -12,11 +13,20 @@ from tests.py.test_revise import CONCL_2, CONCL_2_NEW, INTRO_2, INTRO_2_NEW, Rev
 SAT_1 = "Smith (2020) found that “remote workers reported\nhigher job satisfaction” when they chose their own schedules."
 SAT_2 = "In one sample of 1,200 employees, 47% preferred hybrid work (Smith, 2020). <!-- q:Q3 -->"
 ISO_1 = "Isolation at home lowered wellbeing among new employees (Jones, 2021). <!-- q:Q2 -->"
-STATEMENT = run.DEFAULT_STATEMENT
 ISO_2 = "The COVID-19 period made this isolation visible (Jones, 2021). <!-- q:Q2 -->"
+STATEMENT = run.DEFAULT_STATEMENT
 
 
 class ReviseRound2Test(ReviseCase):
+    def drafting_off(self):
+        """Set run.json drafting to false (the user writes the paper; the draft gate then leaves the disclosure be)."""
+        path = os.path.join(self.d, "run.json")
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        data["drafting"] = False
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
     def test_loop_cap_revisions_never_exceed_2(self):
         self.frozen_round()
         self.edit(CONCL_2, CONCL_2_NEW)
@@ -57,6 +67,12 @@ class ReviseRound2Test(ReviseCase):
                       before.replace("\n", "\r\n")):
             self.assertNotEqual(after, before)
             self.assertEqual(delta.freeze_problems(SLUG, before, after), [], after[:80])
+        # with drafting on, the draft gate ties the disclosure word for word to run.json, which only the user changes:
+        # a statement that gains a number or a paragraph is not frozen
+        for after in (before.replace(STATEMENT, STATEMENT.rstrip(".") + "; 3 of 12 sources were read as abstracts."),
+                      before.replace("\n\n## References", "\n\nThe model was Claude Opus 5.5.\n\n## References")):
+            self.assertNotEqual(after, before)
+            self.assertEqual(delta.freeze_problems(SLUG, before, after), [], after[-300:])
 
     def test_freeze_refuses(self):
         before = golden_text()
@@ -77,8 +93,8 @@ class ReviseRound2Test(ReviseCase):
             ("two paragraphs swapped", before, swapped, "Satisfaction ¶1"),
             ("a paragraph split in two", before, before.replace(ISO_1 + "\n", ISO_1 + "\n\n"), "Isolation ¶1"),
             ("a method marker removed", method, before, "Introduction ¶2"),
-            # the AI Use Disclosure is frozen like any other section: with drafting false the draft gate does not
-            # compare it with run.json, so the freeze is what keeps new claims out of it
+            # with drafting false the draft gate does not compare the AI Use Disclosure with run.json, so the freeze
+            # keeps new claims out of it (drafting_off below)
             ("a paragraph added to the disclosure", before,
              before.replace("\n\n## References",
                            "\n\nRemote work raised output by 12% in every firm.\n\n## References"),
@@ -86,6 +102,7 @@ class ReviseRound2Test(ReviseCase):
             ("a number added to the disclosure", before,
              before.replace(STATEMENT, STATEMENT.rstrip(".") + " in 12% of firms."), "AI Use Disclosure ¶1"),
         ]
+        self.drafting_off()
         for name, old, new, where in cases:
             with self.subTest(name):
                 self.assertNotEqual(old, new)

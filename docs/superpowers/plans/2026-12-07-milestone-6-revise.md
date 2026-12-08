@@ -388,8 +388,8 @@ content when round 2 is still major, and passes the run only through integrity g
     has a `next:` line with the command to run.
 - [ ] **Step 2: Run** `python3 -m unittest tests.py.test_revise -v`. Expected: the new tests FAIL.
 - [ ] **Step 3: Implement** to D2 and D3. The freeze FIX reads: `content is frozen after round 2 (ARCHITECTURE §7):
-  change only wording, citation form and format; answer comments that need new claims or evidence as declined, with
-  the reason`.
+  change only wording, citation form and layout, and keep every number exactly as written; answer comments that need
+  new claims or evidence as declined, with the reason` (fix round 2: number formatting is frozen too).
 - [ ] **Step 4: Run** the revise tests and `make test-py`. Expected: PASS.
 - [ ] **Step 5: Commit:** `feat(revise): loop cap of two rounds and the content freeze`.
 

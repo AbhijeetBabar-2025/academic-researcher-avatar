@@ -489,21 +489,23 @@ line holding the command to run.
   final decision exists (round 1 `accept`, or any round-2 decision but `reject`), else none.
 - **The freeze (ruling D3, `delta.freeze_problems`).** It compares the current paper with the last reviewed copy and
   applies to response-2 (`ara revise respond` refuses before anything else) and to every edit after the final
-  decision, including gate-2 fixes after an `accept`. Sections match by position, and every section but References
-  (rendered from the library and checked by the draft gate) must keep, the AI Use Disclosure included (with
-  `drafting: false` no gate compares it with run.json, so the freeze is what keeps new claims out of it):
+  decision, including gate-2 fixes after an `accept`. Sections match by position. References is left to the draft
+  gate (it is rendered from the library and checked against the citations). So is the AI Use Disclosure while run.json
+  `drafting` is true: rule 10 ties it word for word to `disclosure.statement`, which only the user changes, so a
+  statement that gains a number passes. With `drafting: false` no gate compares it with run.json, so it is frozen like
+  the body. Every frozen section must keep:
   - the same number of sections, and per section the same number of paragraphs;
   - per paragraph, the same sorted quote-link ids, the same set of cited works (each citation resolved to its DOI
     through `apa.cite_keys` over the included papers, so changing a narrative citation to a parenthetical one of the
     same work passes), the same multiset of `integrity.number_tokens`, and the method marker.
 
-  Wording, the title, section headings and citation form may change. Number tokens are compared as written, so a
-  format-only change to a number is refused too (`1,617` -> `1617`, or `five` -> `5`, which adds a token). Each break is one Problem per section,
-  naming its first broken paragraph (`content is frozen: Satisfaction ¶1: quote links Q3, the reviewed paper Q1; ...
-  (also ¶2)`); so two swapped paragraphs or a split one are refused even when the section's totals match. The FIX is
-  `content is frozen after round 2 (ARCHITECTURE §7): change only wording, citation form and format; answer comments
-  that need new claims or evidence as declined, with the reason`. Its limit: a new uncited sentence with no number
-  inside a paragraph is not caught.
+  Wording, the title, section headings, citation form and layout may change. Number tokens are compared as written,
+  so a format-only change to a number is refused too (`1,617` -> `1617`, or `five` -> `5`, which adds a token). Each
+  break is one Problem per section, naming its first broken paragraph (`content is frozen: Satisfaction ¶1: quote
+  links Q3, the reviewed paper Q1; ... (also ¶2)`); so two swapped paragraphs or a split one are refused even when the
+  section's totals match. The FIX is `content is frozen after round 2 (ARCHITECTURE §7): change only wording, citation
+  form and layout, and keep every number exactly as written; answer comments that need new claims or evidence as
+  declined, with the reason`. Its limit: a new uncited sentence with no number inside a paragraph is not caught.
 
 ### sources/manifest.json (generated)
 A JSON list of `{pdf, pdf_sha256, txt, txt_sha256}`, one entry per text file, sorted by `txt`. Written only by

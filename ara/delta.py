@@ -5,13 +5,14 @@ after) is the content freeze after the final decision (ruling D3). Paper text is
 import collections
 import difflib
 
-from ara import apa, citecheck, integrity, library, paper, screening
+from ara import apa, citecheck, integrity, library, paper, run, screening
 from ara.review import _one_line
 from ara.util import Problem
 
 TITLE = "Title"
-FREEZE_FIX = ("content is frozen after round 2 (ARCHITECTURE §7): change only wording, citation form and format; "
-              "answer comments that need new claims or evidence as declined, with the reason")
+FREEZE_FIX = ("content is frozen after round 2 (ARCHITECTURE §7): change only wording, citation form and layout, and "
+              "keep every number exactly as written; answer comments that need new claims or evidence as declined, "
+              "with the reason")
 FREEZE_WHY = ("after the final decision a claim is anchored by its paragraph, its quote links, its cited DOIs and its "
               "numbers, so no anchor may appear, disappear or move: a claim no reviewer saw must not reach export")
 
@@ -123,9 +124,11 @@ def _shown_anchor(value):
     return ", ".join(value) or "none"
 
 
-def _frozen_sections(doc):
-    """Every section but References (rendered from the library; the draft gate checks it against the citations)."""
-    return [s for s in doc.sections if paper.norm(s.name) != paper.norm(paper.REFERENCES)]
+def _frozen_sections(doc, disclosure):
+    """Every section but References (rendered from the library; the draft gate checks it against the citations), and
+    but the AI Use Disclosure unless disclosure is true."""
+    skip = {paper.norm(paper.REFERENCES)} | (set() if disclosure else {paper.norm(paper.DISCLOSURE)})
+    return [s for s in doc.sections if paper.norm(s.name) not in skip]
 
 
 def _frozen(where, what):
@@ -138,9 +141,12 @@ def freeze_problems(slug, before_text, after_text):
     match by position (a renamed heading is wording); per section the paragraph count is the same, and per paragraph
     the sorted quote-link ids, the cited works (resolved, so citation form may change), the multiset of number tokens
     (compared as written, so 1,617 -> 1617 is refused) and the method marker are the same. The title and wording may
-    change. The AI Use Disclosure is frozen like the body (with drafting false no gate compares it with run.json);
-    References are left to the draft gate. [] when the freeze holds."""
-    old, new = _frozen_sections(paper.parse(before_text)), _frozen_sections(paper.parse(after_text))
+    change. References are left to the draft gate, and so is the AI Use Disclosure while run.json drafting is true
+    (rule 10 ties it word for word to the user's disclosure.statement); with drafting false it is frozen like the
+    body. [] when the freeze holds."""
+    frozen = run.load(slug).get("drafting") is False  # as gates.disclosure_problems reads it
+    old = _frozen_sections(paper.parse(before_text), frozen)
+    new = _frozen_sections(paper.parse(after_text), frozen)
     if len(old) != len(new):
         names = [s.name for s in new]
         k = next((i for i, (a, b) in enumerate(zip(old, new)) if paper.norm(a.name) != paper.norm(b.name)),
