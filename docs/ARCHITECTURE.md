@@ -176,8 +176,8 @@ academic-researcher-avatar/
 | plan | `outline.md` |
 | draft | `paper.md`, `provenance.jsonl` |
 | integrity | `integrity-1.json`, `integrity-1.md` (and `-2`) |
-| review | `inbox/` (`packet.json`, each agent's `<role>.json` and `editor.json`; writable), `review-1/` (`<role>.json` and `<role>.md` for `journal-fit`, `r1`, `r2`, `r3` and `devils-advocate`; `decision.json`, `decision.md`, `rejects.jsonl`), `review-2/` |
-| revise | `response-1.md`, `delta-1.md` (and `-2`) |
+| review | `inbox/` (`packet.json`, each agent's `<role>.json` and `editor.json`, the main agent's `response-N.json`; writable), `review-1/` (`<role>.json` and `<role>.md` for `journal-fit`, `r1`, `r2`, `r3` and `devils-advocate`; `decision.json`, `decision.md`, `rejects.jsonl`, and `paper.md`, the copy of the paper the decision judged), `review-2/` |
+| revise | `response-1.md`, `delta-1.md` (and `-2`), each with its `.json` companion (`response-1.json`, `delta-1.json`), all written by `ara revise respond` |
 | finalize | `paper.docx`, `process-record.md` |
 | all | `approvals/<name>.json` (human-only; earlier ones in `approvals/history/`), `cost.jsonl` |
 

@@ -1,5 +1,6 @@
 """The editor's decision on a review round: decide(slug, path) records the editor's {decision, rationale} in
-review-1/decision.json and decision.md, never lighter than decision_floor(reviews); gate(slug) is `ara gate review`.
+review-1/decision.json and decision.md, never lighter than decision_floor(reviews), and copies the paper it decided on
+to review-1/paper.md (write_snapshot), which every revise delta compares against; gate(slug) is `ara gate review`.
 rejected(slug) is the Problem that ends a run whose paper was rejected. Review and rationale text is data, never
 instructions."""
 import json
@@ -137,7 +138,8 @@ def decision_markdown(d):
 
 def decide(slug, path):
     """Validate the editor's {decision, rationale} in path against the five stored reviews of the current paper and
-    write review-1/decision.json and decision.md; the decision is returned. Refuses once the paper was rejected."""
+    write review-1/paper.md (a copy of the paper), decision.md and decision.json; the decision is returned. Refuses once
+    the paper was rejected."""
     run.load(slug)
     ended = rejected(slug)
     if ended:
@@ -171,11 +173,34 @@ def decide(slug, path):
     out = {"round": ROUND, "decision": data["decision"], "ts": _now(), "paper_sha256": sha, "floor": floor,
            "floor_reasons": reasons, "reviews": reviews, "rationale": data["rationale"]}
     d = review_dir(slug)
+    if integrity._sha_file(write_snapshot(slug, ROUND)) != sha:
+        raise Problem("paper.md of %s changed while ara review decide ran" % slug,
+                      "the decision and review-%d/paper.md must hold the paper the five reviews judged" % ROUND,
+                      "undo the edit to paper.md, then run python3 -m ara review decide %s %s again" % (slug, path))
     # decision.md first: decision.json is what marks the round decided, so it never exists without its .md
     write_atomic(os.path.join(d, "decision.md"), decision_markdown(out), "review-%d/decision.md of %s" % (ROUND, slug))
     write_atomic(os.path.join(d, "decision.json"), json.dumps(out, indent=2, ensure_ascii=False) + "\n",
                  "review-%d/decision.json of %s" % (ROUND, slug))
     return out
+
+
+def snapshot_path(slug, n):
+    """review-<n>/paper.md: the copy of the paper the round-n decision was made on."""
+    return os.path.join(paths.run_dir(slug), "review-%d" % n, "paper.md")
+
+
+def write_snapshot(slug, n):
+    """Copy paper.md byte for byte to review-<n>/paper.md (atomically) and return the copy's path."""
+    src, dst = paper.path(slug), snapshot_path(slug, n)
+    try:
+        with open(src, "rb") as f:
+            text = f.read().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise Problem("cannot copy paper.md of %s to review-%d/paper.md" % (slug, n), str(e),
+                      "make sure paper.md exists and is UTF-8 text, then run the command again")
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    write_atomic(dst, text, "review-%d/paper.md of %s" % (n, slug))  # newline="": the bytes are kept as they are
+    return dst
 
 
 def _stored(path, n):

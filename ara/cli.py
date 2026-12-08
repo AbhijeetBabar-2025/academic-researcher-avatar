@@ -25,6 +25,7 @@
   review record <slug> <role> <file>   validate a reviewer's JSON and store review-1/<role>.json/.md
   review status <slug> [--json]        which roles are recorded, the stored decision and floor, the folder and packet
   review decide <slug> <file>          check the editor's decision against the floor; write decision.json/.md
+  revise start|delta|respond <slug> ...   revise round 1: see ara/cli_revise.py
   recheck <slug>          included references against live Crossref (run by stage.sh approve)
   cost <slug> <transcript>...
 """
@@ -37,7 +38,7 @@ import re
 import shlex
 import sys
 
-from ara import apa, citecheck, corpus, cost, decision, evidence, gates, integrity, library, method, outline, paper, paths, provenance, review, run, screening, verify_live
+from ara import apa, citecheck, cli_revise, corpus, cost, decision, evidence, gates, integrity, library, method, outline, paper, paths, provenance, review, run, screening, verify_live
 from ara.adapters import http, openalex
 from ara.util import Problem, report
 
@@ -509,6 +510,7 @@ def main(argv=None):
     rd = rvsub.add_parser("decide")
     rd.add_argument("slug")
     rd.add_argument("file")
+    cli_revise.add_parsers(sub)
     sub.add_parser("recheck").add_argument("slug")
     sub.add_parser("method").add_argument("slug")
     c = sub.add_parser("cost")
@@ -529,7 +531,7 @@ def main(argv=None):
     try:
         return {"search": cmd_search, "prisma": cmd_prisma, "refs": cmd_refs, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
                 "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "template": cmd_template, "draft": cmd_draft, "corpus": cmd_corpus, "screen": cmd_screen, "quotes": cmd_quotes, "gate": cmd_gate,
-                "integrity": cmd_integrity, "review": cmd_review, "recheck": cmd_recheck, "cost": cmd_cost,
+                "integrity": cmd_integrity, "review": cmd_review, "revise": cli_revise.cmd_revise, "recheck": cmd_recheck, "cost": cmd_cost,
                 "method": lambda a: method.print_paragraph(a.slug)}[args.cmd](args)
     except Problem as p:
         report(p)

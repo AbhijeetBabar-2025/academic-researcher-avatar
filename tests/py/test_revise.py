@@ -1,0 +1,373 @@
+import hashlib
+import json
+import os
+import textwrap
+import unittest
+
+from ara import decision, delta, integrity, paper, response, review, revise
+from ara.util import Problem
+from tests.fixtures import rounds
+from tests.fixtures.draft import record_all, write_paper
+from tests.fixtures.integrity import golden_text
+from tests.py.test_review import SLUG, ReviewCase
+
+IDS = ["journal-fit-1", "r1-1", "r1-2", "r1-3", "r2-1", "r3-1", "r3-2", "devils-advocate-1", "devils-advocate-2"]
+INTRO_2 = "This review asks what that change did to the wellbeing of workers."
+INTRO_2_NEW = "This review asks how that change affected the wellbeing of remote workers."
+CONCL_2 = "Future work should follow newcomers over several years."
+CONCL_2_NEW = "Future studies should follow remote newcomers over several years."
+
+
+def entries(changed=None):
+    """One entry per comment id: declined with a reason, except the ids in changed ({id: [locations]})."""
+    changed = changed if changed is not None else {"journal-fit-1": ["Introduction ¶2"]}
+    out = []
+    for i in IDS:
+        if i in changed:
+            out.append({"id": i, "action": "changed", "locations": changed[i], "text": "Restated the question."})
+        else:
+            out.append({"id": i, "action": "declined", "text": "Out of scope for a short review."})
+    return out
+
+
+class ReviseCase(ReviewCase):
+    def text(self):
+        with open(paper.path(SLUG), encoding="utf-8") as f:
+            return f.read()
+
+    def edit(self, old, new, record=True):
+        text = self.text()
+        self.assertIn(old, text)
+        write_paper(SLUG, text.replace(old, new, 1))
+        if record:
+            record_all(SLUG)
+
+    def put_response(self, data=None, raw=None):
+        path = os.path.join(self.inbox, "response-1.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(raw if raw is not None else json.dumps(data, ensure_ascii=False))
+        return path
+
+    def respond(self, ents=None, raw=None, rnd=1):
+        return revise.respond(SLUG, self.put_response({"round": rnd, "entries": entries() if ents is None else ents},
+                                                      raw))
+
+    def refused(self, ents=None, raw=None, rnd=1):
+        with self.assertRaises(Problem) as cm:
+            self.respond(ents, raw, rnd)
+        for name in ("response-1.json", "response-1.md", "delta-1.json", "delta-1.md"):
+            self.assertFalse(os.path.exists(os.path.join(self.d, name)), name)
+        return cm.exception
+
+    def read(self, name):
+        with open(os.path.join(self.d, name), encoding="utf-8", newline="") as f:
+            return f.read()
+
+    def revised(self):
+        """Round 1 decided major, Introduction ¶2 reworded and recorded."""
+        rounds.decided(SLUG, "major")
+        self.edit(INTRO_2, INTRO_2_NEW)
+
+
+class ReviseTest(ReviseCase):
+    def test_decide_writes_the_reviewed_copy(self):
+        rounds.decided(SLUG, "major")
+        with open(paper.path(SLUG), "rb") as f:
+            want = f.read()
+        with open(decision.snapshot_path(SLUG, 1), "rb") as f:
+            self.assertEqual(f.read(), want)
+        self.assertEqual(decision.snapshot_path(SLUG, 1), os.path.join(self.rdir, "paper.md"))
+        self.assertEqual(self.decision_data()["paper_sha256"], hashlib.sha256(want).hexdigest())
+
+    def test_snapshot_keeps_bytes(self):
+        write_paper(SLUG, "﻿" + self.text().replace("\n", "\r\n"))
+        with open(paper.path(SLUG), "rb") as f:
+            want = f.read()
+        with open(decision.write_snapshot(SLUG, 1), "rb") as f:
+            self.assertEqual(f.read(), want)
+
+    def test_start_backfills_copy_for_m5_rounds(self):
+        rounds.decided(SLUG, "major")
+        snap = decision.snapshot_path(SLUG, 1)
+        os.remove(snap)  # a round decided before decide kept the copy
+        p = self.refused()
+        self.assertIn("review-1/paper.md", p.what)
+        self.assertIn("python3 -m ara revise start my-paper", p.fix)
+        st = revise.start(SLUG)
+        self.assertTrue(st["restored"])
+        self.assertEqual(st["snapshot"], os.path.abspath(snap))
+        self.assertEqual((st["round"], st["decision"], st["comments"]), (1, "major", IDS))
+        self.assertEqual(integrity._sha_file(snap), self.decision_data()["paper_sha256"])
+        self.assertFalse(revise.start(SLUG)["restored"])  # it is kept from now on
+        # a copy changed by hand is restored the same way while paper.md is the decided paper
+        with open(snap, "a", encoding="utf-8") as f:
+            f.write("tampered\n")
+        self.assertTrue(revise.start(SLUG)["restored"])
+        # paper.md changed first: start refuses, naming the copy, and asks for no new review
+        os.remove(snap)
+        self.edit(INTRO_2, INTRO_2_NEW)
+        with self.assertRaises(Problem) as cm:
+            revise.start(SLUG)
+        self.assertIn("review-1/paper.md", cm.exception.what)
+        self.assertIn(self.decision_data()["paper_sha256"], cm.exception.fix)
+        self.assertIn("python3 -m ara revise start my-paper", cm.exception.fix)
+        self.assertIn("reviews and the decision stay", cm.exception.fix)
+        self.assertFalse(os.path.exists(snap))
+
+    def test_start_refuses_accept_and_reject(self):
+        rounds.decided(SLUG, "accept")
+        with self.assertRaises(Problem) as cm:
+            revise.start(SLUG)
+        self.assertIn("accepted", cm.exception.what)
+        self.assertIn("python3 -m ara integrity my-paper --final", cm.exception.fix)
+        rounds.decided(SLUG, "reject")
+        with self.assertRaises(Problem) as cm:
+            revise.start(SLUG)
+        self.assertEqual(cm.exception.what, decision.rejected(SLUG).what)
+        self.assertEqual(self.refused().what, decision.rejected(SLUG).what)
+
+    def test_start_refuses_review_changed_after_decide(self):
+        rounds.decided(SLUG, "major")
+        path = os.path.join(self.rdir, "r2.json")
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        data["comments"] = []
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+        with self.assertRaises(Problem) as cm:
+            revise.start(SLUG)
+        self.assertIn("review-1/r2.json of my-paper", cm.exception.what)
+        self.assertIn("review-1/r2.json of my-paper", self.refused().what)
+
+    def test_start_refuses_before_decide(self):
+        with self.assertRaises(Problem) as cm:
+            revise.start(SLUG)
+        self.assertIn("not decided", cm.exception.what)
+        self.assertIn("ara review decide", cm.exception.fix)
+
+    def test_delta_paragraph_level(self):
+        before = golden_text()
+
+        def changes(after):
+            return [(c["section"], c["kind"], c["before"], c["after"]) for c in delta.compute(before, after)]
+
+        self.assertEqual(delta.compute(before, before), [])
+        self.assertEqual(changes(before.replace(INTRO_2, INTRO_2_NEW)),
+                         [("Introduction", "changed", "Introduction ¶2", "Introduction ¶2")])
+        one = delta.compute(before, before.replace(INTRO_2, INTRO_2_NEW))[0]
+        self.assertEqual((one["before_text"], one["after_text"], one["comment_ids"]), (INTRO_2, INTRO_2_NEW, []))
+        self.assertEqual(changes(before.replace(CONCL_2, CONCL_2 + "\n\nA new closing paragraph.")),
+                         [("Conclusion", "added", None, "Conclusion ¶3")])
+        self.assertEqual(changes(before.replace("\n" + CONCL_2 + "\n", "\n")),
+                         [("Conclusion", "removed", "Conclusion ¶2", None)])
+        link = "The COVID-19 period made this isolation visible (Jones, 2021). <!-- q:Q2 -->"
+        self.assertEqual(changes(before.replace(link, link.replace("Q2", "Q1"))),
+                         [("Isolation", "changed", "Isolation ¶2", "Isolation ¶2")])
+        self.assertEqual(changes(before.replace("# Remote work and wellbeing", "# Remote work and worker wellbeing")),
+                         [("Title", "changed", "Title", "Title")])
+        # re-wrapping, CRLF and trailing spaces are no change (Review Focus 4)
+        wrapped = []
+        for ln in before.split("\n"):
+            if ln.startswith("#") or len(ln) <= 60:
+                wrapped.append(ln + "  ")
+            else:
+                wrapped += textwrap.wrap(ln, 60, break_long_words=False, break_on_hyphens=False)
+        self.assertEqual(delta.compute(before, "\r\n".join(wrapped)), [])
+
+    def test_respond_records_every_id(self):
+        self.revised()
+        stored = self.respond()
+        self.assertEqual([e["id"] for e in stored["entries"]], IDS)
+        self.assertEqual(list(stored), ["round", "ts", "paper_before_sha256", "paper_after_sha256", "entries"])
+        self.assertEqual(stored["paper_before_sha256"], self.decision_data()["paper_sha256"])
+        self.assertEqual(stored["paper_after_sha256"], integrity._sha_file(paper.path(SLUG)))
+        self.assertEqual(stored["entries"][1], {
+            "id": "r1-1", "role": "r1", "severity": "major",
+            "comment": {"location": "Introduction ¶1",
+                        "text": "Describe the databases, search strings and date range used to find the studies."},
+            "action": "declined", "text": "Out of scope for a short review."})
+        self.assertEqual(json.loads(self.read("response-1.json")), stored)
+        md = self.read("response-1.md")
+        for i in IDS:
+            self.assertEqual(md.count("- **%s** (" % i), 1, i)
+        lines = md.splitlines()
+        k = lines.index("- **r1-1** (major) Introduction ¶1: Describe the databases, search strings and date range "
+                        "used to find the studies.")
+        self.assertEqual(lines[k + 1], "  - Declined: Out of scope for a short review.")
+        k = lines.index("- **journal-fit-1** (minor) Introduction ¶2: State the review question as a question and "
+                        "name the target readership.")
+        self.assertEqual(lines[k + 1], "  - Changed at Introduction ¶2: Restated the question.")
+        d = json.loads(self.read("delta-1.json"))
+        self.assertEqual(list(d), ["round", "before_sha256", "after_sha256", "changes"])
+        self.assertEqual([(c["after"], c["kind"], c["comment_ids"]) for c in d["changes"]],
+                         [("Introduction ¶2", "changed", ["journal-fit-1"])])
+        self.assertEqual(self.read("delta-1.md"), delta.markdown(d))
+        self.assertEqual(revise.check_response(SLUG, 1), [])
+        self.assertEqual(revise.ready(SLUG, 1), [])
+        self.assertEqual(revise.after_path(SLUG, 1), paper.path(SLUG))
+        # run again before round 2: all four files are replaced
+        ents = entries()
+        ents[2]["text"] = "Declined: the sample is described in the source."
+        self.respond(ents)
+        self.assertIn("Declined: the sample is described in the source.", self.read("response-1.md"))
+        self.assertEqual(revise.check_response(SLUG, 1), [])
+
+    def test_respond_refusals_name_the_id_or_field(self):
+        self.revised()
+
+        def what(ents=None, raw=None, rnd=1):
+            return self.refused(ents, raw, rnd).what
+
+        ents = entries()
+        del ents[4]
+        self.assertIn("no entry for r2-1", what(ents))
+        ents = entries()
+        del ents[4]
+        del ents[2]
+        self.assertIn("no entry for r1-2, r2-1", what(ents))
+        self.assertIn("r2-1 is answered 2 times", what(entries() + [entries()[4]]))
+        for bad in ("r4-1", "r1-99"):
+            self.assertIn("%s is not a comment id of round 1" % bad,
+                          what(entries() + [{"id": bad, "action": "declined", "text": "No."}]))
+        ents = entries()
+        ents[5]["text"] = "  "
+        self.assertIn("r3-1 has empty text", what(ents))
+        ents = entries()
+        ents[0]["locations"] = []
+        self.assertIn("journal-fit-1 is changed but its locations", what(ents))
+        self.assertIn("journal-fit-1 names location \"Results ¶1\", which is not in the paper",
+                      what(entries({"journal-fit-1": ["Results ¶1"]})))
+        self.assertIn("journal-fit-1 claims a change at Isolation ¶1, but that paragraph is unchanged",
+                      what(entries({"journal-fit-1": ["Introduction ¶2", "Isolation ¶1"]})))
+        self.assertIn("but that section is unchanged", what(entries({"journal-fit-1": ["Isolation"]})))
+        self.assertIn("but the title is unchanged", what(entries({"journal-fit-1": ["Title"]})))
+        ents = entries()
+        ents[1]["note"] = "extra"
+        self.assertIn("r1-1 (declined) does not have exactly the keys id, action, text (extra: note)", what(ents))
+        ents = entries()
+        ents[1]["locations"] = ["Introduction ¶2"]
+        self.assertIn("r1-1 (declined)", what(ents))
+        ents = entries()
+        ents[3]["text"] = "a" * 1001
+        self.assertIn("r1-3 text has 1001 characters (at most 1000)", what(ents))
+        ents = entries()
+        ents[3]["action"] = "ignored"
+        self.assertIn("r1-3 has action \"ignored\"", what(ents))
+        raw = json.dumps({"round": 1, "entries": entries()})
+        self.assertIn("text after the JSON", what(raw=raw + "\nThanks!"))
+        self.assertIn("list", what(raw=json.dumps(entries())))
+        self.assertIn("round is 2, but the current revise round is 1", what(rnd=2))
+        self.assertIn("round is true", what(rnd=True))
+        self.assertIn("exactly the keys round, entries", what(raw=json.dumps({"round": 1, "entries": [], "x": 1})))
+        # every wrong id is named in one Problem, not only the first
+        ents = entries()
+        del ents[0]
+        p = what(ents + [{"id": "r4-1", "action": "declined", "text": "No."}, entries()[1]])
+        for part in ("no entry for journal-fit-1", "r4-1 is not a comment id", "r1-1 is answered 2 times"):
+            self.assertIn(part, p)
+        # the BOM is accepted
+        self.respond(raw="﻿" + raw)
+
+    def test_respond_refuses_before_its_round_or_after_the_next(self):
+        rounds.decided(SLUG, "major")
+        os.makedirs(os.path.join(self.d, "review-2"))
+        with open(os.path.join(self.d, "review-2", "r2.json"), "w", encoding="utf-8") as f:
+            f.write("{}")
+        p = self.refused()
+        self.assertIn("round 2 of my-paper has started: r2 recorded", p.what)
+
+    def test_respond_refuses_unrecorded_provenance(self):
+        rounds.decided(SLUG, "major")
+        self.edit(INTRO_2, INTRO_2_NEW, record=False)
+        p = self.refused()
+        self.assertTrue(p.what.startswith("draft gate: "), p.what)
+        self.assertIn("Introduction", p.what)
+        self.assertIn("ara draft record", p.fix)
+
+    def test_respond_refuses_removed_disclosure(self):
+        rounds.decided(SLUG, "major")
+        stmt = "Parts of the text were drafted with AI assistance (Claude) under the author's direction and " \
+               "checked against the cited sources.\n"
+        self.edit(stmt, "")
+        p = self.refused(entries({"journal-fit-1": ["AI Use Disclosure"]}))
+        self.assertIn("draft gate: ", p.what)
+        self.assertIn(paper.DISCLOSURE, p.what)
+
+    def test_respond_refuses_new_integrity_failure(self):
+        rounds.decided(SLUG, "major")
+        self.edit("47% preferred hybrid work (Smith, 2020).",
+                  "47% preferred hybrid work and 63% worked longer hours (Smith, 2020).")
+        p = self.refused(entries({"journal-fit-1": ["Satisfaction ¶2"]}))
+        self.assertIn("NUMBER_IN_QUOTE Satisfaction ¶2", p.what)
+        self.assertIn("63%", p.what)
+
+    def test_control_characters_in_response_text(self):
+        self.revised()
+        ents = entries()
+        ents[0]["text"] = "Restated\x1b[2J the\tquestion\nas a question."
+        self.respond(ents)
+        md = self.read("response-1.md")
+        self.assertNotIn("\x1b", md)
+        self.assertIn("  - Changed at Introduction ¶2: Restated[2J the question as a question.\n", md)
+        self.assertEqual(json.loads(self.read("response-1.json"))["entries"][0]["text"], ents[0]["text"])
+
+    def test_delta_md_lists_claiming_ids(self):
+        self.revised()
+        self.edit(CONCL_2, CONCL_2_NEW)
+        self.respond(entries({"r1-1": ["Conclusion ¶2"], "r3-2": ["Conclusion"]}))
+        md = self.read("delta-1.md")
+        self.assertIn("- **changed** Conclusion ¶2: claimed by r1-1, r3-2\n", md)
+        self.assertIn("- **changed** Introduction ¶2: unclaimed\n", md)
+        self.assertIn("  - Before: %s\n  - After: %s\n" % (CONCL_2, CONCL_2_NEW), md)
+
+    def test_check_response_finds_stale_and_edited_files(self):
+        self.revised()
+        self.assertEqual(revise.check_response(SLUG, 1)[0].what,
+                         "response-1.json of my-paper is missing: the round-1 comments are not answered")
+        self.respond()
+        for name in ("delta-1.json", "delta-1.md", "response-1.md"):
+            path = os.path.join(self.d, name)
+            with open(path, encoding="utf-8") as f:
+                good = f.read()
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(good.replace("Introduction ¶2", "Introduction ¶1"))
+            self.assertIn(name, revise.check_response(SLUG, 1)[0].what)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(good)
+        stored = json.loads(self.read("response-1.json"))
+        stored["entries"][1]["severity"] = "minor"
+        with open(os.path.join(self.d, "response-1.json"), "w", encoding="utf-8") as f:
+            json.dump(stored, f)
+        self.assertIn("changed after ara revise respond", revise.check_response(SLUG, 1)[0].what)
+        self.respond()
+        self.edit(CONCL_2, CONCL_2_NEW)
+        p = revise.check_response(SLUG, 1)
+        self.assertIn("stale: paper.md changed", p[0].what)
+        self.assertIn("ara revise respond", p[0].fix)
+
+    def test_locations_match_review_packet(self):
+        self.assertEqual(response.locations(paper.read(SLUG)), review.locations(SLUG))
+
+    def test_cli(self):
+        rounds.decided(SLUG, "major")
+        code, out, _ = self.cli("revise", "start", SLUG)
+        self.assertEqual(code, 0)
+        self.assertIn("comments to answer (9): journal-fit-1, r1-1", out)
+        self.assertIn("next: ", out)
+        self.assertEqual(json.loads(self.cli("revise", "start", SLUG, "--json")[1])["round"], 1)
+        self.edit(INTRO_2, INTRO_2_NEW)
+        code, out, _ = self.cli("revise", "delta", SLUG)
+        self.assertEqual(code, 0)
+        self.assertIn("- **changed** Introduction ¶2: unclaimed", out)
+        self.assertEqual(len(json.loads(self.cli("revise", "delta", SLUG, "--json")[1])["changes"]), 1)
+        self.assertFalse(os.path.exists(os.path.join(self.d, "delta-1.json")))
+        code, out, err = self.cli("revise", "respond", SLUG, self.put_response({"round": 1, "entries": entries()}))
+        self.assertEqual(code, 0, err)
+        self.assertIn("recorded response-1 of my-paper: 1 changed, 8 declined", out)
+        code, _, err = self.cli("revise", "respond", SLUG, self.put_response(raw="[]"))
+        self.assertEqual(code, 1)
+        self.assertIn("WHAT: the response in", err)
+
+
+if __name__ == "__main__":
+    unittest.main()
