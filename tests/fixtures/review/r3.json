@@ -1,0 +1,9 @@
+{
+  "role": "r3",
+  "scores": {"clarity": 4, "structure": 4, "apa_style": 5},
+  "summary": "Clear prose and a sound structure; citations and references follow APA 7.",
+  "comments": [
+    {"location": "Conclusion ¶2", "severity": "minor", "text": "End with one concrete direction for future research."},
+    {"location": "References", "severity": "minor", "text": "Check that each reference has its DOI as a link."}
+  ]
+}

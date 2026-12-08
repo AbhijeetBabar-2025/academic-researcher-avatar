@@ -1,0 +1,8 @@
+{
+  "role": "journal-fit",
+  "scores": {"fit": 4, "contribution": 3, "audience": 4},
+  "summary": "A focused literature review of remote work and wellbeing that suits a work psychology journal.",
+  "comments": [
+    {"location": "Introduction ¶2", "severity": "minor", "text": "State the review question as a question and name the target readership."}
+  ]
+}

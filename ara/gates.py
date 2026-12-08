@@ -826,8 +826,14 @@ def gate_integrity(slug):
     return integrity.gate(slug)
 
 
+def gate_review(slug):
+    """The five reviews and the editor's decision are valid and current (the body is in ara/review.py)."""
+    from ara import review  # review imports this module
+    return review.gate(slug)
+
+
 _BUILT = {"intake": gate_intake, "research-plan": gate_research_plan, "research": gate_research, "plan": gate_plan,
-          "draft": gate_draft, "integrity": gate_integrity}
+          "draft": gate_draft, "integrity": gate_integrity, "review": gate_review}
 
 
 def run_gate(stage, slug):

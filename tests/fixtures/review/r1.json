@@ -1,0 +1,10 @@
+{
+  "role": "r1",
+  "scores": {"search_method": 3, "evidence_use": 4, "limitations": 3},
+  "summary": "The evidence is used carefully, but the search and screening are not described in the paper.",
+  "comments": [
+    {"location": "Introduction ¶1", "severity": "major", "text": "Describe the databases, search strings and date range used to find the studies."},
+    {"location": "Satisfaction ¶2", "severity": "minor", "text": "Say how the sample of 1,200 employees was drawn."},
+    {"location": "General", "severity": "minor", "text": "Add a short limitations paragraph about the small number of included studies."}
+  ]
+}

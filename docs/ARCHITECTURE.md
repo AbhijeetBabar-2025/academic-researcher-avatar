@@ -84,6 +84,17 @@ records still have the hashes the report recorded. The gate also runs the nine c
 so the checks decide, not the stored verdict (a report edited or copied into place, or a source text changed after the
 report, cannot pass). Checker notes are advisory and never change the verdict.
 
+The review stage starts only when `ara gate integrity` passes. `ara review packet <slug> --out` writes the packet to
+`inbox/packet.json` (pretty-printed; long text is a list of short strings, so no line passes 2000 characters and the
+Read tool never cuts one). Five reviewer sub-agents, which have only the Read tool, read that file and
+return review JSON, which `ara review record` validates and stores as `review-1/<role>.json` and `.md` (a refused review
+is regenerated once, then the user is asked). `ara review decide` checks the editor's `{decision, rationale}` against
+the decision floor computed from the five stored reviews (a score of 1 or 3+ major comments: major; any comment or a
+score of 3 or lower: minor; else accept): the editor may go stricter, never lighter, rejects only over a major floor, and
+names the comment ids it rests on. `ara gate review` re-validates the stored reviews and decision.json, recomputes the
+floor and fails on a missing, stale or hand-edited review or a downgraded decision (docs/DATABASE.md, review-N). There is
+no human approval after review; a valid `reject` completes the round and /paper stops the run there.
+
 The Stop hook (`kernel/hooks/verify-gate.sh`) reads only the active avatar's `feature_list.json`, never a run's, so it
 does not enforce stage gates. Stage gates are enforced at approval time (the strict re-check, run by the human's own
 process) and by `verify-feature.sh`; the guard rules are a floor under both, not the trust anchor.
@@ -164,7 +175,7 @@ academic-researcher-avatar/
 | plan | `outline.md` |
 | draft | `paper.md`, `provenance.jsonl` |
 | integrity | `integrity-1.json`, `integrity-1.md` (and `-2`) |
-| review | `review-1/` (`journal-fit.md`, `r1.md`, `r2.md`, `r3.md`, `devils-advocate.md`, `decision.json`), `review-2/` |
+| review | `inbox/` (`packet.json`, each agent's `<role>.json` and `editor.json`; writable), `review-1/` (`<role>.json` and `<role>.md` for `journal-fit`, `r1`, `r2`, `r3` and `devils-advocate`; `decision.json`, `decision.md`, `rejects.jsonl`), `review-2/` |
 | revise | `response-1.md`, `delta-1.md` (and `-2`) |
 | finalize | `paper.docx`, `process-record.md` |
 | all | `approvals/<name>.json` (human-only; earlier ones in `approvals/history/`), `cost.jsonl` |

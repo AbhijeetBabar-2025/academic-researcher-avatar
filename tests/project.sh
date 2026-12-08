@@ -42,8 +42,9 @@ check "paper.md: Draft row keeps every number in a quote linked from its paragra
 check "paper.md: Screen row records decisions with ara screen, never by editing screening.csv" sh -c "grep '^| 3 Screen' '$P' | grep -q 'ara screen <slug> decide' && grep '^| 3 Screen' '$P' | grep -q 'never edit screening.csv'"
 check "paper.md: the agent never runs ara screen --override; the user runs it in their own terminal" sh -c "grep '^| 3 Screen' '$P' | grep -q 'You never use .--override.' && grep '^| 3 Screen' '$P' | grep -q 'own terminal'"
 check "paper.md: after the user says they approved, the agent checks ara run status" grep -q 'When the user says they have approved, run `python3 -m ara run status <slug>`' "$P"
-check "paper.md: the agent continues only when the approval shows given" grep -q 'continue only if that approval shows `given`' "$P"
+check "paper.md: the agent continues only when the approval shows given" grep -q 'continue only if that approval line reads `given at <ts>`' "$P"
 check "paper.md: no approval means one plain line: nothing was written, look for WHAT: and answer y" sh -c "grep -q 'nothing was written' '$P' && grep -q 'WHAT:' '$P' && grep -q 'answer \`y\`' '$P'"
+check "paper.md: every STOP row names given at and stale (the real ara run status wording)" sh -c "! grep '^| STOP' '$P' | grep -qv 'given at' && ! grep '^| STOP' '$P' | grep -qv 'stale'"
 check "every STOP row waits until ara run status shows the approval given" sh -c "! grep '^| STOP' '$P' | grep -qv 'ara run status <slug>'"
 check "INSTRUCTIONS: the agent checks ara run status after the user says they approved" grep -q 'run `python3 -m ara run status <slug>`' "$ROOT/avatars/academic/INSTRUCTIONS.md"
 check "paper.md stays at most 80 lines" test "$(wc -l < "$P")" -le 80

@@ -40,7 +40,8 @@ ARA is early. This table says what works today and what is planned. The build or
 | Outline and evidence per section (milestone 2) | Works today |
 | Drafting with quote links and provenance (milestone 3) | Works today |
 | Integrity gate: nine checks, read-only checker agent (milestone 4) | Works today |
-| Simulated peer review and revision (milestones 5 and 6) | Planned |
+| Simulated peer review: five reviewer agents, editor decision rules (milestone 5) | Works today |
+| Revision (milestone 6) | Planned |
 | DOCX export, disclosure and process record (milestone 7) | Planned |
 | Published benchmark | Planned |
 | Local web app | Planned |

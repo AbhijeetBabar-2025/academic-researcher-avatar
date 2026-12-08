@@ -290,9 +290,90 @@ integrity-1.json is missing or not valid JSON, when its `paper_sha256` differs f
 from the current files and records (the report is stale: run `ara integrity` again), when the nine checks, run again by
 the gate, fail (each failure is then a Problem; the stored failures are not trusted), or when its verdict is not PASS.
 
-### review-N/decision.json
-`{round, decision: accept|minor|major|reject, ts, reviews: [{role, scores: {criterion: 1-5}, comments: [{id, location, severity: major|minor, text}]}], rationale}`
-Roles: `journal-fit, r1, r2, r3, devils-advocate`; the editor writes `decision` and `rationale`.
+### inbox/
+A plain folder under the run. `ara review packet <slug> --out` writes `inbox/packet.json` (atomically, and prints its
+absolute path): the packet the reviewers and the editor read with the Read tool. It is the JSON of `ara review packet`,
+indented by 2; each paper `text` is a list of strings (a body paragraph or the title cut into pieces of at most 1000
+characters of JSON that join back into it; References, AI Use Disclosure and other non-body sections one line per item),
+`outline` is outline.md one line per item, and any other string over 1000 characters of JSON is a list of pieces, so no
+line of the file passes 2000 characters. /paper saves each sub-agent's JSON (`inbox/<role>.json`) here before
+`ara review record` reads it. `record` takes any file path: the file holds only one JSON object (a leading UTF-8 BOM is
+accepted; any other text after the object is refused).
+
+### review-N/<role>.json and review-N/<role>.md (written only by `ara review record`)
+Roles and their criteria (each an int 1-5; `ara/review.py` `ROLES`, `CRITERIA`): `journal-fit` (fit, contribution,
+audience), `r1` (search_method, evidence_use, limitations), `r2` (accuracy, coverage, synthesis), `r3` (clarity,
+structure, apa_style), `devils-advocate` (counterarguments, overreach, alternative_explanations).
+
+A reviewer returns `{role, scores: {criterion: int}, summary, comments: [{location, severity: major|minor, text}]}` with
+exactly these keys. `role` equals the recorded role; `scores` has exactly the role's criteria, each an int 1-5 (a bool is
+not an int); `summary` is non-empty and at most 1500 characters after whitespace is collapsed; 0-30 comments, each with
+non-empty `text` of at most 1000 characters and a `location` from `ara review packet`: a body paragraph
+(`"<Section> ¶<n>"`, the integrity locations), a section heading, `Title`, `References`, `AI Use Disclosure` or `General`.
+
+The stored `<role>.json` is `{role, round: 1, paper_sha256, ts, scores, summary, comments: [{id, location,
+severity, text}]}`, with `id` = `<role>-<n>` from 1 (`r1-3`); the summary and comment text are stored verbatim
+(whitespace is collapsed, and control characters removed, only in `<role>.md`). `<role>.md` is a heading,
+a scores table, the summary and one line per comment, `- **<id>** (<severity>) <location>: <text>`. `record` refuses
+while `ara gate integrity` has Problems (prefixed `integrity gate: `). Recording a role again first deletes
+`decision.json` and `decision.md`, then replaces both files.
+
+### review-N/rejects.jsonl (append-only)
+One line `{ts, role, what}` per review that `ara review record` refused (not UTF-8, not JSON or nested too deep,
+text after the JSON, or a schema Problem), and one line `{ts, role, recorded: true, sha256}` per successful record,
+where `sha256` is the hash of the `<role>.json` bytes it just wrote. Readers read the file as bytes and decode and parse
+each line on its own; a line that is not UTF-8 or not a JSON object (a torn append, a forged or deeply nested line) is
+skipped. Of the role's other lines, a `recorded: true` line resets the refusal count and every other line counts as one
+refusal; the role's last `recorded` line gives the sha256. A new line is written after a newline, so it never joins a
+torn last line. A refusal because the integrity gate fails is not logged, nor is a missing or unreadable file (a
+mistyped path): the reviewer's output was not at fault. When a role
+has 2 refusals since its last successful record, `record` prints `STOP: <role> review was refused twice; ask the user`
+on stdout (as the integrity STOP line) after the Problem.
+
+`ara review status <slug> [--json]` gives `{round, roles: {role: recorded|missing}, decision, floor}`; `decision` and
+`floor` are read from a stored `decision.json` (null without one).
+
+### review-N/decision.json and decision.md (written only by `ara review decide`)
+`{round, decision: accept|minor|major|reject, ts, paper_sha256, floor, floor_reasons: [text], reviews: [<stored review> x5 in role order], rationale}`
+Roles: `journal-fit, r1, r2, r3, devils-advocate`. The editor returns only `{"decision", "rationale"}` (exactly these keys);
+`ara review decide <slug> <file>` reads it like a review file (BOM accepted, trailing text refused), copies the five
+stored reviews from disk and computes the rest.
+
+**Decision floor** (`ara/review.py` `decision_floor`), order `accept < minor < major < reject`:
+- `major` when any score is 1, or the five reviews hold 3 or more major comments in total;
+- otherwise `minor` when there is any comment, or any score is 3 or lower;
+- otherwise `accept`.
+
+`floor_reasons` holds one short line per rule that set the floor, for example `r1 search_method scored 1`,
+`3 major comments in total`, `r3 left 2 comments` or `journal-fit audience scored 3` (empty for `accept`).
+The editor may choose the floor or anything stricter; `reject` only when the floor is `major`. The rationale is
+non-empty, at most 3000 characters, and, unless the decision is `accept`, names at least one comment id of the round as a
+whole token (`r1-2`, with no letter, digit, `_` or `-` right before or after it, so `foo-r1-1` does not count).
+
+`decide` refuses:
+- while any role is missing (the Problem lists them);
+- while any review's `paper_sha256` differs from paper.md (stale: record the reviews again);
+- when a `<role>.json` no longer has the sha256 on the role's last `recorded` line in rejects.jsonl, or has no such
+  line ("review-1/<role>.json was changed after ara review record; record the review again"). An in-range edit (a
+  score, a severity) passes `validate` but would move the floor. This check and the guard rules on `review-*/`
+  (rejects.jsonl included) back each other up;
+- when a stored review fails `validate` again.
+
+`decision.md` shows the decision, the floor and its reasons, the rationale (control characters other than newline
+removed; decision.json keeps it as given) and a table of every role's scores. `decide`
+writes decision.md first, then decision.json, so decision.json never exists without its .md.
+
+`ara gate review <slug>` passes when:
+- `ara gate integrity` passes (its Problems are prefixed `integrity gate: `);
+- each `<role>.json` exists, still has the sha256 of its last `recorded` line, is current for paper.md and equals what
+  `validate` gives for it again (ts aside, compared as JSON text so `true` is not `1`);
+- decision.json exists with exactly the keys above (`round` the int 1, `ts` text), is current for paper.md, holds the
+  five stored reviews unchanged, records the floor and reasons recomputed from them, and its decision and rationale
+  follow the rules above;
+- decision.md equals the text `decide` writes for that decision.json.
+
+Because recording a review deletes the decision, a review that differs from its copy in decision.json was edited by
+hand. A valid `reject` passes: the round is complete.
 
 ### sources/manifest.json (generated)
 A JSON list of `{pdf, pdf_sha256, txt, txt_sha256}`, one entry per text file, sorted by `txt`. Written only by

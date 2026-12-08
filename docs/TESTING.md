@@ -33,6 +33,9 @@ Purpose: how we prove the harness works, the exact commands, and what must pass 
 - `ara` ↔ adapters: fixture responses taken from real API calls (trimmed), including 404 and type mismatches.
 - Gate ↔ verify-feature ↔ Stop hook: a failing gate keeps the feature not passing and blocks "done".
 - Sub-agent output ↔ schema: review JSON from fixtures validated; malformed output fails the stage.
+- Review packet ↔ Read tool: `ara review packet --out` writes `inbox/packet.json` with no line over 2000 characters,
+  on the golden fixture and on a paragraph of more than 8000 characters (`tests/py/test_review.py`); the reviewer and
+  editor agents have exactly `tools: Read` and read the packet at the path they are given (`tests/steps/ara-5.sh`).
 
 ## Mutation checks
 For every gate and guard rule: a scripted mutation (remove the rule, break the check) must make at least one

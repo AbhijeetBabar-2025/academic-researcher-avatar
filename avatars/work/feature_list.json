@@ -220,8 +220,15 @@
       "behavior": "Step 5: Review: 5 reviewer sub-agents + editor, JSON schema, decision rules. Done when: Schema tests; real run produces review-1.",
       "depends_on": "4",
       "verification": "bash tests/steps/ara-5.sh && make check",
-      "state": "not_started",
-      "evidence": []
+      "state": "passing",
+      "evidence": [
+        {
+          "at": "2026-12-07T23:53:09Z",
+          "commit": "9b8733e",
+          "command": "bash tests/steps/ara-5.sh && make check",
+          "output": "COST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 3,500 tokens (90%). Finish the current step or checkpoint progress.\nCOST: 3,165 / 3,000 tokens (105%). Cap reached: checkpoint progress and stop.\n1MB check: 0.11s"
+        }
+      ]
     },
     {
       "id": "ara-6",
