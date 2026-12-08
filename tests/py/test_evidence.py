@@ -551,7 +551,7 @@ class AttachedFullTextTest(Base):
     def test_full_text_quote_of_an_attached_search_paper_is_checked(self):
         self.paper(doi="10.1234/aaa", evidence_from="full-text")
         rows = screening.load("my-paper")
-        self.scan(["Title page doi: 10.1234/aaa", "He wrote: %s. Next." % SENT])
+        self.scan(["T\ndoi: 10.1234/aaa", "He wrote: %s. Next." % SENT])  # title T confirms the page-1 DOI
         self.assertEqual(screening.load("my-paper"), rows)
         self.assertEqual(rows[0]["origin"], "search")
         self.quotes(["Q1", "10.1234/aaa", "2", SENT, "claim"])

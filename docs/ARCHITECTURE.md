@@ -59,10 +59,11 @@ the interface a future UI uses (docs/DATABASE.md, screening.csv).
 
 `ara corpus scan` (ara/corpus.py) reads the user's PDFs in `sources/`. It identifies each PDF by title before DOI: a
 screened paper whose title is in the first 2 pages (normalised as quotes are) is that paper, and the PDF becomes its
-full text (`sources/<doi-slug>.txt` and a `sources/manifest.json` entry; no screening row, no PRISMA change). Only
-without a title match does the first DOI on page 1 count, and a screened paper's DOI there is read as a citation. Any
-other PDF becomes a `corpus` screening row. A re-scan moves rows an earlier scan wrote for screened papers to full
-text, keeping every other screening.csv row byte for byte (docs/DATABASE.md, sources/).
+full text (`sources/<doi-slug>.txt` and a `sources/manifest.json` entry; no screening row, no PRISMA change), unless
+page 1 shows another DOI. Only without a title match does the first DOI on page 1 count. When it is unclear which
+paper a PDF is, the scan reports it and changes nothing (R15). Any other PDF becomes a `corpus` screening row. A
+re-scan identifies every row an earlier scan wrote again, removes or replaces it, deletes text written under a wrong
+name, and keeps every other screening.csv row byte for byte (docs/DATABASE.md, sources/).
 
 The plan stage (`outline.md`) follows the same path: `ara template outline` writes the skeleton, the agent fills it from
 the matrix and quotes, `ara gate plan` checks it (every claim carries a `[Qn]` or a `[MATERIAL GAP: ...]` tag), and

@@ -179,8 +179,8 @@ class CorpusScanTest(unittest.TestCase):
 
     @needs_pypdf
     def test_pdf_of_a_screened_paper_is_its_full_text_not_a_new_row(self):
-        # R13: text.pdf's page 1 carries the DOI of a screened row (whose one-word title is too short to test)
-        screening.record("my-paper", "Q1", [{"doi": "10.5555/corpus-1", "title": "Other", "year": 2020}])
+        # R13: text.pdf's page 1 carries the DOI and the (short, so only confirming) title of a screened row
+        screening.record("my-paper", "Q1", [{"doi": "10.5555/corpus-1", "title": "Corpus Paper One", "year": 2020}])
         before = self.rows()
         self.drop("text.pdf")
         _, out = self.scan()
@@ -508,7 +508,7 @@ class AttachFullTextTest(unittest.TestCase):
         rows = screening.load("my-paper")
         rows[0]["title"] = "Remote work"
         screening.save("my-paper", rows)
-        self.pdf("a.pdf", ["Cited: doi: 10.5465/annals.2017.0033\n" + self.S1[1], "more"])
+        self.pdf("a.pdf", [self.S1[1], "References\ndoi: 10.5465/annals.2017.0033"])
         out = self.scan()
         self.assertIn("a.pdf: full text for 10.5555/s-1", out)
         self.assertEqual(len(screening.load("my-paper")), 1)
@@ -551,18 +551,18 @@ class AttachFullTextTest(unittest.TestCase):
         self.assertEqual((row["doi"], row["reason_code"]), ("", "NO_DOI"))
         self.assertIn("a.pdf: excluded (NO_DOI)", out)
 
-    def test_first_page_doi_of_a_screened_paper_without_its_title_is_a_citation(self):
+    def test_first_page_doi_of_a_screened_paper_without_its_title_changes_nothing(self):
+        # I2, R15: it may be the paper with its title garbled, or a paper citing it: report, add no row, write no text
         self.screened(self.S1)
+        sha = self.csv_sha()
         self.pdf("a.pdf", ["Another paper entirely\nsee doi: 10.5555/s-1"])
         out = self.scan()
-        rows = screening.load("my-paper")
-        self.assertEqual(len(rows), 2)
-        self.assertEqual((rows[1]["origin"], rows[1]["doi"], rows[1]["reason_code"]), ("corpus", "", "NO_DOI"))
-        self.assertIn("10.5555/s-1", rows[1]["note"])
-        self.assertNotIn("full text for", out)
-        self.assertFalse(os.path.exists(os.path.join(self.src, "10-5555-s-1.txt")))
+        self.assertEqual(self.csv_sha(), sha)
+        self.assertIn("a.pdf: page 1 shows 10.5555/s-1, a screened paper, but its title was not found; not attached",
+                      out)
+        self.assertEqual(sorted(os.listdir(self.src)), ["a.pdf"])
 
-    def test_first_page_doi_attaches_when_the_screened_title_is_too_short_to_test(self):
+    def test_first_page_doi_attaches_when_a_short_screened_title_confirms_it(self):
         self.screened(("10.5555/s-9", "Telework"))
         self.pdf("a.pdf", ["Telework\ndoi: 10.5555/s-9"])
         out = self.scan()
@@ -643,6 +643,164 @@ class AttachFullTextTest(unittest.TestCase):
         rows = screening.load("my-paper")
         self.assertEqual([(r["doi"], r["decision"]) for r in rows], [("10.5555/s-1", "include"), ("10.9999/own-1", "")])
         self.assertTrue(os.path.exists(os.path.join(self.src, "10-9999-own-1.txt")))
+
+    # I1, R15: one title match attaches only when page 1 shows no DOI or that paper's own DOI
+    def assert_untouched(self, name, out, title_doi, shown):
+        self.assertIn("%s: title matches %s but page 1 shows %s; not attached" % (name, title_doi, shown), out)
+        self.assertEqual(sorted(os.listdir(self.src)), [name])
+
+    def test_title_phrase_in_an_unscreened_abstract_attaches_nothing(self):
+        self.screened(("10.5555/s-1", "Remote work and productivity"))
+        sha = self.csv_sha()
+        self.pdf("x.pdf", ["An unscreened study\ndoi: 10.9999/x-1\nAbstract: we ask whether remote work and "
+                           "productivity rise together."])
+        out = self.scan()
+        self.assertEqual(self.csv_sha(), sha)
+        self.assert_untouched("x.pdf", out, "10.5555/s-1", "10.9999/x-1")
+
+    def test_correction_notice_with_its_own_doi_attaches_nothing(self):
+        self.screened(self.S2)
+        sha = self.csv_sha()
+        self.pdf("erratum.pdf", ["Correction to: " + self.S2[1] + "\ndoi: 10.9999/corr-1"])
+        out = self.scan()
+        self.assertEqual(self.csv_sha(), sha)
+        self.assert_untouched("erratum.pdf", out, "10.5555/s-2", "10.9999/corr-1")
+
+    def test_commentary_citing_the_title_on_page_two_attaches_nothing(self):
+        self.screened(self.S2)
+        sha = self.csv_sha()
+        self.pdf("comment.pdf", ["A short commentary\ndoi: 10.9999/com-1", "References\nSmith (2020). " + self.S2[1]])
+        out = self.scan()
+        self.assertEqual(self.csv_sha(), sha)
+        self.assert_untouched("comment.pdf", out, "10.5555/s-2", "10.9999/com-1")
+
+    def test_page_one_doi_of_another_screened_paper_attaches_nothing(self):
+        self.screened(self.S1, self.S2)
+        self.pdf("a.pdf", [self.S1[1] + "\ndoi: 10.5555/s-2"])
+        out = self.scan()
+        self.assert_untouched("a.pdf", out, "10.5555/s-1", "10.5555/s-2")
+
+    # I2: catalogue titles carry markup the PDF does not print
+    def test_html_markup_entities_and_ampersand_do_not_block_a_title_match(self):
+        self.screened(("10.5555/s-5", "<i>Remote</i> work &amp; employee wellbeing in CO<sub>2</sub> firms"),
+                      ("10.5555/s-6", "Hybrid schedules & team trust across three countries"))
+        self.pdf("a.pdf", ["Remote work & employee wellbeing in CO2 firms\ndoi: 10.5555/s-5"])
+        self.pdf("b.pdf", ["Hybrid schedules and team trust across three countries"])
+        out = self.scan()
+        self.assertIn("a.pdf: full text for 10.5555/s-5", out)
+        self.assertIn("b.pdf: full text for 10.5555/s-6", out)
+        self.assertEqual(len(screening.load("my-paper")), 2)
+
+    # I3: every row an earlier scan wrote is identified again; wrong-name text never stays trusted
+    def old_row(self, name, doi="", decision="", code="", note=None):
+        return {"doi": doi, "title": name, "year": "", "origin": "corpus", "query_id": "", "decision": decision,
+                "reason_code": code, "note": note or "file=" + name}
+
+    def old_text(self, name, txt):
+        with open(os.path.join(self.src, txt), "w", encoding="utf-8") as f:
+            f.write("\f".join(self.pages[name]))
+        corpus.record_source("my-paper", name, txt)
+
+    def assert_untrusted(self, txt):
+        from ara import evidence
+        self.assertFalse(os.path.exists(os.path.join(self.src, txt)))
+        self.assertNotIn(txt, [e["txt"] for e in corpus.load_manifest("my-paper")])
+        self.assertIsNotNone(evidence._source_problem("my-paper", txt[:-4], os.path.join(self.src, txt)))
+
+    def test_old_wrong_doi_row_whose_pdf_is_now_ambiguous_is_removed_with_its_text(self):
+        self.screened(self.S1, self.S2)
+        sha = self.csv_sha()
+        self.pdf("b.pdf", [self.S1[1] + "\n" + self.S2[1], "References doi: 10.5465/annals.2017.0033"])
+        screening.save("my-paper", screening.load("my-paper") + [self.old_row("b.pdf", "10.5465/annals.2017.0033")])
+        self.old_text("b.pdf", "10-5465-annals-2017-0033.txt")
+        out = self.scan()
+        self.assertEqual(self.csv_sha(), sha)
+        self.assertIn("b.pdf: not attached", out)
+        self.assertIn("10-5465-annals-2017-0033.txt: removed", out)
+        self.assert_untrusted("10-5465-annals-2017-0033.txt")
+        self.assertIn("1 earlier rows removed", out)
+
+    def test_second_pdf_with_an_old_wrong_doi_row_loses_row_and_text(self):
+        self.screened(self.S1)
+        sha = self.csv_sha()
+        self.pdf("a.pdf", [self.S1[1] + "\ndoi: 10.5555/s-1"])
+        self.pdf("b.pdf", [self.S1[1], "References doi: 10.5465/annals.2017.0033"])
+        screening.save("my-paper", screening.load("my-paper") + [
+            self.old_row("a.pdf", "10.5555/s-1", "duplicate", "DUPLICATE", "same paper as 10.5555/s-1; file=a.pdf"),
+            self.old_row("b.pdf", "10.5465/annals.2017.0033")])
+        self.old_text("b.pdf", "10-5465-annals-2017-0033.txt")
+        out = self.scan()
+        self.assertEqual(self.csv_sha(), sha)
+        self.assertIn("b.pdf: same paper as 10.5555/s-1, whose full text is a.pdf: not attached", out)
+        self.assert_untrusted("10-5465-annals-2017-0033.txt")
+        self.assertEqual([e["pdf"] for e in self.manifest()], ["a.pdf"])
+
+    def test_old_undecided_row_under_a_doi_not_on_page_one_is_read_again(self):
+        self.pdf("b.pdf", ["An unscreened paper\ndoi: 10.9999/own-2", "References doi: 10.5465/annals.2017.0033"])
+        screening.save("my-paper", [self.old_row("b.pdf", "10.5465/annals.2017.0033")])
+        self.old_text("b.pdf", "10-5465-annals-2017-0033.txt")
+        self.scan()
+        (row,) = screening.load("my-paper")
+        self.assertEqual((row["doi"], row["decision"], row["note"]), ("10.9999/own-2", "", "file=b.pdf"))
+        self.assert_untrusted("10-5465-annals-2017-0033.txt")
+        self.assertEqual([(e["pdf"], e["txt"]) for e in self.manifest()], [("b.pdf", "10-9999-own-2.txt")])
+
+    def test_no_doi_row_with_a_note_the_user_wrote_is_left_alone(self):
+        self.screened(self.S3)
+        self.pdf("content.pdf", [self.S3[1]])
+        screening.save("my-paper", screening.load("my-paper") + [
+            self.old_row("content.pdf", "", "exclude", "NO_DOI", "checked by me: preprint; file=content.pdf")])
+        sha = self.csv_sha()
+        self.scan()
+        self.assertEqual(self.csv_sha(), sha)
+
+    def test_real_run_shape_migrates_to_the_pre_scan_bytes(self):
+        """21 duplicate rows, 2 rows under reference-list DOIs (with text), 1 NO_DOI manuscript (with text)."""
+        papers = [("10.5555/r-%d" % i, "Telework study number %d of employee outcomes" % i) for i in range(30)]
+        self.screened(*papers)
+        sha = self.csv_sha()
+        old = []
+        for i in range(21):
+            name = "dup%02d.pdf" % i
+            self.pdf(name, [papers[i][1] + "\ndoi: " + papers[i][0], "References doi: 10.9999/ref-%d" % i])
+            old.append(self.old_row(name, papers[i][0], "duplicate", "DUPLICATE",
+                                    "same paper as %s; file=%s" % (papers[i][0], name)))
+        for i, ref in ((21, "10.5465/annals.2017.0033"), (22, "10.3390/ijerph20095736")):
+            name = "cited%d.pdf" % i
+            self.pdf(name, ["Accepted manuscript\n" + papers[i][1], "References doi: " + ref])
+            old.append(self.old_row(name, ref))
+        self.pdf("content.pdf", ["Author manuscript\n" + papers[23][1], "body"])
+        old.append(self.old_row("content.pdf", "", "exclude", "NO_DOI",
+                                "no DOI found in the text; add it to screening.csv by hand; file=content.pdf"))
+        screening.save("my-paper", screening.load("my-paper") + old)
+        self.old_text("cited21.pdf", "10-5465-annals-2017-0033.txt")
+        self.old_text("cited22.pdf", "10-3390-ijerph20095736.txt")
+        self.old_text("content.pdf", "content.txt")
+        out = self.scan()
+        self.assertEqual(self.csv_sha(), sha, out)
+        self.assertIn("0 new rows", out)
+        self.assertIn("24 earlier rows removed", out)
+        for txt in ("10-5465-annals-2017-0033.txt", "10-3390-ijerph20095736.txt", "content.txt"):
+            self.assert_untrusted(txt)
+        self.assertEqual(sorted(e["txt"] for e in self.manifest()),
+                         sorted(corpus._doi_slug(d) + ".txt" for d, _ in papers[:24]))
+        out = self.scan()
+        self.assertEqual(self.csv_sha(), sha)
+        self.assertIn("0 new rows, 24 PDFs already recorded, 0 text files written to sources/, 0 earlier rows removed",
+                      out)
+
+    def test_stale_entry_naming_a_pdf_never_deletes_it(self):
+        self.screened(self.S1)
+        self.pdf("a.pdf", [self.S1[1]])
+        self.pdf("victim.pdf", ["Victim paper\ndoi: 10.9999/v-1"])
+        screening.save("my-paper", screening.load("my-paper") + [
+            self.old_row("a.pdf", "10.5555/s-1", "duplicate", "DUPLICATE", "same paper as 10.5555/s-1; file=a.pdf")])
+        with open(os.path.join(self.src, "manifest.json"), "w", encoding="utf-8") as f:
+            json.dump([{"pdf": "a.pdf", "pdf_sha256": "x", "txt": "victim.pdf",
+                        "txt_sha256": hashlib.sha256(b"%PDF-1.4 victim.pdf").hexdigest()}], f)
+        self.scan()
+        self.assertTrue(os.path.exists(os.path.join(self.src, "victim.pdf")))
+        self.assertNotIn("victim.pdf", [e["txt"] for e in self.manifest()])
 
     def test_user_decided_corpus_row_is_left_alone(self):
         self.screened(self.S1)
