@@ -440,7 +440,7 @@ review that differs from its copy in decision.json was edited by hand. A valid `
 keys and types above holds `reject`, `ara review record`, `ara review decide` and the revise and finalize gates give
 only the Problem `run <slug> ended: the editor rejected the paper in round N` (`ara/decided.py` `rejected`).
 
-### review-N/paper.md (written by `ara review decide`, or by `ara revise start` for an older round)
+### review-N/paper.md (written by `ara review decide`, or by `ara revise start` or `--final` for an older round)
 A byte copy of the paper.md the round-N decision judged: its sha256 equals `decision.json` `paper_sha256`
 (`ara/decided.py` `snapshot_path`, `write_snapshot`). Every revise delta compares against it, so the delta does not
 depend on what paper.md held at any other time. It is inside `review-*/`, so the guard rule on that folder protects it.
@@ -449,7 +449,9 @@ paper.md still has the decided sha256, and restores a copy that differs the same
 `WARNING review-N/paper.md differed ... and was replaced` line (`replaced: true` with `--json`), since only a change
 outside ara can make the copy differ. Once paper.md has changed, start
 refuses, naming `review-N/paper.md` and the decided sha256: put paper.md back to that version, run start, then redo the
-edits. The reviews and the decision are never re-run for it.
+edits. The reviews and the decision are never re-run for it. A round 1 accepted before decide kept the copy has no
+start (start refuses an accept), so `ara integrity <slug> --final` writes a missing final-round copy the same way
+(`ara/gate2.py` `_freeze`); once paper.md has changed it refuses with the same put-back FIX, naming `--final`.
 
 ### inbox/response-N.json (written by the main agent)
 `{"round": N, "entries": [...]}`, exactly these keys, `round` the current revise round (an int; 1 until round 2 exists),

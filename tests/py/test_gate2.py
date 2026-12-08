@@ -4,7 +4,7 @@ import json
 import os
 import unittest
 
-from ara import gate2, gates, integrity, paper, paths, revise
+from ara import decided, gate2, gates, integrity, paper, paths, revise
 from ara.util import Problem
 from tests.fixtures import rounds
 from tests.fixtures.draft import write_paper
@@ -121,6 +121,34 @@ class FinalTest(Gate2Case):
         self.assertEqual(code, 1, out)
         self.assertIn("content is frozen", out)
         self.assertIn("Conclusion ¶3", out)
+        self.no_report2()
+
+    def test_final_backfills_copy_for_m5_accept(self):
+        # round 1 accepted before decide kept the copy (milestone 5): revise start refuses accept, so --final saves it
+        self.accepted()
+        snap = decided.snapshot_path(SLUG, 1)
+        os.remove(snap)
+        before = self.bytes_of("paper.md")
+        code, out = self.final()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.report2()["verdict"], "PASS")
+        self.assertEqual(self.bytes_of("paper.md"), before)
+        self.assertEqual(integrity._sha_file(snap), revise._decision(SLUG, 1)["paper_sha256"])
+        self.assertEqual(revise.state(SLUG)["next"], "done")
+
+    def test_final_m5_accept_after_paper_edit(self):
+        self.accepted()
+        snap = decided.snapshot_path(SLUG, 1)
+        os.remove(snap)
+        self.edit(SATISFIED, "greater job satisfaction")
+        code, out = self.final()
+        self.assertEqual(code, 1, out)
+        self.assertIn("paper.md has changed since the decision", out)
+        self.assertIn("put paper.md back", out)
+        self.assertIn("ara integrity my-paper --final", out)
+        self.assertNotIn("changed outside ara", out)
+        self.assertNotIn("revise start", out)
+        self.assertFalse(os.path.exists(snap))
         self.no_report2()
 
     def test_final_stop_after_3(self):

@@ -42,10 +42,19 @@ def _final_state(slug):
 
 def _freeze(slug, st):
     """The freeze Problems of paper.md against review-K/paper.md, K the final round, once that copy is still the paper
-    the round-K decision judged."""
+    the round-K decision judged. A missing copy is saved from paper.md while paper.md is still the decided paper: a
+    round 1 accepted before decide kept the copy (milestone 5) has no revise start to save it."""
     k = st["round"]
     data = revise._decision(slug, k)
     copy = revise.final_copy(slug)
+    if data is not None and copy is not None and not os.path.isfile(copy):
+        try:
+            decided.keep_snapshot(slug, k, data["paper_sha256"], backfill=True)
+        except Problem as p:
+            return [Problem(p.what, p.why, "put paper.md back to the version the editor decided on (sha256 %s), for "
+                            "example by undoing the edits made since; run python3 -m ara integrity %s --final to "
+                            "save the copy; then make the edits again within the content freeze"
+                            % (data["paper_sha256"], slug))]
     if data is None or copy is None or integrity._sha_file(copy) != data["paper_sha256"]:
         return [Problem("review-%d/paper.md of %s is missing or differs from the paper the round-%d decision judged"
                         % (k, slug, k), "the content freeze compares paper.md with the paper the final decision "
