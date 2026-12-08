@@ -35,7 +35,8 @@ Purpose: how we prove the harness works, the exact commands, and what must pass 
 - Sub-agent output ↔ schema: review JSON from fixtures validated; malformed output fails the stage.
 - Review packet ↔ Read tool: `ara review packet --out` writes `inbox/packet.json` with no line over 2000 characters,
   on the golden fixture and on a paragraph of more than 8000 characters (`tests/py/test_review.py`); the reviewer and
-  editor agents have exactly `tools: Read` and read the packet at the path they are given (`tests/steps/ara-5.sh`).
+  editor agents have exactly `tools: Read` and read the packet at the path they are given (`tests/steps/ara-5.sh`),
+  and in round 2 the reviewers judge the packet's `previous` and the editor reads `response-1.md` (`tests/steps/ara-6.sh`).
 
 ## Mutation checks
 For every gate and guard rule: a scripted mutation (remove the rule, break the check) must make at least one

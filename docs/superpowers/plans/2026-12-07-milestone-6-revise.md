@@ -513,8 +513,9 @@ content when round 2 is still major, and passes the run only through integrity g
 
 - [ ] **Step 1: Ask the user first, and do nothing else until they answer.**
   - **Full text or abstracts only?** Full text means the user puts PDFs in `sources/` and runs `ara corpus scan`;
-    `matrix.csv` and `quotes.csv` change; the user reapproves research and plan in their own terminal; gate 1 runs
-    again.
+    `matrix.csv` and `quotes.csv` change; the user reapproves research and plan in their own terminal (after `ara gate research` and `ara gate plan`
+    pass). Gate 1 is not re-run (ruling R10: `ara integrity` is refused once round 1 is decided); after the
+    reapprovals the gates pass again, and integrity gate 2 (`--final`) re-checks the paper against the new evidence.
   - **Abstracts only** keeps the approvals. The method paragraph then says so, and comments that need full-text
     evidence are declined with that reason.
 
