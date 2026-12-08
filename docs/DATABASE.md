@@ -330,8 +330,9 @@ mistyped path): the reviewer's output was not at fault. When a role
 has 2 refusals since its last successful record, `record` prints `STOP: <role> review was refused twice; ask the user`
 on stdout (as the integrity STOP line) after the Problem.
 
-`ara review status <slug> [--json]` gives `{round, roles: {role: recorded|missing}, decision, floor}`; `decision` and
-`floor` are read from a stored `decision.json` (null without one).
+`ara review status <slug> [--json]` gives `{round, roles: {role: recorded|missing}, decision, floor, dir, packet}`;
+`decision` and `floor` are read from a stored `decision.json` (null without one); `dir` (the round's folder) and `packet`
+(`inbox/packet.json`) are absolute paths, printed as `folder:` and `packet:` lines without `--json`.
 
 ### review-N/decision.json and decision.md (written only by `ara review decide`)
 `{round, decision: accept|minor|major|reject, ts, paper_sha256, floor, floor_reasons: [text], reviews: [<stored review> x5 in role order], rationale}`
@@ -339,7 +340,7 @@ Roles: `journal-fit, r1, r2, r3, devils-advocate`. The editor returns only `{"de
 `ara review decide <slug> <file>` reads it like a review file (BOM accepted, trailing text refused), copies the five
 stored reviews from disk and computes the rest.
 
-**Decision floor** (`ara/review.py` `decision_floor`), order `accept < minor < major < reject`:
+**Decision floor** (`ara/decision.py` `decision_floor`), order `accept < minor < major < reject`:
 - `major` when any score is 1, or the five reviews hold 3 or more major comments in total;
 - otherwise `minor` when there is any comment, or any score is 3 or lower;
 - otherwise `accept`.
@@ -373,7 +374,9 @@ writes decision.md first, then decision.json, so decision.json never exists with
 - decision.md equals the text `decide` writes for that decision.json.
 
 Because recording a review deletes the decision, a review that differs from its copy in decision.json was edited by
-hand. A valid `reject` passes: the round is complete.
+hand. A valid `reject` passes: the round is complete, and it ends the run. Once any `review-N/decision.json` with the
+keys and types above holds `reject`, `ara review record`, `ara review decide` and the revise and finalize gates give
+only the Problem `run <slug> ended: the editor rejected the paper in round N` (`ara/decision.py` `rejected`).
 
 ### sources/manifest.json (generated)
 A JSON list of `{pdf, pdf_sha256, txt, txt_sha256}`, one entry per text file, sorted by `txt`. Written only by

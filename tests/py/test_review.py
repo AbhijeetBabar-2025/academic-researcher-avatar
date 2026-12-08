@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from ara import cli, integrity, paper, review
+from ara import cli, decision, integrity, paper, review
 from ara.util import Problem
 from tests.fixtures.draft import record_all, write_paper
 from tests.fixtures.integrity import make_golden
@@ -23,7 +23,8 @@ def fixture(role):
         return json.load(f)
 
 
-class ReviewTest(unittest.TestCase):
+class ReviewCase(unittest.TestCase):
+    """The golden run with integrity gate 1 passed, and helpers; tests/py/test_decision.py uses it too. No tests."""
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -65,6 +66,39 @@ class ReviewTest(unittest.TestCase):
         change(data)
         return data
 
+    def stored(self, role):
+        with open(os.path.join(self.rdir, role + ".json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    # editor decision
+    def record_round(self, change=None):
+        for role in review.ROLES:
+            data = fixture(role)
+            if change:
+                change(role, data)
+            self.record(role, data)
+
+    def editor(self, choice, rationale="Address r1-1 and devils-advocate-1 first.", raw=None):
+        path = os.path.join(self.inbox, "editor.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(raw if raw is not None else json.dumps({"decision": choice, "rationale": rationale}))
+        return path
+
+    def decide(self, choice, rationale="Address r1-1 and devils-advocate-1 first.", raw=None):
+        return decision.decide(SLUG, self.editor(choice, rationale, raw))
+
+    def decide_refused(self, choice, rationale="Address r1-1 and devils-advocate-1 first.", raw=None):
+        with self.assertRaises(Problem) as cm:
+            self.decide(choice, rationale, raw)
+        self.assertFalse(os.path.exists(os.path.join(self.rdir, "decision.json")))
+        return cm.exception
+
+    def decision_data(self):
+        with open(os.path.join(self.rdir, "decision.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+
+class ReviewTest(ReviewCase):
     # fixtures record
     def test_every_fixture_records(self):
         with open(paper.path(SLUG), "rb") as f:
@@ -80,10 +114,6 @@ class ReviewTest(unittest.TestCase):
                 self.assertEqual(json.load(f), stored)
             self.assertTrue(os.path.isfile(os.path.join(self.rdir, role + ".md")))
         self.assertEqual([c["id"] for c in self.stored("r1")["comments"]], ["r1-1", "r1-2", "r1-3"])
-
-    def stored(self, role):
-        with open(os.path.join(self.rdir, role + ".json"), encoding="utf-8") as f:
-            return json.load(f)
 
     def test_stored_markdown(self):
         self.record("r1")
@@ -106,13 +136,27 @@ class ReviewTest(unittest.TestCase):
         st = json.loads(out)
         self.assertEqual(st, {"round": 1, "roles": {"journal-fit": "missing", "r1": "missing", "r2": "recorded",
                                                     "r3": "missing", "devils-advocate": "missing"},
-                              "decision": None, "floor": None})
+                              "decision": None, "floor": None, "dir": self.rdir,
+                              "packet": os.path.join(self.inbox, "packet.json")})
         code, out, err = self.cli("review", "status", SLUG)
         self.assertEqual(code, 0, err)
         lines = out.splitlines()
         for role in review.ROLES:
             self.assertTrue(any(ln.split()[:1] == [role] for ln in lines), out)
         self.assertTrue(any(ln.split()[:2] == ["r2", "recorded"] for ln in lines), out)
+
+    def test_status_prints_folder_and_packet(self):
+        # a resumed session finds the round's files from status alone, with nothing taken from the conversation
+        packet = os.path.join(self.d, "inbox", "packet.json")
+        code, out, err = self.cli("review", "status", SLUG)
+        self.assertEqual(code, 0, err)
+        self.assertIn("folder: %s\n" % self.rdir, out)
+        self.assertIn("packet: %s\n" % packet, out)
+        code, out, err = self.cli("review", "status", SLUG, "--json")
+        self.assertEqual(code, 0, err)
+        st = json.loads(out)
+        self.assertEqual((st["dir"], st["packet"]), (self.rdir, packet))
+        self.assertTrue(os.path.isabs(st["dir"]) and os.path.isabs(st["packet"]))
 
     def test_status_reads_stored_decision(self):
         os.makedirs(self.rdir)
@@ -320,9 +364,10 @@ class ReviewTest(unittest.TestCase):
         with open(os.path.join(self.rdir, "r1.md"), encoding="utf-8") as f:
             self.assertIn("Fix this[2J]0;owned31m now", f.read())
         with open(os.path.join(self.rdir, "decision.md"), encoding="utf-8") as f:
-            self.assertIn("First line r1-1.[2J]0;owned31m\nSecond line devils-advocate-1.", f.read())
+            # the \r that ends esc becomes a space
+            self.assertIn("First line r1-1.[2J]0;owned31m \nSecond line devils-advocate-1.", f.read())
         self.assertEqual(self.decision_data()["rationale"], rationale)  # decision.json keeps it as given
-        self.assertEqual(review.gate(SLUG), [])
+        self.assertEqual(decision.gate(SLUG), [])
 
     # packet and locations
     def test_packet(self):
@@ -419,407 +464,6 @@ class ReviewTest(unittest.TestCase):
         with self.assertRaises(Problem) as cm:
             review.packet(SLUG)
         self.assertIn("matrix.csv", cm.exception.what)
-
-
-    # editor decision
-    def record_round(self, change=None):
-        for role in review.ROLES:
-            data = fixture(role)
-            if change:
-                change(role, data)
-            self.record(role, data)
-
-    def editor(self, decision, rationale="Address r1-1 and devils-advocate-1 first.", raw=None):
-        path = os.path.join(self.inbox, "editor.json")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(raw if raw is not None else json.dumps({"decision": decision, "rationale": rationale}))
-        return path
-
-    def decide(self, decision, rationale="Address r1-1 and devils-advocate-1 first.", raw=None):
-        return review.decide(SLUG, self.editor(decision, rationale, raw))
-
-    def decide_refused(self, decision, rationale="Address r1-1 and devils-advocate-1 first.", raw=None):
-        with self.assertRaises(Problem) as cm:
-            self.decide(decision, rationale, raw)
-        self.assertFalse(os.path.exists(os.path.join(self.rdir, "decision.json")))
-        return cm.exception
-
-    def test_golden_round_floor_is_minor(self):
-        self.record_round()
-        reviews = [self.stored(r) for r in review.ROLES]
-        floor, reasons = review.decision_floor(reviews)
-        self.assertEqual(floor, "minor")
-        self.assertIn("r1 left 3 comments", reasons)
-        self.assertIn("journal-fit left 1 comment", reasons)
-        self.assertIn("journal-fit contribution scored 3", reasons)
-
-    def test_decide_refuses_accept_over_minor_floor(self):
-        self.record_round()
-        p = self.decide_refused("accept", "Fine as it is.")
-        self.assertIn("minor", p.what)
-        self.assertIn("r1 left 3 comments", p.what + p.why)
-
-    def test_decide_refuses_reject_over_minor_floor(self):
-        self.record_round()
-        p = self.decide_refused("reject")
-        self.assertIn("reject", p.what)
-        self.assertIn("major", p.what + p.why)
-
-    def test_decide_allows_major_over_minor_floor(self):
-        self.record_round()
-        with open(paper.path(SLUG), "rb") as f:
-            sha = hashlib.sha256(f.read()).hexdigest()
-        out = self.decide("major", "Major: r1-1 and devils-advocate-1 need new evidence.")
-        with open(os.path.join(self.rdir, "decision.json"), encoding="utf-8") as f:
-            stored = json.load(f)
-        self.assertEqual(stored, out)
-        self.assertEqual(list(stored), ["round", "decision", "ts", "paper_sha256", "floor", "floor_reasons", "reviews",
-                                        "rationale"])
-        self.assertEqual((stored["round"], stored["decision"], stored["floor"]), (1, "major", "minor"))
-        self.assertEqual(stored["paper_sha256"], sha)
-        self.assertEqual(stored["reviews"], [self.stored(r) for r in review.ROLES])
-        self.assertIn("r1 left 3 comments", stored["floor_reasons"])
-        self.assertEqual(stored["rationale"], "Major: r1-1 and devils-advocate-1 need new evidence.")
-        self.assertEqual((review.status(SLUG)["decision"], review.status(SLUG)["floor"]), ("major", "minor"))
-        with open(os.path.join(self.rdir, "decision.md"), encoding="utf-8") as f:
-            md = f.read()
-        self.assertIn("major", md.splitlines()[0])
-        self.assertIn("- r1 left 3 comments", md)
-        self.assertIn("Major: r1-1 and devils-advocate-1 need new evidence.", md)
-        self.assertIn("| r1 | search_method | 3 |", md)
-        self.assertIn("| devils-advocate | overreach | 3 |", md)
-        self.assertLess(md.index("r1 left 3 comments"), md.index("Major: r1-1"))
-        self.assertLess(md.index("Major: r1-1"), md.index("| r1 | search_method"))
-
-    def test_decide_minor_on_the_floor(self):
-        self.record_round()
-        self.assertEqual(self.decide("minor")["decision"], "minor")
-
-    def test_decide_refuses_rationale_without_comment_id(self):
-        self.record_round()
-        p = self.decide_refused("minor", "Several small fixes are needed.")
-        self.assertIn("comment id", p.what)
-        self.decide_refused("minor", "Fix r1-9 first.")  # no such comment
-        self.decide_refused("minor", "Fix xr1-1 and r1-1x first.")  # not whole tokens
-        self.assertEqual(self.decide("minor", "Fix r1-3.")["decision"], "minor")
-
-    def test_accept_needs_no_comment_id(self):
-        def clean(role, data):
-            data["comments"] = []
-            data["scores"] = {c: 4 for c in data["scores"]}
-        self.record_round(clean)
-        out = self.decide("accept", "All five reviewers are satisfied.")
-        self.assertEqual((out["decision"], out["floor"], out["floor_reasons"]), ("accept", "accept", []))
-
-    def test_decide_refuses_bad_editor_json(self):
-        self.record_round()
-        self.decide_refused(None, raw="not json")
-        self.decide_refused(None, raw=json.dumps({"decision": "minor", "rationale": "r1-1", "extra": 1}))
-        self.assertIn("decision", self.decide_refused("revise", "r1-1").what)
-        self.assertIn("rationale", self.decide_refused("minor", "  ").what)
-        self.assertIn("3001", self.decide_refused("minor", "r1-1 " + "a" * 2996).what)
-        self.assertIn("rationale", self.decide_refused(None, raw=json.dumps({"decision": "minor",
-                                                                             "rationale": ["r1-1"]})).what)
-
-    def test_decide_refuses_missing_roles(self):
-        for role in ("journal-fit", "r1", "r2"):
-            self.record(role)
-        p = self.decide_refused("minor")
-        self.assertIn("r3", p.what)
-        self.assertIn("devils-advocate", p.what)
-
-    def test_decide_refuses_stale_reviews(self):
-        self.record_round()
-        self.edit_paper()
-        p = self.decide_refused("minor")
-        self.assertIn("stale", p.what)
-        self.assertIn("record", p.fix)
-
-    def test_decide_refuses_reject_unless_floor_major_and_allows_it_then(self):
-        self.record_round(lambda role, d: d["scores"].update(search_method=1) if role == "r1" else None)
-        out = self.decide("reject", "Reject: r1-1 shows the search cannot be reproduced.")
-        self.assertEqual((out["decision"], out["floor"]), ("reject", "major"))
-        self.assertEqual(out["floor_reasons"], ["r1 search_method scored 1"])
-        self.assertEqual(review.gate(SLUG), [])  # a valid reject completes the round
-
-    def test_cli_decide(self):
-        self.record_round()
-        code, out, err = self.cli("review", "decide", SLUG, self.editor("minor"))
-        self.assertEqual(code, 0, err)
-        self.assertIn("minor", out)
-        self.assertIn("decision.md", out)
-        code, out, err = self.cli("review", "decide", SLUG, self.editor("accept", "ok"))
-        self.assertEqual(code, 1)
-        self.assertIn("WHAT:", err)
-
-    # gate review
-    def edit_paper(self):
-        with open(paper.path(SLUG), encoding="utf-8") as f:
-            text = f.read()
-        write_paper(SLUG, text.replace("new employees", "newer employees", 1))
-
-    def golden_round(self):
-        self.record_round()
-        self.decide("minor")
-
-    def whats(self):
-        return [p.what for p in review.gate(SLUG)]
-
-    def test_gate_golden_round_passes(self):
-        self.golden_round()
-        self.assertEqual(review.gate(SLUG), [])
-        code, out, err = self.cli("gate", "review", SLUG)
-        self.assertEqual(code, 0, err)
-        self.assertIn("gate review passed", out)
-
-    def test_gate_missing_role(self):
-        self.golden_round()
-        os.remove(os.path.join(self.rdir, "r3.json"))
-        whats = self.whats()
-        self.assertTrue(any("r3" in w and "missing" in w for w in whats), whats)
-        self.assertEqual(self.cli("gate", "review", SLUG)[0], 1)
-
-    def rewrite(self, role, change, resign=False):
-        """Hand-edit review-1/<role>.json; with resign, also forge a matching recorded line in rejects.jsonl."""
-        data = self.stored(role)
-        change(data)
-        path = os.path.join(self.rdir, role + ".json")
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f)
-        if resign:
-            with open(path, "rb") as f:
-                sha = hashlib.sha256(f.read()).hexdigest()
-            with open(os.path.join(self.rdir, "rejects.jsonl"), "a", encoding="utf-8") as f:
-                line = {"ts": "2026-12-07T00:00:00Z", "role": role, "recorded": True, "sha256": sha}
-                f.write(json.dumps(line) + "\n")
-
-    def changed_msg(self, role):
-        return "review-1/%s.json was changed after `ara review record`; record the review again" % role
-
-    def test_record_logs_the_sha256_of_the_stored_review(self):
-        self.record("r1")
-        with open(os.path.join(self.rdir, "r1.json"), "rb") as f:
-            sha = hashlib.sha256(f.read()).hexdigest()
-        with open(os.path.join(self.rdir, "rejects.jsonl"), encoding="utf-8") as f:
-            last = json.loads(f.read().splitlines()[-1])
-        self.assertEqual((last["role"], last["recorded"], last["sha256"]), ("r1", True, sha))
-
-    def test_decide_refuses_review_edited_after_record(self):
-        self.record_round()
-        self.rewrite("r1", lambda d: d["comments"][0].update(severity="minor"))
-        p = self.decide_refused("minor")
-        self.assertIn(self.changed_msg("r1"), p.what)
-
-    def test_gate_review_edited_after_decide(self):
-        self.golden_round()
-        self.rewrite("r1", lambda d: d["comments"][0].update(severity="minor"))
-        self.assertTrue(any(self.changed_msg("r1") in w for w in self.whats()), self.whats())
-
-    def test_missing_recorded_line_is_refused(self):
-        self.record_round()
-        path = os.path.join(self.rdir, "rejects.jsonl")
-        with open(path, encoding="utf-8") as f:
-            lines = [ln for ln in f.read().splitlines() if json.loads(ln).get("role") != "r2"]
-        with open(path, "w", encoding="utf-8") as f:
-            f.write("\n".join(lines) + "\n")
-        self.assertIn(self.changed_msg("r2"), self.decide_refused("minor").what)
-        self.assertTrue(any(self.changed_msg("r2") in w for w in self.whats()))
-
-    def test_torn_or_undecodable_rejects_line_does_not_block_the_round(self):
-        for role in review.ROLES[:2]:
-            self.record(role)
-        with open(os.path.join(self.rdir, "rejects.jsonl"), "ab") as f:
-            f.write('{"role": "r2", "what": "comment 1 names Intro ¶'.encode("utf-8")[:-1])  # torn inside ¶
-        bad = self.put("r2", None, raw="not json")
-        code, out, err = self.cli("review", "record", SLUG, "r2", bad)
-        self.assertEqual(code, 1)
-        self.assertNotIn("Traceback", err)
-        self.assertEqual(review.rejects(SLUG, "r2"), 1)  # the torn line is skipped, the new refusal counts
-        with open(os.path.join(self.rdir, "rejects.jsonl"), "ab") as f:
-            f.write(b'{"role": "r3", "what": "\xff\xfe"}\n')  # a whole line that is not UTF-8
-        for role in review.ROLES[2:]:
-            self.record(role)
-        self.assertEqual(review.rejects(SLUG, "r2"), 0)
-        self.decide("minor")
-        self.assertEqual(review.gate(SLUG), [])
-
-    def test_deeply_nested_rejects_line_is_skipped(self):
-        self.record_round()
-        with open(os.path.join(self.rdir, "rejects.jsonl"), "a", encoding="utf-8") as f:
-            f.write("[" * 100000 + "\n" + '{"role": "r1", "x": ' + "[" * 100000 + "\n")
-        self.assertEqual(review.rejects(SLUG, "r1"), 0)
-        self.assertIsNotNone(review.recorded_sha(SLUG, "r1"))
-        code, out, err = self.cli("review", "record", SLUG, "r1", self.put("r1", None, raw="not json"))
-        self.assertEqual(code, 1)
-        self.assertNotIn("Traceback", err)
-        self.assertEqual(review.rejects(SLUG, "r1"), 1)
-        self.decide("minor")
-        self.assertEqual(review.gate(SLUG), [])
-
-    def test_gate_hand_edited_score(self):
-        self.golden_round()
-        self.rewrite("r2", lambda d: d["scores"].update(coverage=5))
-        whats = self.whats()
-        self.assertTrue(any(self.changed_msg("r2") in w for w in whats), whats)
-
-    def test_gate_hand_edited_score_with_forged_recorded_line(self):
-        self.golden_round()
-        self.rewrite("r2", lambda d: d["scores"].update(coverage=5), resign=True)
-        whats = self.whats()
-        self.assertIn("review-1/r2.json of my-paper differs from the r2 review in decision.json: one of them was "
-                      "changed by hand", whats)
-
-    def test_gate_hand_edited_score_out_of_range(self):
-        self.golden_round()
-        self.rewrite("r2", lambda d: d["scores"].update(coverage=9), resign=True)
-        whats = self.whats()
-        self.assertTrue(any("r2.json" in w and "coverage" in w and "schema" in w for w in whats), whats)
-
-    def test_gate_stored_review_round_true(self):
-        self.golden_round()
-        self.rewrite("r3", lambda d: d.update(round=True), resign=True)
-        whats = self.whats()
-        self.assertTrue(any("r3.json" in w for w in whats), whats)
-
-    def decision_data(self):
-        with open(os.path.join(self.rdir, "decision.json"), encoding="utf-8") as f:
-            return json.load(f)
-
-    def write_decision(self, data):
-        with open(os.path.join(self.rdir, "decision.json"), "w", encoding="utf-8") as f:
-            json.dump(data, f)
-
-    def test_gate_decision_round_true_or_ts_not_text(self):
-        self.golden_round()
-        good = self.decision_data()
-        self.write_decision(dict(good, round=True))
-        self.assertTrue(any("decision.json" in w for w in self.whats()), self.whats())
-        self.write_decision(dict(good, ts=5))
-        self.assertTrue(any("decision.json" in w and "ts" in w for w in self.whats()), self.whats())
-
-    def test_gate_only_decision_stale(self):
-        self.golden_round()
-        self.write_decision(dict(self.decision_data(), paper_sha256="0" * 64))
-        whats = self.whats()
-        self.assertTrue(any("decision.json" in w and "stale" in w for w in whats), whats)
-
-    def test_gate_decision_md_hand_edited_or_missing(self):
-        self.golden_round()
-        path = os.path.join(self.rdir, "decision.md")
-        with open(path, "a", encoding="utf-8") as f:
-            f.write("Accepted after all.\n")
-        self.assertTrue(any("decision.md" in w for w in self.whats()), self.whats())
-        os.remove(path)
-        self.assertTrue(any("decision.md" in w for w in self.whats()), self.whats())
-
-    def test_decide_writes_decision_md_first(self):
-        self.record_round()
-        real = review.write_atomic
-
-        def fail_md(path, text, name):
-            if path.endswith("decision.md"):
-                raise Problem("disk full", "w", "f")
-            return real(path, text, name)
-        with mock.patch.object(review, "write_atomic", side_effect=fail_md):
-            with self.assertRaises(Problem):
-                self.decide("minor")
-        self.assertFalse(os.path.exists(os.path.join(self.rdir, "decision.json")))
-
-    def test_comment_id_after_a_hyphen_does_not_count(self):
-        self.record_round()
-        self.decide_refused("minor", "See foo-r1-1 and r1-1-x.")
-
-    def test_gate_paper_edited_after_review(self):
-        self.golden_round()
-        self.edit_paper()
-        record_all()
-        whats = self.whats()
-        self.assertTrue(any("stale" in w and "r1" in w for w in whats), whats)
-
-    def test_gate_decision_downgraded_by_hand(self):
-        self.golden_round()
-        path = os.path.join(self.rdir, "decision.json")
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-        data["decision"] = "accept"
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f)
-        whats = self.whats()
-        self.assertTrue(any("accept" in w and "minor" in w for w in whats), whats)
-        data["floor"], data["floor_reasons"] = "accept", []
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f)
-        self.assertTrue(review.gate(SLUG))
-
-    def test_gate_decision_missing_or_invalid(self):
-        self.record_round()
-        self.assertTrue(any("decision.json" in w for w in self.whats()))
-        os.makedirs(self.rdir, exist_ok=True)
-        with open(os.path.join(self.rdir, "decision.json"), "w", encoding="utf-8") as f:
-            f.write("{not json")
-        self.assertTrue(any("decision.json" in w for w in self.whats()))
-
-    def test_gate_decision_with_changed_reviews_or_rationale(self):
-        self.golden_round()
-        path = os.path.join(self.rdir, "decision.json")
-        with open(path, encoding="utf-8") as f:
-            good = json.load(f)
-        bad = json.loads(json.dumps(good))
-        bad["reviews"][1]["scores"]["search_method"] = 5
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(bad, f)
-        self.assertTrue(any("decision.json" in w for w in self.whats()))
-        bad = dict(good, rationale="No ids here.")
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(bad, f)
-        self.assertTrue(any("comment id" in w for w in self.whats()))
-
-    def test_gate_fails_while_integrity_gate_fails(self):
-        self.golden_round()
-        os.remove(os.path.join(self.d, "integrity-1.json"))
-        problems = review.gate(SLUG)
-        self.assertTrue(problems)
-        self.assertTrue(all(p.what.startswith("integrity gate: ") for p in problems), [p.what for p in problems])
-
-
-class FloorTest(unittest.TestCase):
-    def five(self, change=None):
-        out = [{"role": r, "scores": {c: 4 for c in review.CRITERIA[r]}, "summary": "s", "comments": []}
-               for r in review.ROLES]
-        if change:
-            change({r["role"]: r for r in out})
-        return out
-
-    def test_all_fours_and_fives_no_comments_is_accept(self):
-        def fives(by):
-            by["r2"]["scores"]["accuracy"] = 5
-        self.assertEqual(review.decision_floor(self.five(fives)), ("accept", []))
-
-    def test_one_minor_comment_is_minor(self):
-        def one(by):
-            by["r3"]["comments"].append({"location": "General", "severity": "minor", "text": "t"})
-        self.assertEqual(review.decision_floor(self.five(one)), ("minor", ["r3 left 1 comment"]))
-
-    def test_one_score_of_3_is_minor(self):
-        def three(by):
-            by["journal-fit"]["scores"]["audience"] = 3
-        self.assertEqual(review.decision_floor(self.five(three)), ("minor", ["journal-fit audience scored 3"]))
-
-    def test_one_score_of_1_is_major(self):
-        def one(by):
-            by["r1"]["scores"]["search_method"] = 1
-        self.assertEqual(review.decision_floor(self.five(one)), ("major", ["r1 search_method scored 1"]))
-
-    def test_three_major_comments_across_roles_is_major(self):
-        def majors(by):
-            for r in ("r1", "r2", "devils-advocate"):
-                by[r]["comments"].append({"location": "General", "severity": "major", "text": "t"})
-        self.assertEqual(review.decision_floor(self.five(majors)), ("major", ["3 major comments in total"]))
-
-    def test_two_major_comments_is_minor(self):
-        def majors(by):
-            by["r1"]["comments"] += [{"location": "General", "severity": "major", "text": "t"}] * 2
-        self.assertEqual(review.decision_floor(self.five(majors)), ("minor", ["r1 left 2 comments"]))
 
 
 if __name__ == "__main__":

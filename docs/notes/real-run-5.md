@@ -18,8 +18,8 @@ The controller ran /paper step 10 in place of the main agent.
 - **Packet.** Each agent read the review packet from `inbox/packet.json`, written by
   `python3 -m ara review packet remote-work-wellbeing`, and nothing else.
 - **No commands.** The agents were told to run no commands and write nothing.
-- **Not tested here.** A sub-agent using the scoped `Bash(python3 -m ara review packet:*)` tool was not exercised. That
-  needs a headless run inside this repo (follow-up 1).
+- **Not tested here.** The reviewer and editor agents now have `tools: Read` only and read the packet file that
+  `/paper` writes. The first live dispatch of the Read-only reviewer and editor agents is pending (follow-up 1).
 
 ## Commands
 1. `python3 -m ara gate integrity remote-work-wellbeing`: passed.
@@ -90,8 +90,8 @@ every fault can be fixed in revision.
   more roles are the clearest revision targets.
 
 ## Follow-ups
-1. Run one headless `claude -p` review inside this repo, so the scoped-Bash reviewer types are exercised as real
-   sub-agents.
+1. The first live dispatch of the Read-only reviewer and editor agents is pending: run them as real sub-agents inside
+   this repo.
 2. A real paper revision needs either a Method section built from `screening.csv` and PRISMA counts or an explicit
    rapid-review framing. This feeds milestone 6, and possibly an `ara` command that renders the method paragraph from
    run data.

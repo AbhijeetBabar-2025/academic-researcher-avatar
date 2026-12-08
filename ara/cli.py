@@ -22,7 +22,7 @@
   review packet <slug> [--out]   JSON of everything a reviewer may read (intake, paper, outline, matrix, notes);
                           --out writes it to runs/<slug>/inbox/packet.json and prints that path
   review record <slug> <role> <file>   validate a reviewer's JSON and store review-1/<role>.json/.md
-  review status <slug> [--json]        which roles are recorded, and the stored decision and floor
+  review status <slug> [--json]        which roles are recorded, the stored decision and floor, the folder and packet
   review decide <slug> <file>          check the editor's decision against the floor; write decision.json/.md
   recheck <slug>          included references against live Crossref (run by stage.sh approve)
   cost <slug> <transcript>...
@@ -36,7 +36,7 @@ import re
 import shlex
 import sys
 
-from ara import apa, citecheck, corpus, cost, evidence, gates, integrity, library, outline, paper, paths, provenance, review, run, screening, verify_live
+from ara import apa, citecheck, corpus, cost, decision, evidence, gates, integrity, library, outline, paper, paths, provenance, review, run, screening, verify_live
 from ara.adapters import http, openalex
 from ara.util import Problem, report
 
@@ -379,7 +379,7 @@ def cmd_review(args):
             os.path.join(review.review_dir(args.slug), args.role + ".md")))
         return 0
     if args.review_cmd == "decide":
-        d = review.decide(args.slug, args.file)
+        d = decision.decide(args.slug, args.file)
         print("decision %s (floor: %s) for %s, in %s" % (d["decision"], d["floor"], args.slug,
                                                          os.path.join(review.review_dir(args.slug), "decision.md")))
         return 0
@@ -390,6 +390,8 @@ def cmd_review(args):
     for role in review.ROLES:
         print("%-16s %s" % (role, st["roles"][role]))
     print("decision: %s (floor: %s)" % (st["decision"] or "none", st["floor"] or "none"))
+    print("folder: %s" % st["dir"])
+    print("packet: %s" % st["packet"])
     return 0
 
 

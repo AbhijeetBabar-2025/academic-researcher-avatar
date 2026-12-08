@@ -827,9 +827,9 @@ def gate_integrity(slug):
 
 
 def gate_review(slug):
-    """The five reviews and the editor's decision are valid and current (the body is in ara/review.py)."""
-    from ara import review  # review imports this module
-    return review.gate(slug)
+    """The five reviews and the editor's decision are valid and current (the body is in ara/decision.py)."""
+    from ara import decision  # decision imports this module
+    return decision.gate(slug)
 
 
 _BUILT = {"intake": gate_intake, "research-plan": gate_research_plan, "research": gate_research, "plan": gate_plan,
@@ -837,9 +837,15 @@ _BUILT = {"intake": gate_intake, "research-plan": gate_research_plan, "research"
 
 
 def run_gate(stage, slug):
-    """Problems for gate `stage` on run `slug`. Unbuilt gates fail closed. Unknown names raise ValueError."""
+    """Problems for gate `stage` on run `slug`. Unbuilt gates fail closed. Unknown names raise ValueError. After a
+    reject decision, revise and finalize give only the Problem that says the run ended."""
     if stage not in gate_names():
         raise ValueError(stage)
+    if stage in ("revise", "finalize"):
+        from ara import decision  # decision imports this module
+        ended = decision.rejected(slug)
+        if ended:
+            return [ended]  # a rejected paper has nothing to revise or finalize
     if stage in _BUILT:
         return _BUILT[stage](slug)
     return [Problem("gate %s is not implemented yet" % stage,

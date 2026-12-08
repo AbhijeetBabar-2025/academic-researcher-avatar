@@ -88,7 +88,7 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
   five read-only reviewer agents + editor agent, guard rules for review-1/ writes (inbox/ stays writable). Real run
   remote-work-wellbeing: 5 reviews recorded (one schema refusal, fixed by the reviewer from the WHAT line), 67
   comments, 15 major; decision major (floor major: r1 search_method 1, 15 majors); gate passes. Notes:
-  `docs/notes/real-run-5.md`. Open follow-ups: headless check of scoped-Bash reviewer agents; Method section from
+  `docs/notes/real-run-5.md`. Open follow-ups: first live dispatch of the Read-only reviewer and editor agents is pending; Method section from
   run data for revise; disclosure wording when only abstracts were read
 
 ## 4. Stage gates
