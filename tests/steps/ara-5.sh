@@ -11,7 +11,7 @@ step() { if "$@" >/dev/null 2>&1; then echo "  ok   $STEP"; else echo "  FAIL $S
 P=.claude/commands/paper.md
 
 STEP="review gate is in the built-gates list"; step $PY -c 'from ara import gates; assert "review" in gates._BUILT'
-STEP="review unit tests"; step $PY -m unittest tests.py.test_review
+STEP="review and decision unit tests"; step $PY -m unittest tests.py.test_review tests.py.test_decision
 STEP="academic guard tests pass"; step bash tests/sh/academic-guard.sh
 STEP="review guard rules exist"; step sh -c 'jq -e "[.deny[].id] | index(\"academic-review-write\") and index(\"academic-review-shell\")" avatars/academic/guardrails.json'
 # the reviewers and the editor read the packet file /paper writes (ara review packet --out): Read only, no Bash

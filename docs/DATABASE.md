@@ -22,7 +22,7 @@ runs/<slug>/run.json (1) ──► (n) approvals/<name>.json, cost.jsonl lines, 
 | citation_style | enum | apa7 (only value in v1) |
 | drafting | bool | default true |
 | disclosure | object | {ai_drafting: bool, statement: string}; required when drafting is true, and then the statement must not be blank |
-| loops | object | {draft_retries: 0-3, revisions: 0-2, frozen: bool} |
+| loops | object | {draft_retries: 0-3, revisions: 0-2, frozen: bool}; intake default; the live values come from `ara revise status` (ruling D1: never written back, since run.json is an approval input) |
 | token_cap | int | per-run cap for the cost meter |
 
 ### feature_list.json (per run)
@@ -61,8 +61,8 @@ Writes go to a temporary file that replaces screening.csv (`os.replace`); unchan
 `{id, doi, title, year, venue, decision, reason, note}` (venue from the library, else from the run's raw search files).
 The agent's decisions are proposals: the user sees the list and can override any of them. An empty `--note` (or note
 cell) keeps the row's note; on a decided row, a different decision, reason or note needs `--override`. The guard
-denies the agent `--override` and any direct write to screening.csv (docs/SECURITY.md): only `ara search` (new rows)
-and `ara screen` write it. `ara screen` refuses a file whose rows it would split differently from a csv reader (a bare
+denies the agent `--override` and any direct write to screening.csv (docs/SECURITY.md): only `ara search` (new rows),
+`ara corpus scan` (corpus rows, see sources/) and `ara screen` write it. `ara screen` refuses a file whose rows it would split differently from a csv reader (a bare
 line break outside quotes); `save()` turns a carriage return in a field into a quoted newline.
 
 ### prisma.json (generated, never hand-written)
@@ -180,7 +180,9 @@ A gap stays tagged: [MATERIAL GAP: no study measured X]
 ```
 Parsed by `ara/paper.py`: UTF-8 (a BOM is allowed), CRLF read as LF. A quote link is `<!-- q:Q3 -->`, one id per
 comment; any other comment starting with `q:` is a Problem whose FIX gives `<!-- q:Q1 --> <!-- q:Q2 -->`; other comments
-are ignored. A link on a line of its own belongs to the paragraph above. Gap tags follow the outline's rules. A
+are ignored. A link on a line of its own belongs to the paragraph above. A comment `<!-- ara:method -->` (whitespace
+allowed inside) marks the paragraph it sits in, or the paragraph above, as the method paragraph; a second marker anywhere
+in paper.md is a Problem. Gap tags follow the outline's rules. A
 paragraph is a blank-line separated block of non-heading lines. A stray `# ` line inside a section stays in that section
 (its hash includes it) and counts as a second title. A heading is `#`s, a space, then text: a line of `#`s followed
 directly by text (`#Remote work…`, `##Results`) is a Problem naming the line. Only the `# ` title, comments and blank
@@ -222,7 +224,35 @@ whitespace stripped from each line, leading and trailing blank lines dropped, li
     run `python3 -m ara draft record <slug> "<Section>"` when the AI drafted the change, or stop and tell the user to
     run it with `--author user` when the user edited it (with drafting off, only the second). The Problem names the
     previous author; when it is the user, the FIX starts with "stop and ask the user".
-12. The plan gate passes in the same mode (its Problems are passed through prefixed `plan gate: `), and
+12. **The method paragraph.** `python3 -m ara method <slug>` prints one line of fixed copy built only from run data
+    (`ara/method.py`):
+    - the searches: the source (only names in `method.SOURCES`, today OpenAlex), the number of search queries
+      that contributed records to screening (distinct search `query_id`s in screening.csv), and run.json `year_from` to `year_to`. Every value is in a closed vocabulary or
+      checked against the approved inputs (screening.csv, rq-brief.md, run.json). raw/ is not approved, so none of its
+      free text is shown, and each `raw/*.json` file is only checked:
+      - its name is `Qn-k.json`;
+      - its `source` is in `SOURCES` (`fixture` included in the refusal);
+      - its `from_publication_date`/`to_publication_date` filters equal the run.json years.
+
+      A raw file whose query id has no screening rows (a search whose results were all already recorded) is checked
+      but not counted. A screened query id with no raw file is a Problem, and so is any failed check above. No FIX
+      tells the user to move or delete a search file;
+    - the PDFs supplied by the author (corpus rows);
+    - the brief's inclusion and exclusion criteria: quotation marks dropped and year ranges with an en dash; their case
+      is never changed (a lowercased proper noun would be an error);
+    - the PRISMA counts of `screening.counts`. Exclusions with a metadata code (`NO_DOI`, `RETRACTED`,
+      `NOT_PEER_REVIEWED_VENUE`, `OUT_OF_RANGE`) are reported as excluded on their metadata, apart from
+      those excluded on title and abstract. They are never called automatic: screening.csv does not record who
+      decided. Each reason is a plain label, by count, highest first;
+    - what was read of the included papers (matrix.csv `evidence_from`: full text, abstract only, or title alone).
+
+    The paragraph has no run-in label: the drafter pastes it under a `### Method` heading, the only label. It then
+    prints `<!-- ara:method -->`. A
+    marked paragraph whose text equals a fresh render (whitespace normalised) is exempt from rule 6 and from integrity
+    NUMBER_IN_QUOTE and PARAGRAPH_CITED. A marked paragraph that differs (edited, or the run data changed since) is a
+    Problem whose FIX is to paste the output of `python3 -m ara method <slug>` again; it gets no exemption. An unmarked
+    copy gets none either.
+13. The plan gate passes in the same mode (its Problems are passed through prefixed `plan gate: `), and
     `approvals/plan.json` is a current human approval of the plan (inputs: the research inputs and outline.md).
 
 A section more than 25% away from its outline `Words:` is printed by `ara gate draft` as a `WARNING` line on stderr; it
@@ -274,8 +304,8 @@ The checks (`ara/integrity.py`):
 | CITE_MATCHES_REF | Every in-text citation of a body paragraph resolves (`apa.cite_keys` over the included papers) to a paper listed in References. |
 | REF_CITED | Every References entry is cited in the body. |
 | QUOTE_IN_SOURCE | Every linked `[Qn]` is in quotes.csv and found again now in its stored source text (`evidence.check_quotes`; a quotes.csv Problem with no quote id fails at `quotes.csv`). Every inline quotation (text in `"…"` or `“…”` of at least 3 words, a line break inside read as a space, one `,` or `.` just before the closing mark dropped because APA puts the citing sentence's comma or period there) is in one of its paragraph's linked quotes, matched after `evidence.normalise` on the quote boundary rules; a quotation in a paragraph with no link fails. A miss shows the closest passage and its ratio (`evidence.closest`). |
-| NUMBER_IN_QUOTE | In the body paragraphs of outline sections (not the title, headings, AI Use Disclosure or References), with citations (narrative `Smith (2020, p. 4)` and each citation part of a parenthetical, with at most a page locator after the year), DOIs, gap tags and comments removed, every number token appears in one of the paragraph's linked quotes on the quote boundary rules (R21). Other parts of a parenthetical and text after a citation's year stay: `(n = 1,500; Smith, 2020)` keeps 1,500, `(Smith, 2020, 63% of managers)` keeps 63%. A token is a whitespace-separated run holding a digit, split at `=`, `<`, `>`, `≤`, `≥`, `±`, outer brackets, quotation marks and end punctuation removed, with a glued unit or percent kept: `47%` matches `47%` but not `47 percent`, `3.5-point` and `1,200` match only themselves. A name is not a number: letters, an optional `-`, digits and optional `-word`s (`COVID-19`, `Q3`, `H1`, `Study2`, `CO2`, `pre-2020`). Any other run with a letter before its first digit is read from that digit (`n=1,200` → `1,200`, `p<.001` → `.001`, `US$4,000` → `4,000`, `hybrid/47%` → `47%`). A paragraph with a number and no link fails. Known limit: spelled-out numbers and numbers inside a name-shaped run are not checked. |
-| PARAGRAPH_CITED | Every paragraph of every outline section other than the first and the last has an in-text citation and links a quote from a paper it cites. |
+| NUMBER_IN_QUOTE | In the body paragraphs of outline sections (except a current method paragraph, draft rule 12) (not the title, headings, AI Use Disclosure or References), with citations (narrative `Smith (2020, p. 4)` and each citation part of a parenthetical, with at most a page locator after the year), DOIs, gap tags and comments removed, every number token appears in one of the paragraph's linked quotes on the quote boundary rules (R21). Other parts of a parenthetical and text after a citation's year stay: `(n = 1,500; Smith, 2020)` keeps 1,500, `(Smith, 2020, 63% of managers)` keeps 63%. A token is a whitespace-separated run holding a digit, split at `=`, `<`, `>`, `≤`, `≥`, `±`, outer brackets, quotation marks and end punctuation removed, with a glued unit or percent kept: `47%` matches `47%` but not `47 percent`, `3.5-point` and `1,200` match only themselves. A name is not a number: letters, an optional `-`, digits and optional `-word`s (`COVID-19`, `Q3`, `H1`, `Study2`, `CO2`, `pre-2020`). Any other run with a letter before its first digit is read from that digit (`n=1,200` → `1,200`, `p<.001` → `.001`, `US$4,000` → `4,000`, `hybrid/47%` → `47%`). A paragraph with a number and no link fails. Known limit: spelled-out numbers and numbers inside a name-shaped run are not checked. |
+| PARAGRAPH_CITED | Every paragraph of every outline section other than the first and the last (except a current method paragraph) has an in-text citation and links a quote from a paper it cites. |
 | GAPS_RESOLVED | paper.md has no `[MATERIAL GAP` tag in any case, anywhere (prose, comments, headings). |
 | RETRACTED_SOURCE | No cited or referenced DOI's library record has `retracted: true`. |
 | DISCLOSURE_PRESENT | With drafting on, `## AI Use Disclosure` equals run.json `disclosure.statement` (the draft gate's rule 10 helper, `gates.disclosure_problems`). |
@@ -289,6 +319,37 @@ routes need the user's reapproval in their own terminal.
 integrity-1.json is missing or not valid JSON, when its `paper_sha256` differs from paper.md or any `inputs` hash differs
 from the current files and records (the report is stale: run `ara integrity` again), when the nine checks, run again by
 the gate, fail (each failure is then a Problem; the stored failures are not trusted), or when its verdict is not PASS.
+
+**Integrity gate 2.** `integrity-2.json` has the same shape plus `regressions` (the check ids with `failed == 0` in
+integrity-1.json and `failed > 0` now, in check order) and `baseline_sha256` (sha256 of the integrity-1.json bytes it
+was compared with; a gate-1 report with any `failed > 0` is refused as not valid, since review began only on a PASS
+report); `integrity-2.md` adds a "Regressions since gate 1" section, and each verdict is appended to
+`integrity-2.history.jsonl` (its own STOP count). `python3 -m ara integrity <slug> --final` writes them only after the
+final decision (revise state `integrity-2` or `done`, else a Problem naming the next command), while paper.md keeps the
+freeze against the final round's `review-K/paper.md`, and while the draft gate has no Problems (except gap tags, as
+gate 1). Once `review-1/decision.json` exists, `ara integrity <slug>` without `--final` and `ara integrity notes`
+refuse (FIX: integrity-1 is never rewritten; gate 2, `--final`, checks the revised paper), so no ara command writes
+integrity-1.json or its history again.
+
+**Gate 1 after round 1 (ruling, Task 6 fix round 1, refining D6).** Once round 1 is decided (a valid
+`review-1/decision.json` whose `paper_sha256` equals `review-1/paper.md` and integrity-1.json's `paper_sha256`),
+integrity-1 is a historical record. `ara gate integrity` then checks only that integrity-1.json is intact (valid JSON),
+PASS and of `review-1/paper.md`, whether or not paper.md has changed since. It does not compare the current input hashes
+(quotes.csv, outline.md, screening.csv, library records) and does not run the checks again: evidence changed after
+round 1 (for example full text chosen during a revision, which changes quotes.csv and matrix.csv) goes through the
+user's reapproval of research and plan, and gate 2 runs every check on the current paper against the current inputs.
+If the report or the copy no longer match, the FIX is to stop and ask the user (restore the file changed outside ara),
+never to re-run `ara integrity`. Before round 1 is decided, a changed input still makes the report stale, with FIX
+`run: python3 -m ara integrity <slug>`, as above.
+
+`ara gate revise <slug>` fails, in order: on a reject (that Problem only); on each
+`ara gate review` Problem (prefixed `review gate: `); when the final decision is not made (one Problem naming the next
+command; a round-2 `major` whose response-2 was recorded for another paper.md has the next step `respond`); on each
+`revise.check_response` Problem of round 1 (when round 2 is decided) and of round 2 (after a round-2
+`major`); on a freeze break; on each `ara gate integrity` rule applied to integrity-2.json (current paper and inputs,
+the checks run again, verdict PASS; no review-1 history mode; its draft gate Problems are listed once, through the
+review gate); and when integrity-1.json differs from
+`baseline_sha256`.
 
 ### inbox/
 A plain folder under the run. `ara review packet <slug> --out` writes `inbox/packet.json` (atomically, and prints its
@@ -330,8 +391,9 @@ mistyped path): the reviewer's output was not at fault. When a role
 has 2 refusals since its last successful record, `record` prints `STOP: <role> review was refused twice; ask the user`
 on stdout (as the integrity STOP line) after the Problem.
 
-`ara review status <slug> [--json]` gives `{round, roles: {role: recorded|missing}, decision, floor}`; `decision` and
-`floor` are read from a stored `decision.json` (null without one).
+`ara review status <slug> [--json]` gives `{round, roles: {role: recorded|missing}, decision, floor, dir, packet}`;
+`decision` and `floor` are read from a stored `decision.json` (null without one); `dir` (the round's folder) and `packet`
+(`inbox/packet.json`) are absolute paths, printed as `folder:` and `packet:` lines without `--json`.
 
 ### review-N/decision.json and decision.md (written only by `ara review decide`)
 `{round, decision: accept|minor|major|reject, ts, paper_sha256, floor, floor_reasons: [text], reviews: [<stored review> x5 in role order], rationale}`
@@ -339,7 +401,7 @@ Roles: `journal-fit, r1, r2, r3, devils-advocate`. The editor returns only `{"de
 `ara review decide <slug> <file>` reads it like a review file (BOM accepted, trailing text refused), copies the five
 stored reviews from disk and computes the rest.
 
-**Decision floor** (`ara/review.py` `decision_floor`), order `accept < minor < major < reject`:
+**Decision floor** (`ara/decision.py` `decision_floor`), order `accept < minor < major < reject`:
 - `major` when any score is 1, or the five reviews hold 3 or more major comments in total;
 - otherwise `minor` when there is any comment, or any score is 3 or lower;
 - otherwise `accept`.
@@ -361,7 +423,8 @@ whole token (`r1-2`, with no letter, digit, `_` or `-` right before or after it,
 
 `decision.md` shows the decision, the floor and its reasons, the rationale (control characters other than newline
 removed; decision.json keeps it as given) and a table of every role's scores. `decide`
-writes decision.md first, then decision.json, so decision.json never exists without its .md.
+first copies paper.md to `review-N/paper.md`, then writes decision.md, then decision.json, so decision.json never
+exists without its .md or the copy.
 
 `ara gate review <slug>` passes when:
 - `ara gate integrity` passes (its Problems are prefixed `integrity gate: `);
@@ -372,13 +435,151 @@ writes decision.md first, then decision.json, so decision.json never exists with
   follow the rules above;
 - decision.md equals the text `decide` writes for that decision.json.
 
-Because recording a review deletes the decision, a review that differs from its copy in decision.json was edited by
-hand. A valid `reject` passes: the round is complete.
+A decided round is closed: `ara review record` and `ara review decide` refuse it (`ara/decided.py` `closed`), so a
+review that differs from its copy in decision.json was edited by hand. A valid `reject` passes: the round is complete, and it ends the run. Once any `review-N/decision.json` with the
+keys and types above holds `reject`, `ara review record`, `ara review decide` and the revise and finalize gates give
+only the Problem `run <slug> ended: the editor rejected the paper in round N` (`ara/decided.py` `rejected`).
+
+### review-N/paper.md (written by `ara review decide`, or by `ara revise start` or `--final` for an older round)
+A byte copy of the paper.md the round-N decision judged: its sha256 equals `decision.json` `paper_sha256`
+(`ara/decided.py` `snapshot_path`, `write_snapshot`). Every revise delta compares against it, so the delta does not
+depend on what paper.md held at any other time. It is inside `review-*/`, so the guard rule on that folder protects it.
+A round decided before decide kept the copy (milestone 5) has none: `ara revise start` writes it from paper.md while
+paper.md still has the decided sha256, and restores a copy that differs the same way; then it also prints a
+`WARNING review-N/paper.md differed ... and was replaced` line (`replaced: true` with `--json`), since only a change
+outside ara can make the copy differ. Once paper.md has changed, start
+refuses, naming `review-N/paper.md` and the decided sha256: put paper.md back to that version, run start, then redo the
+edits. The reviews and the decision are never re-run for it. A round 1 accepted before decide kept the copy has no
+start (start refuses an accept), so `ara integrity <slug> --final` writes a missing final-round copy the same way
+(`ara/gate2.py` `_freeze`); once paper.md has changed it refuses with the same put-back FIX, naming `--final`.
+
+### inbox/response-N.json (written by the main agent)
+`{"round": N, "entries": [...]}`, exactly these keys, `round` the current revise round (an int; 1 until round 2 exists),
+and one entry per comment id of the round's five reviews, each id exactly once:
+- `{"id", "action": "changed", "locations": [...], "text"}`: 1 to 10 distinct locations; `text` says what changed.
+  - At least one location is specific: a paragraph, `"<Section> ¶<n>"` (any section, References and AI Use Disclosure
+    included), or `Title`, that the delta shows changed. A paragraph names a change whose `after` is it; a removed
+    paragraph is named by its place in `review-N/paper.md` (the change's `before`).
+  - Every specific location it names must be changed in the delta ("claims a change at Isolation ¶1, but that
+    paragraph is unchanged").
+  - `General` and section names (`Introduction`, `References`, ...) are context only: allowed next to a specific
+    location, never alone ("is changed but names no paragraph or Title that the delta shows changed"). A comment that
+    needed no edit is answered `declined`, with the reason.
+- `{"id", "action": "declined", "text"}`: `text` is the reason (every declined entry needs one, ruling D4).
+
+Each `text` is non-empty and at most 1000 characters. `ara revise respond <slug> <file>` reads the file as review files
+are read (a leading BOM accepted, text after the JSON refused) and refuses the whole response, naming every missing,
+repeated or unknown id and every wrong field in one Problem, so no partial response is recorded.
+
+### response-N.json, response-N.md, delta-N.json, delta-N.md (written only by `ara revise respond`)
+`response-N.json` is `{round, ts, paper_before_sha256, paper_after_sha256, entries}`: `paper_before_sha256` is
+`review-N/paper.md`, `paper_after_sha256` is paper.md when respond ran, and each entry, in review order, is
+`{id, role, severity, comment: {location, text}, action, [locations], text}` (the comment copied from `review-N/`).
+`response-N.md` lists, per role, `- **<id>** (<severity>) <location>: <comment>` followed by
+`  - Changed at <locations>: <text>` or `  - Declined: <reason>` (each on one line, control characters removed).
+
+`delta-N.json` is `{round, before_sha256, after_sha256, changes}`, computed by ara (`ara/delta.py`), never by the
+model. Per section in the revised paper's order (a removed section after them; sections that share a name are matched by
+position among those of that name), then `Title`, the paragraphs are
+matched with `difflib.SequenceMatcher` on (whitespace-normalised text, quote links): re-wrapping, CRLF and trailing
+spaces are no change; a changed quote link alone is one. Each change is `{section, kind: changed|added|removed,
+before: "<S> ¶i"|null, after: "<S> ¶j"|null, before_text, after_text, comment_ids}`; a replaced run pairs its first
+paragraphs as `changed` and the rest are `added` or `removed`. `comment_ids` are the `changed` entries whose specific locations
+name the change (`after`, or `before` for a removed paragraph); `General` and section names link nothing. `delta-N.md` lists each change with its location, the claiming ids or `unclaimed`, and the
+paragraph before and after. `ara revise delta <slug> [--json]` shows the delta so far without writing.
+
+`respond` refuses: when the run was rejected or round N was accepted (FIX: `python3 -m ara integrity <slug> --final`);
+until `review-N/paper.md` holds the decided paper (FIX: `ara revise start`); when a review file differs from its
+recorded sha256 or its copy in decision.json; once any `review-(N+1)/<role>.json` exists; and while the revised paper
+has draft gate Problems (prefixed `draft gate: `) or fails a fresh run of the nine integrity checks (named by check id,
+for example `NUMBER_IN_QUOTE Satisfaction ¶2: ...`). paper.md is read once for the delta, the validation and the recorded sha256; if its sha256 differs after the draft
+gate and the checks ran, respond refuses ("paper.md changed while ara revise respond ran"). It writes `response-N.md`,
+`delta-N.md`, `delta-N.json`, then
+`response-N.json` (each atomically, after removing the old response-N.json), so response-N.json, which marks the round
+answered, never exists without the others. Running it again before round N+1 replaces all four. `revise.check_response`
+recomputes all four from `review-N/paper.md` and the revised paper and reports a stale or hand-edited file.
+
+### Revise state, the loop cap and the freeze (derived from files; `ara revise status`)
+Nothing is stored: `revise.state` reads the run's files each time, so a new session resumes from them alone.
+`ara revise status <slug> [--json]` prints `{round, decision, loops, next, paths}`; the plain form ends with a `next:`
+line holding the command to run.
+- **Loops (ruling D1).** `revisions` is the number of recorded `response-N.json` files (0 to 2); `frozen` is true once
+  the round-2 decision is `major`. run.json `loops` is never written: it is an input of the research, plan and finalize
+  approvals, so writing it would make them stale.
+- **Transitions (ruling D2).** `round` is the current review round (2 once response-1 is recorded); `next` is one of:
+  - `review`: the round is not decided (`ara review packet`, `record`, `decide`);
+  - `respond`: round 1 `minor`/`major`, or round 2 `major`, with `review-N/paper.md` kept (decide writes it) and no
+    response recorded: revise paper.md and run `ara revise respond <slug> <inbox file>`;
+  - `start`: the same, but `review-N/paper.md` is missing (a round decided before decide kept it) or differs from the
+    decided paper; `ara revise start` restores it (it is harmless to run at any time);
+  - `integrity-2`: round 1 `accept`, round 2 `accept` or `minor` (with no response-2), or response-2 recorded
+    (`ara integrity <slug> --final`); `done` once `integrity-2.json` is PASS for the current paper.md and its
+    `baseline_sha256` is that of the current integrity-1.json; a response-2 recorded for another paper.md is
+    `respond` again (record it for the edited paper);
+  - `stopped`: a `reject` in any round ends the run.
+
+  `revise start`, `delta` and `respond` refuse a round-2 `minor` or `accept` (FIX: `python3 -m ara integrity <slug>
+  --final`). There is no round 3: `ara review record` refuses with `loop cap`, and once response-2 is recorded
+  `ara revise start` refuses with `loop cap` too. `revise.final_copy` is the last reviewed `review-K/paper.md` once the
+  final decision exists (round 1 `accept`, or any round-2 decision but `reject`), else none.
+- **The freeze (ruling D3, `delta.freeze_problems`).** It compares the current paper with the last reviewed copy and
+  applies to response-2 (`ara revise respond` refuses before anything else) and to every edit after the final
+  decision, including gate-2 fixes after an `accept`. Sections match by position. References is left to the draft
+  gate (it is rendered from the library and checked against the citations). So is the AI Use Disclosure while run.json
+  `drafting` is true: rule 10 ties it word for word to `disclosure.statement`, which only the user changes, so a
+  statement that gains a number passes. With `drafting: false` no gate compares it with run.json, so it is frozen like
+  the body. Every frozen section must keep:
+  - the same number of sections, and per section the same number of paragraphs;
+  - per paragraph, the same sorted quote-link ids, the same set of cited works (each citation resolved to its DOI
+    through `apa.cite_keys` over the included papers, so changing a narrative citation to a parenthetical one of the
+    same work passes), the same multiset of `integrity.number_tokens`, and the method marker. The numbers of a marked
+    paragraph that is a fresh `ara method` render are not compared: it states the run's data, and the draft gate
+    demands the new render when run data changes after the decision, so freezing them would leave no passing edit.
+
+  Wording, the title, section headings, citation form and layout may change. Number tokens are compared as written,
+  so a format-only change to a number is refused too (`1,617` -> `1617`, or `five` -> `5`, which adds a token). Each
+  break is one Problem per section, naming its first broken paragraph (`content is frozen: Satisfaction ¶1: quote
+  links Q3, the reviewed paper Q1; ... (also ¶2)`); so two swapped paragraphs or a split one are refused even when the
+  section's totals match. The FIX is `content is frozen after round 2 (ARCHITECTURE §7): change only wording, citation
+  form and layout, and keep every number exactly as written; answer comments that need new claims or evidence as
+  declined, with the reason`. Its limit: a new uncited sentence with no number inside a paragraph is not caught.
+
+### sources/ (user PDFs, generated text)
+The user puts PDFs in `sources/`; `ara corpus scan <slug>` never changes them. Files not ending in `.pdf` are skipped
+and listed (`not a .pdf: <name>; rename it to end in .pdf`). Each PDF is identified by its text (R14, R15;
+`ara/corpus_match.py`):
+- Title first: a screened paper (a `search` row with a DOI that is not a duplicate) whose screening or library title,
+  of at least 4 words, appears in the first 2 pages is the paper, when page 1 shows no DOI or that paper's own DOI.
+  Titles and pages are compared alike: HTML tags and entities removed, `&` read as `and`, normalised as quotes are,
+  then spaces around a hyphen or dash removed (`COVID- 19`); quote checks keep the quote normaliser unchanged. A page
+  also matches with those spaces kept, so a title followed by a spaced dash (`Title – Journal`) is still found.
+- Then DOI: with no title match, the first DOI on page 1 only. A screened paper's DOI there counts only when one of its
+  titles (of any length) is also in the first 2 pages. A DOI the extractor ran into the next word
+  (`10.1/abcReceived`) counts as the row's DOI it starts with.
+- Unclear means nothing changes (R15): one title but another DOI on page 1 (`<name>: title matches <doi> but page 1
+  shows <doi2>; not attached`), a screened paper's DOI without its title (`<name>: page 1 shows <doi>, a screened
+  paper, but its title was not found; not attached`), or titles of several screened papers. No row, no text; the
+  PDF is read and reported again on every scan.
+
+A PDF of a screened paper is that row's full text (R13): `sources/<doi-slug>.txt` and its manifest entry are written,
+screening.csv and PRISMA do not change, the row keeps its decision, and the report line reads `<name>: full text for
+<doi>`. A second PDF of the same paper is reported, not attached. Any other PDF becomes a screening row with
+`origin=corpus` and `file=<name>` in its note (undecided with a DOI, a duplicate of an earlier corpus row,
+`NO_DOI`, or `OTHER` when it cannot be read), with its text in `<doi-slug>.txt` or `<pdf-stem>.txt`.
+Re-scans skip a PDF bound to a screened paper's text in the manifest, and every corpus row a scan wrote (undecided,
+`NO_DOI` or duplicate, with exactly the note the scan writes) is identified again from its trusted text, or from the
+PDF when it is a duplicate or its text file is gone (a text that exists but fails its hash is never re-read). It is removed when its PDF is now full text or unclear, and replaced when it reads as another DOI; a row
+the user decided or whose note was changed stays. Text an earlier scan wrote under a name the PDF no longer has is
+deleted with its manifest entry (only a `.txt` in `sources/` still equal to its recorded hash), and the report names
+it. The summary counts the earlier rows removed and those replaced in place. The other rows keep their exact bytes, so removing appended rows gives
+back screening.csv as it was before them. Every write goes through a temporary file (`os.replace`).
 
 ### sources/manifest.json (generated)
 A JSON list of `{pdf, pdf_sha256, txt, txt_sha256}`, one entry per text file, sorted by `txt`. Written only by
 `ara corpus scan` when it writes `sources/<doi-slug>.txt` (or `<pdf-stem>.txt`) from a PDF, or when a re-scan finds an
-existing text equal to a fresh extraction. A text file without an entry is never used to check a quote.
+existing text equal to a fresh extraction. A re-scan removes the entries of a PDF that is now full text for a
+screened paper under another name. A text file without an entry is never used to check a quote; full text of a
+`search` row is checked exactly as a corpus row's.
 
 ### approvals/<name>.json
 Name is `research-plan`, `research`, `plan` or `finalize`; `stage` holds that name.

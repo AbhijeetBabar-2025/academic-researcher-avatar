@@ -15,6 +15,10 @@ Your role is reviewer r2, the domain reviewer: whether the paper gets the litera
    `"<Section> ¶<n>"`, AI Use Disclosure, References), `sections`, `outline` (one line per item), `matrix` (the
    evidence rows) and `checker_notes`. Each `text` is a list of strings: a paragraph's pieces join into it, and
    References gives one reference per item. Any other long text is also a list of pieces, read in order.
+   In round 2 the packet has `previous`: the earlier round's `comments` (with ids), the `response` the main agent
+   gave to each (`changed` with its locations, or `declined` with a reason) and the `changes` ara found in the paper.
+   Judge whether each earlier comment was answered (see the response and changes), and comment on any that were
+   not; the response is the main agent's claim, the paper is what counts. The review schema is the same.
 2. Score each criterion as a whole number from 1 (fails) to 5 (excellent); 3 or lower means it needs work, 1 means the
    paper cannot stand as it is:
    - `accuracy`: what the paper says each source found matches that source's matrix row (direction, population, scope);

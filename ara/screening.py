@@ -204,6 +204,25 @@ def _row_text(row, ending):
     return buf.getvalue()
 
 
+def load_records(slug):
+    """screening.csv as (header text, [[record text, row]]) for save_records; (None, []) when it is missing or empty."""
+    p = _csv_path(slug)
+    if not os.path.isfile(p) or os.path.getsize(p) == 0:
+        return None, []
+    return _raw_records(slug)
+
+
+def save_records(slug, header, records):
+    """Write [[record text or None, row]] atomically: a record with its text is written exactly as it was read, one
+    without in save()'s format, so removing rows that were appended gives back the file as it was before."""
+    out = [header if header is not None else ",".join(COLUMNS) + "\n"]
+    for text, row in records:
+        if not out[-1].endswith("\n"):
+            out[-1] += "\n"
+        out.append(text if text is not None else _row_text(row, "\n"))
+    write_atomic(_csv_path(slug), "".join(out), "screening.csv of %s" % slug)
+
+
 def _find(records, target):
     """(index, None) for a row id or DOI, or (None, problem text)."""
     target = (target or "").strip()

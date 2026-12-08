@@ -532,5 +532,35 @@ class MatrixIncludedTest(Base):
         self.assertEqual(self.verify(), [])
 
 
+class AttachedFullTextTest(Base):
+    """R13: a PDF that corpus scan attached to a search-origin row is checked exactly as a corpus paper's text."""
+
+    def scan(self, pages):
+        with open(os.path.join(self.dir, "sources", "paper.pdf"), "wb") as f:
+            f.write(b"%PDF-1.4 the user's copy")
+        with mock.patch.object(corpus.pdf, "extract", return_value=pages), \
+                contextlib.redirect_stdout(io.StringIO()):
+            corpus.scan("my-paper")
+
+    def quotes_check(self):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["quotes", "check", "my-paper"])
+        return code, out.getvalue() + err.getvalue()
+
+    def test_full_text_quote_of_an_attached_search_paper_is_checked(self):
+        self.paper(doi="10.1234/aaa", evidence_from="full-text")
+        rows = screening.load("my-paper")
+        self.scan(["T\ndoi: 10.1234/aaa", "He wrote: %s. Next." % SENT])  # title T confirms the page-1 DOI
+        self.assertEqual(screening.load("my-paper"), rows)
+        self.assertEqual(rows[0]["origin"], "search")
+        self.quotes(["Q1", "10.1234/aaa", "2", SENT, "claim"])
+        self.assertEqual(self.quotes_check(), (0, "quotes ok: 1 quote in my-paper found in the stored source text\n"))
+        self.quotes(["Q1", "10.1234/aaa", "2", SENT2, "claim"])
+        code, out = self.quotes_check()
+        self.assertEqual(code, 1)
+        self.assertIn("does not appear in pages 2 of 10.1234/aaa", out)
+
+
 if __name__ == "__main__":
     unittest.main()

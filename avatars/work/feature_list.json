@@ -235,8 +235,15 @@
       "behavior": "Step 6: Revise: response, delta, re-review, loop cap, freeze, integrity gate 2. Done when: Loop-cap and freeze tests; real run.",
       "depends_on": "5",
       "verification": "bash tests/steps/ara-6.sh && make check",
-      "state": "not_started",
-      "evidence": []
+      "state": "passing",
+      "evidence": [
+        {
+          "at": "2026-12-08T21:57:42Z",
+          "commit": "702d575",
+          "command": "bash tests/steps/ara-6.sh && make check",
+          "output": "COST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 3,500 tokens (90%). Finish the current step or checkpoint progress.\nCOST: 3,165 / 3,000 tokens (105%). Cap reached: checkpoint progress and stop.\n1MB check: 0.11s"
+        }
+      ]
     },
     {
       "id": "ara-7",
@@ -256,9 +263,17 @@
       "blocked_reason": "Needs the user: approve push and publish"
     },
     {
+      "id": "ara-7m",
+      "behavior": "Step 7.M: Multi-avatar shell: shared runner and job model for the academic avatar and other avatars; avatar packaging and install; own blueprint round first. Done when: a second avatar runs end to end in the shell; academic run unchanged.",
+      "depends_on": "7",
+      "verification": "bash tests/steps/ara-7m.sh && make check",
+      "state": "blocked",
+      "evidence": []
+    },
+    {
       "id": "ara-8",
       "behavior": "Step 8: Local web app (own DESIGN_SYSTEM pass first). Done when: Smoke script on localhost.",
-      "depends_on": "7.R",
+      "depends_on": "7.R, 7.M",
       "verification": "bash tests/steps/ara-8.sh && make check",
       "state": "blocked",
       "evidence": [],

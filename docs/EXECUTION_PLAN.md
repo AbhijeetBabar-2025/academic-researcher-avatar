@@ -29,7 +29,8 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
 | 6 | Revise: response, delta, re-review, loop cap, freeze, integrity gate 2 | ENG | 5 | Loop-cap and freeze tests; real run |
 | 7 | Finalize: Pandoc DOCX (APA reference doc), disclosure, process record; examples/ from an open-access run | ENG | 6 | Golden DOCX checks; examples published locally |
 | 7.R | v0.1.0 release: benchmark run, README claims backed by results | PM/ENG | 7 | User approves push and publish |
-| 8 | Local web app (own DESIGN_SYSTEM pass first) | ENG/DESIGN | 7.R | Smoke script on localhost |
+| 7.M | Multi-avatar shell: one shared runner and job model in which the academic avatar and other avatars live and run; avatar packaging and install. Own blueprint round first (scope; what moves to avatar-harness-skills, what stays here) | PM/ENG | 7 | A second avatar runs end to end in the shell; academic run unchanged; `make check` green |
+| 8 | Local web app (own DESIGN_SYSTEM pass first), built on the 7.M shell so it can drive any avatar | ENG/DESIGN | 7.R, 7.M | Smoke script on localhost |
 
 ## 3. Implementation checkpoints
 
@@ -87,8 +88,20 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
   five read-only reviewer agents + editor agent, guard rules for review-1/ writes (inbox/ stays writable). Real run
   remote-work-wellbeing: 5 reviews recorded (one schema refusal, fixed by the reviewer from the WHAT line), 67
   comments, 15 major; decision major (floor major: r1 search_method 1, 15 majors); gate passes. Notes:
-  `docs/notes/real-run-5.md`. Open follow-ups: headless check of scoped-Bash reviewer agents; Method section from
+  `docs/notes/real-run-5.md`. Open follow-ups: first live dispatch of the Read-only reviewer and editor agents is pending; Method section from
   run data for revise; disclosure wording when only abstracts were read
+- [x] Step 6 (revise) done (2026-12-08): `ara revise start|respond|status`, `ara method` (Method paragraph from run
+  data), `delta-N` paragraph diff, round-2 packet with `previous` comments, loop cap 2 and frozen response-2 after a
+  round-2 major, `ara integrity --final` (gate 2, regressions against gate 1; integrity-1 kept as history once round 1
+  is decided), `ara gate revise`, revise guard rules (copy commands naming inbox response/delta files denied), corpus
+  scan attaches a PDF to its screened row by page-1 title (R13–R15). Real run remote-work-wellbeing: user read full
+  text (24 PDFs attached, screening.csv back to its approved sha); research and plan re-approved by the user; 67
+  round-1 comments answered (59 changed, 8 declined), 37 paragraph changes; round 2 decision minor (floor minor, 2
+  majors, no score of 1; r1 search_method 1 → 4); integrity gate 2 PASS, no regressions; gate revise passes.
+  `make check` = 194 core + 37 project + 742 Python + shell suites (academic guard 591/0); ara-6 passed via
+  `verify-feature.sh`. Notes: `docs/notes/real-run-6.md`. Open follow-ups: round-2 minor comments carried to
+  finalize; length margins in the agent files; quote normaliser and line-break hyphens; live dispatch of the
+  Read-only agent types
 
 ## 4. Stage gates
 | Before | Must be true |
@@ -100,6 +113,7 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
 | Web app | DESIGN_SYSTEM full pass; localhost-only threat checks |
 
 ## Decisions & rationale
+- Multi-avatar shell is its own milestone (7.M), after milestone 7 (user, 2026-12-07): the shared parts are taken from one avatar that works end to end, not guessed in advance. The web app (8) builds on it.
 - Plugin fixes first: this project is the plugin's first real consumer; fixing the foundation avoids carrying
   workarounds.
 - Research made excellent before drafting: every later stage depends on verified sources and quotes.

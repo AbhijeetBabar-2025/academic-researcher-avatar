@@ -11,6 +11,8 @@ from tests.fixtures.draft import record_all, write_paper
 from tests.fixtures.integrity import make_golden
 from ara.util import Problem
 from tests.py.test_gate_research import ABS_B, RECS, approve, write_csv
+from tests.fixtures import rounds
+from tests.py.test_review import ReviewCase
 
 SLUG = "my-paper"
 IDS = ["REF_VERIFIED", "CITE_MATCHES_REF", "REF_CITED", "QUOTE_IN_SOURCE", "NUMBER_IN_QUOTE", "PARAGRAPH_CITED",
@@ -612,6 +614,39 @@ class IntegrityTest(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm, contextlib.redirect_stderr(io.StringIO()):
             cli.main(["integrity"])
         self.assertEqual(cm.exception.code, 2)
+
+
+class HistoryModeTest(ReviewCase):
+    """Ruling D6: once paper.md has been revised, integrity gate 1 is judged on review-1/paper.md."""
+    def test_integrity_gate1_history_mode(self):
+        rounds.responded(SLUG)
+        copy = os.path.join(self.d, "review-1", "paper.md")
+        self.assertNotEqual(integrity._sha_file(paper.path(SLUG)), integrity._sha_file(copy))
+        self.assertEqual(gates.run_gate("integrity", SLUG), [])
+        with mock.patch("ara.integrity.run_checks", side_effect=AssertionError("history mode runs no checks")):
+            self.assertEqual(gates.run_gate("integrity", SLUG), [])
+        path = os.path.join(self.d, integrity.REPORT)
+        with open(path, encoding="utf-8") as f:
+            good = json.load(f)
+        self.assertEqual(good["paper_sha256"], integrity._sha_file(copy))
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(dict(good, verdict="FAIL"), f)
+        whats = [p.what for p in gates.run_gate("integrity", SLUG)]
+        self.assertTrue(any("verdict FAIL" in w for w in whats), whats)
+        # once round 1 is decided the current inputs are not compared (fix round 1 ruling): gate 2 re-runs the checks
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(dict(good, inputs=dict(good["inputs"], **{"quotes.csv": "0" * 64})), f)
+        self.assertEqual(gates.run_gate("integrity", SLUG), [])
+        os.remove(path)
+        whats = [p.what for p in gates.run_gate("integrity", SLUG)]
+        self.assertTrue(any("has no integrity-1.json" in w for w in whats), whats)
+        # a copy that is not the paper round 1 judged is no history: the report is stale for paper.md
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(good, f)
+        with open(copy, "a", encoding="utf-8") as f:
+            f.write("\ntampered\n")
+        whats = [p.what for p in gates.run_gate("integrity", SLUG)]
+        self.assertTrue(any("paper.md changed after integrity-1.json" in w for w in whats), whats)
 
 
 if __name__ == "__main__":

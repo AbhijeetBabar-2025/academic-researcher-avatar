@@ -10,6 +10,7 @@
   template <rq-brief|brief|outline|paper> <slug>   copy a template into the run (paper: built from outline.md; never overwrites)
   refs <slug> [--paper]   APA references of the included papers (--paper: only those paper.md cites)
   draft record <slug> <section>... | --all [--author ai|user]   note who wrote a paper.md section
+  method <slug>           the method paragraph from run data, then its <!-- ara:method --> marker line
   corpus scan <slug>
   screen <slug> decide <row-id|doi> include|exclude|duplicate [--reason CODE] [--note TEXT] [--override]
   screen <slug> import <file.csv> [--override]   batch decisions (id or doi, decision, reason, note); all or nothing
@@ -17,13 +18,15 @@
   quotes check <slug>
   gate <name> <slug>
   integrity <slug>        the nine integrity checks of paper.md; writes integrity-1.json/.md (exit 1 on FAIL)
+  integrity <slug> --final   integrity gate 2 after the final decision: integrity-2.json/.md with regressions
   integrity pairs <slug>  JSON of each linked paragraph and its quotes (what the integrity-checker reads)
   integrity notes <slug> <file>   store the checker's [{location, judgement, note}]; the verdict never changes
   review packet <slug> [--out]   JSON of everything a reviewer may read (intake, paper, outline, matrix, notes);
                           --out writes it to runs/<slug>/inbox/packet.json and prints that path
   review record <slug> <role> <file>   validate a reviewer's JSON and store review-1/<role>.json/.md
-  review status <slug> [--json]        which roles are recorded, and the stored decision and floor
+  review status <slug> [--json]        which roles are recorded, the stored decision and floor, the folder and packet
   review decide <slug> <file>          check the editor's decision against the floor; write decision.json/.md
+  revise start|delta|respond|status <slug> ...   revise rounds: see ara/cli_revise.py
   recheck <slug>          included references against live Crossref (run by stage.sh approve)
   cost <slug> <transcript>...
 """
@@ -36,7 +39,7 @@ import re
 import shlex
 import sys
 
-from ara import apa, citecheck, corpus, cost, evidence, gates, integrity, library, outline, paper, paths, provenance, review, run, screening, verify_live
+from ara import apa, citecheck, cli_revise, corpus, cost, decision, evidence, gate2, gates, integrity, library, method, outline, paper, paths, provenance, review, run, screening, verify_live
 from ara.adapters import http, openalex
 from ara.util import Problem, report
 
@@ -241,9 +244,9 @@ def cmd_draft(args):
 
 
 def cmd_corpus(args):
-    new, skipped, texts, lines = corpus.scan(args.slug)
-    print("corpus scan %s: %d new rows, %d PDFs already recorded, %d text files written to sources/" % (
-        args.slug, new, skipped, texts))
+    new, skipped, texts, removed, replaced, lines = corpus.scan(args.slug)
+    print("corpus scan %s: %d new rows, %d PDFs already recorded, %d text files written to sources/, %d earlier rows "
+          "removed, %d earlier rows replaced" % (args.slug, new, skipped, texts, removed, replaced))
     for line in lines:
         print(line)
     return 0
@@ -325,6 +328,9 @@ def cmd_integrity(args):
         return 0
     if args.words[0] == "notes":
         slug, path = args.words[1:]
+        closed = gate2.gate1_closed(slug)
+        if closed:
+            raise closed
         try:
             with open(path, encoding="utf-8") as f:
                 notes = json.load(f)
@@ -335,6 +341,18 @@ def cmd_integrity(args):
         print("stored %d checker note(s) in %s of %s; the verdict is unchanged" % (len(stored), integrity.REPORT, slug))
         return 0
     args.slug = args.words[0]
+    if args.final:
+        problems, rep = gate2.final(args.slug)
+        for p in problems:
+            report(p)
+        if problems:
+            print("no integrity-2 report for %s: %d Problem(s) (above); fix them first" % (args.slug, len(problems)),
+                  file=sys.stderr)
+            return 1
+        return _print_integrity(args.slug, rep, 2)
+    closed = gate2.gate1_closed(args.slug)
+    if closed:
+        raise closed
     draft = gates.gate_draft(args.slug)
     blocking = [p for p in draft if not integrity.is_gap_problem(p)]
     if blocking:
@@ -345,16 +363,23 @@ def cmd_integrity(args):
         return 1
     rep = integrity.with_draft_problems(integrity.run_checks(args.slug), draft)
     integrity.write(args.slug, rep)
-    print("integrity %s for %s" % (rep["verdict"], args.slug))
+    return _print_integrity(args.slug, rep, 1)
+
+
+def _print_integrity(slug, rep, n):
+    """Print the gate-n report rep of slug; 0 on PASS, else 1 (with the STOP line after 3 FAILs in a row)."""
+    print("integrity %s for %s" % (rep["verdict"], slug))
     for c in rep["checks"]:
         print("  %-18s passed %d  failed %d" % (c["id"], c["passed"], c["failed"]))
     for f in rep["failures"]:
         print("- %s %s: %s\n  WHY: %s\n  FIX: %s" % (f["check"], f["location"], f["what"], f["why"], f["fix"]))
-    print("report: %s" % os.path.join(paths.run_dir(args.slug), integrity.REPORT_MD))
+    if n == 2:
+        print("regressions since gate 1: %s" % (", ".join(rep["regressions"]) or "none"))
+    print("report: %s" % os.path.join(paths.run_dir(slug), integrity.names(n)[1]))
     if rep["verdict"] == "PASS":
         return 0
-    if integrity.failures_in_a_row(args.slug) >= integrity.STOP_AFTER:
-        print(integrity.stop_line(args.slug))
+    if integrity.failures_in_a_row(slug, n) >= integrity.STOP_AFTER:
+        print(integrity.stop_line(slug, n))
     return 1
 
 
@@ -379,7 +404,7 @@ def cmd_review(args):
             os.path.join(review.review_dir(args.slug), args.role + ".md")))
         return 0
     if args.review_cmd == "decide":
-        d = review.decide(args.slug, args.file)
+        d = decision.decide(args.slug, args.file)
         print("decision %s (floor: %s) for %s, in %s" % (d["decision"], d["floor"], args.slug,
                                                          os.path.join(review.review_dir(args.slug), "decision.md")))
         return 0
@@ -387,9 +412,12 @@ def cmd_review(args):
     if args.json:
         print(json.dumps(st, ensure_ascii=False))
         return 0
+    print("round: %d of %d" % (st["round"], review.MAX_ROUNDS))
     for role in review.ROLES:
         print("%-16s %s" % (role, st["roles"][role]))
     print("decision: %s (floor: %s)" % (st["decision"] or "none", st["floor"] or "none"))
+    print("folder: %s" % st["dir"])
+    print("packet: %s" % st["packet"])
     return 0
 
 
@@ -489,8 +517,9 @@ def main(argv=None):
     g = sub.add_parser("gate")
     g.add_argument("name")
     g.add_argument("slug")
-    it = sub.add_parser("integrity", usage="ara integrity <slug> | pairs <slug> | notes <slug> <file>")
+    it = sub.add_parser("integrity", usage="ara integrity <slug> [--final] | pairs <slug> | notes <slug> <file>")
     it.add_argument("words", nargs="+", metavar="args")
+    it.add_argument("--final", action="store_true")
     rv = sub.add_parser("review")
     rvsub = rv.add_subparsers(dest="review_cmd", required=True)
     rp = rvsub.add_parser("packet")
@@ -506,7 +535,9 @@ def main(argv=None):
     rd = rvsub.add_parser("decide")
     rd.add_argument("slug")
     rd.add_argument("file")
+    cli_revise.add_parsers(sub)
     sub.add_parser("recheck").add_argument("slug")
+    sub.add_parser("method").add_argument("slug")
     c = sub.add_parser("cost")
     c.add_argument("slug")
     c.add_argument("transcripts", nargs="+")
@@ -520,12 +551,15 @@ def main(argv=None):
             ap.error("--out cannot be combined with --run (raw files go to runs/<slug>/raw/)")
     if args.cmd == "integrity" and len(args.words) != {"pairs": 2, "notes": 3}.get(args.words[0], 1):
         ap.error("integrity takes <slug>, pairs <slug>, or notes <slug> <file>")
+    if args.cmd == "integrity" and args.final and args.words[0] in ("pairs", "notes"):
+        ap.error("--final only applies to integrity <slug>")
     if args.cmd == "draft" and bool(args.all) == bool(args.sections):
         ap.error("give one or more section names, or --all (not both)")
     try:
         return {"search": cmd_search, "prisma": cmd_prisma, "refs": cmd_refs, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
                 "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "template": cmd_template, "draft": cmd_draft, "corpus": cmd_corpus, "screen": cmd_screen, "quotes": cmd_quotes, "gate": cmd_gate,
-                "integrity": cmd_integrity, "review": cmd_review, "recheck": cmd_recheck, "cost": cmd_cost}[args.cmd](args)
+                "integrity": cmd_integrity, "review": cmd_review, "revise": cli_revise.cmd_revise, "recheck": cmd_recheck, "cost": cmd_cost,
+                "method": lambda a: method.print_paragraph(a.slug)}[args.cmd](args)
     except Problem as p:
         report(p)
         return 1

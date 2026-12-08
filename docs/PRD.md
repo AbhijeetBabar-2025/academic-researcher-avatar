@@ -83,7 +83,8 @@ flowchart TD
   G2 -- PASS --> H4{{Human approves}} --> Z[DOCX + disclosure + process record]
 ```
 Corpus-first flow: user drops PDFs in `sources/` → extracted → screened with the same criteria as search
-results → search fills gaps → library verified.
+results → search fills gaps → library verified. A PDF of a paper the search already screened (found by its title,
+then its first-page DOI) is that paper's full text, not a new record (F3, R13, R14).
 
 ## 7. Acceptance criteria (v1)
 1. A run on a fixture topic produces every artifact in §8 of ARCHITECTURE without network or tokens (golden run).

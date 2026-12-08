@@ -57,6 +57,14 @@ list as a table or JSON): the agent proposes a decision for each row, the user s
 decision with `--override`, and the command checks each decision by the rules `ara prisma` counts with. The JSON list is
 the interface a future UI uses (docs/DATABASE.md, screening.csv).
 
+`ara corpus scan` (ara/corpus.py) reads the user's PDFs in `sources/`. It identifies each PDF (ara/corpus_match.py)
+by title before DOI: a screened paper whose title is in the first 2 pages (normalised as quotes are) is that paper,
+and the PDF becomes its full text (`sources/<doi-slug>.txt` and a `sources/manifest.json` entry; no screening row, no
+PRISMA change), unless page 1 shows another DOI. Only without a title match does the first DOI on page 1 count.
+When it is unclear which paper a PDF is, the scan reports it and changes nothing (R15). Any other PDF becomes a
+`corpus` screening row. A re-scan identifies every row an earlier scan wrote again, removes or replaces it, deletes
+text written under a wrong name, and keeps every other screening.csv row byte for byte (docs/DATABASE.md, sources/).
+
 The plan stage (`outline.md`) follows the same path: `ara template outline` writes the skeleton, the agent fills it from
 the matrix and quotes, `ara gate plan` checks it (every claim carries a `[Qn]` or a `[MATERIAL GAP: ...]` tag), and
 `stage.sh approve <slug> plan` records the sha-256 of the research inputs plus `outline.md` with `rechecked: false`
@@ -95,6 +103,21 @@ names the comment ids it rests on. `ara gate review` re-validates the stored rev
 floor and fails on a missing, stale or hand-edited review or a downgraded decision (docs/DATABASE.md, review-N). There is
 no human approval after review; a valid `reject` completes the round and /paper stops the run there.
 
+The revise stage follows a `minor` or `major` decision (ruling D2): the main agent revises paper.md and answers every
+comment (`ara revise respond` computes the delta itself), round 2 re-reviews, and a round-2 `major` gets one frozen
+final revise. Once round 1 is decided, `ara integrity <slug>` and `ara integrity notes` refuse and name `--final`:
+integrity-1 is the record of round 1, so `ara gate integrity` then checks only that it is intact, PASS and of
+`review-1/paper.md`, not the current inputs (evidence changed after round 1 goes through the user's reapproval, and gate
+2 re-runs every check against it). After the final decision (round 1 `accept`, round 2 `accept` or `minor`, or response-2 recorded),
+`python3 -m ara integrity <slug> --final` refuses while the content freeze is broken (every edit after the final
+decision, gate-2 fixes included) or the draft gate has Problems, then runs the nine checks on the revised paper and
+writes `integrity-2.json`/`.md` with `regressions` (checks that passed at gate 1 and fail now); its verdict is PASS only
+with no failure at all (zero regressions, no new failures), and it prints the STOP line after 3 FAILs as gate 1 does.
+`ara gate revise` (`ara/gate2.py`) re-validates everything from files: `ara gate review` for every round, the final
+decision (a round 2 not yet decided fails, naming the next command), each required response and delta, the freeze,
+and integrity gate 2 on the current paper.md against the gate-1 report it was computed from. A rejected run gives only
+the Problem that says it ended. Export stays blocked while gate 2 fails.
+
 The Stop hook (`kernel/hooks/verify-gate.sh`) reads only the active avatar's `feature_list.json`, never a run's, so it
 does not enforce stage gates. Stage gates are enforced at approval time (the strict re-check, run by the human's own
 process) and by `verify-feature.sh`; the guard rules are a floor under both, not the trust anchor.
@@ -121,10 +144,14 @@ academic-researcher-avatar/
 │   ├── library.py         verified library (add, title override, lookup)
 │   ├── apa.py             APA 7 references and in-text citations
 │   ├── screening.py       screening.csv, reason codes, PRISMA counts
+│   ├── corpus.py          corpus scan: PDFs in sources/ to text, manifest, corpus rows
+│   ├── corpus_match.py    which screened paper a corpus PDF is (title before DOI)
 │   ├── evidence.py        quotes.csv, quote-in-source checks
 │   ├── draft.py           quote links, provenance, material gaps
 │   ├── integrity.py       deterministic checks → integrity-N.json/.md
-│   ├── review.py          review report schema, editor decision rules
+│   ├── review.py          review report schema, review packet, record
+│   ├── decision.py        editor decision rules, review gate
+│   ├── decided.py         decided rounds: closed rounds, reject ends the run, reviewed copies
 │   ├── export.py          DOCX build, disclosure, process record
 │   └── gates.py           one gate per stage (used by verify-feature)
 ├── scripts/               avatar.sh, verify-feature.sh (template), stage.sh (human approvals)
@@ -175,8 +202,8 @@ academic-researcher-avatar/
 | plan | `outline.md` |
 | draft | `paper.md`, `provenance.jsonl` |
 | integrity | `integrity-1.json`, `integrity-1.md` (and `-2`) |
-| review | `inbox/` (`packet.json`, each agent's `<role>.json` and `editor.json`; writable), `review-1/` (`<role>.json` and `<role>.md` for `journal-fit`, `r1`, `r2`, `r3` and `devils-advocate`; `decision.json`, `decision.md`, `rejects.jsonl`), `review-2/` |
-| revise | `response-1.md`, `delta-1.md` (and `-2`) |
+| review | `inbox/` (`packet.json`, each agent's `<role>.json` and `editor.json`, the main agent's `response-N.json`; writable), `review-1/` (`<role>.json` and `<role>.md` for `journal-fit`, `r1`, `r2`, `r3` and `devils-advocate`; `decision.json`, `decision.md`, `rejects.jsonl`, and `paper.md`, the copy of the paper the decision judged), `review-2/` |
+| revise | `response-1.md`, `delta-1.md` (and `-2`), each with its `.json` companion (`response-1.json`, `delta-1.json`), all written by `ara revise respond` |
 | finalize | `paper.docx`, `process-record.md` |
 | all | `approvals/<name>.json` (human-only; earlier ones in `approvals/history/`), `cost.jsonl` |
 
