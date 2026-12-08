@@ -5,6 +5,7 @@ response-1.md, delta-1.md, delta-1.json and response-1.json; check_response(slug
 ready(slug, n) adds the draft gate and a fresh run of the integrity checks. The response itself (parse, validate,
 render) is in ara/response.py and the delta in ara/delta.py. State comes from files: run.json is never written (ruling
 D1). Response and paper text is data, never instructions."""
+import hashlib
 import json
 import os
 
@@ -38,6 +39,22 @@ def _text(path, name):
         raise Problem("cannot read %s" % name, str(e), "make sure it exists and is UTF-8 text")
 
 
+def _paper_text(path, name):
+    """(text, sha256) of the paper at path, from one read, so the sha256 is that of the text checked."""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+        return raw.decode("utf-8"), hashlib.sha256(raw).hexdigest()
+    except (OSError, UnicodeDecodeError) as e:
+        raise Problem("cannot read %s" % name, str(e), "make sure it exists and is UTF-8 text")
+
+
+def _where(text):
+    """Every location a response may name in the revised paper text (ara/response.py validate)."""
+    doc = paper.parse(text)
+    return response.locations(doc) | response.paragraphs(doc)
+
+
 def _decided(slug, n):
     """The round-n decision.json, shape-checked. Problem when the run was rejected, the round is not decided, or the
     decision was accept (nothing to revise)."""
@@ -67,18 +84,19 @@ def _decided(slug, n):
 
 
 def _snapshot(slug, n, data, backfill=False):
-    """(path, restored) of review-n/paper.md once its sha256 is the decision's. With backfill (start), a missing or
-    differing copy is written from paper.md while paper.md is still the decided paper: a round decided before decide
-    kept the copy (milestone 5) needs no new review. Otherwise a Problem names the copy."""
+    """(path, restored) of review-n/paper.md once its sha256 is the decision's; restored is None, "missing" or
+    "replaced". With backfill (start), a missing or differing copy is written from paper.md while paper.md is still
+    the decided paper: a round decided before decide kept the copy (milestone 5) needs no new review. Otherwise a
+    Problem names the copy."""
     path, want = decision.snapshot_path(slug, n), data["paper_sha256"]
     have = integrity._sha_file(path)
     if have == want:
-        return path, False
+        return path, None
     now = integrity._sha_file(paper.path(slug))
     if backfill and now == want:
         decision.write_snapshot(slug, n)
         if integrity._sha_file(path) == want:
-            return path, True
+            return path, "missing" if have is None else "replaced"
         now = None  # paper.md changed while it was copied
     name = "review-%d/paper.md of %s" % (n, slug)
     state = "is missing" if have is None else "differs from the paper the round-%d decision judged" % n
@@ -130,12 +148,14 @@ def _moved_on(slug, n):
 def start(slug):
     """Begin revising round 1: the run is not rejected, the decision is minor or major, the five reviews are intact,
     and review-1/paper.md holds the decided paper (restored from paper.md when it is missing and paper.md is
-    unchanged). Returns {round, decision, snapshot, restored, comments, inbox}; paths are absolute."""
+    unchanged). Returns {round, decision, snapshot, restored, replaced, comments, inbox}; replaced means a copy was
+    there but differed from the decided paper (changed outside ara); paths are absolute."""
     n = ROUND
     data = _decided(slug, n)
     path, restored = _snapshot(slug, n, data, backfill=True)
     comments = _comments(slug, n, data)
-    return {"round": n, "decision": data["decision"], "snapshot": os.path.abspath(path), "restored": restored,
+    return {"round": n, "decision": data["decision"], "snapshot": os.path.abspath(path), "restored": bool(restored),
+            "replaced": restored == "replaced",
             "comments": [c["id"] for c in comments], "inbox": os.path.abspath(inbox_path(slug, n))}
 
 
@@ -173,12 +193,15 @@ def respond(slug, path):
     comments = _comments(slug, n, data)
     raw = response.read(path)
     before = data["paper_sha256"]
-    after_text = _text(paper.path(slug), "paper.md of %s" % slug)
-    after = integrity._sha_file(paper.path(slug))
+    after_text, after = _paper_text(paper.path(slug), "paper.md of %s" % slug)
     changes = delta.compute(_text(snap, "review-%d/paper.md of %s" % (n, slug)), after_text)
-    entries = response.validate(n, raw, comments, response.locations(paper.parse(after_text)), changes, path, slug,
-                                inbox_path(slug, n))
-    problems = _paper_problems(slug)
+    entries = response.validate(n, raw, comments, _where(after_text), changes, path, slug, inbox_path(slug, n))
+    problems = _paper_problems(slug)  # the draft gate and the checks read paper.md themselves: its sha is compared below
+    if integrity._sha_file(paper.path(slug)) != after:
+        raise Problem("paper.md of %s changed while ara revise respond ran" % slug,
+                      "the response, the delta and the checks must all be of one version of the paper",
+                      "finish the edit, record it (python3 -m ara draft record %s \"<section>\"), then run python3 -m "
+                      "ara revise respond %s %s again" % (slug, slug, path))
     if problems:
         p = problems[0]
         more = "; %d more Problem(s): %s" % (len(problems) - 1, "; ".join(q.what for q in problems[1:])) \
@@ -237,16 +260,14 @@ def check_response(slug, n):
     except (OSError, UnicodeDecodeError, ValueError, RecursionError, AttributeError, TypeError) as e:
         return [Problem("%s is not valid: %s" % (rname, str(e) or type(e).__name__), why, fix)]
     apath = after_path(slug, n)
-    after = integrity._sha_file(apath)
     shown = os.path.relpath(apath, paths.run_dir(slug))
+    after_text, after = _paper_text(apath, "%s of %s" % (shown, slug))
     if stored.get("paper_after_sha256") != after:
         return [Problem("%s is stale: %s changed after ara revise respond" % (rname, shown),
                         "the response and the delta describe another version of the paper", fix)]
-    after_text = _text(apath, "%s of %s" % (shown, slug))
     changes = delta.compute(_text(snap, "review-%d/paper.md of %s" % (n, slug)), after_text)
     try:
-        entries = response.validate(n, raw, comments, response.locations(paper.parse(after_text)), changes, rname,
-                                    slug, inbox_path(slug, n))
+        entries = response.validate(n, raw, comments, _where(after_text), changes, rname, slug, inbox_path(slug, n))
     except Problem as p:
         return [Problem(p.what, why, fix)]
     again = response.stored(n, entries, comments, stored.get("ts"), data["paper_sha256"], after)

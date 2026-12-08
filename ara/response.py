@@ -23,15 +23,22 @@ def locations(doc):
     return out | {s.name for s in doc.sections} | set(review.FIXED_LOCATIONS)
 
 
-def _unchanged(loc, changes):
-    """Why a change claimed at loc is not in the delta, or None when it is."""
-    if loc == "General":
-        return None if changes else "the paper is unchanged"
-    if any(c["after"] == loc or c["section"] == loc for c in changes):
-        return None
-    if loc == delta.TITLE:
-        return "the title is unchanged"
-    return "that paragraph is unchanged" if _PARAGRAPH.fullmatch(loc) else "that section is unchanged"
+def paragraphs(doc):
+    """"<Section> ¶<n>" of every paragraph of a parsed paper, References and AI Use Disclosure included (the delta
+    covers them), so a change there can be claimed."""
+    return {integrity._where(s, i) for s in doc.sections for i in range(1, len(s.paragraphs) + 1)}
+
+
+def specific(loc):
+    """True for a location that names one place the delta can show: a paragraph ("<Section> ¶<n>") or Title. General
+    and section names are context only."""
+    return loc == delta.TITLE or bool(_PARAGRAPH.fullmatch(loc))
+
+
+def hits(loc, change):
+    """True when the specific location loc names change: its paragraph in the revised paper, or, for a removed
+    paragraph, its place in the reviewed copy."""
+    return change["after"] == loc or (change["kind"] == "removed" and change["before"] == loc)
 
 
 def read(path):
@@ -57,14 +64,16 @@ def read(path):
 
 
 def validate(n, raw, comments, where, changes, source, slug, inbox):
-    """The response's entries as [{id, action, [locations], text}] in comment order, or one Problem naming every id
+    """where is every location of the revised paper (locations | paragraphs). The response's entries as [{id, action, [locations], text}] in comment order, or one Problem naming every id
     or field that is wrong (a response is recorded whole or not at all)."""
     ids = [c["id"] for c in comments]
     fix = ("write only {\"round\": %d, \"entries\": [one entry per comment id: {\"id\", \"action\": \"changed\", "
-           "\"locations\": [1 to %d locations of the revised paper], \"text\": what changed} or {\"id\", \"action\": "
-           "\"declined\", \"text\": the reason}]}, each text 1 to %d characters, to %s; the ids are %s; locations are "
-           "as in python3 -m ara review packet %s, and python3 -m ara revise delta %s shows what changed"
-           % (n, MAX_LOCATIONS, MAX_TEXT, inbox, ", ".join(ids), slug, slug))
+           "\"locations\": [1 to %d locations], \"text\": what changed} or {\"id\", \"action\": \"declined\", "
+           "\"text\": the reason}]}, each text 1 to %d characters, to %s; the ids are %s. A changed entry names at least "
+           "one paragraph (\"<Section> ¶<n>\", a removed one by its place in review-%d/paper.md) or Title that python3 "
+           "-m ara revise delta %s shows changed, and every paragraph or Title it names must be changed there; General "
+           "and section names may only be added to such a location. A comment that needed no edit is declined, with "
+           "the reason" % (n, MAX_LOCATIONS, MAX_TEXT, inbox, ", ".join(ids), n, slug))
     why = ("the response answers every review comment of round %d exactly once, and every change it claims is in the "
            "paragraph delta" % n)
 
@@ -118,10 +127,16 @@ def validate(n, raw, comments, where, changes, source, slug, inbox):
                 if len(locs) > MAX_LOCATIONS else []
             bad += ["%s names location %s twice" % (cid, json.dumps(x, ensure_ascii=False))
                     for x in sorted(x for x, c in collections.Counter(locs).items() if c > 1)]
+            removed = {c["before"] for c in changes if c["kind"] == "removed"}
             bad += ["%s names location %s, which is not in the paper" % (cid, json.dumps(x, ensure_ascii=False))
-                    for x in locs if x not in where]
-            bad += ["%s claims a change at %s, but %s" % (cid, x, _unchanged(x, changes))
-                    for x in locs if x in where and _unchanged(x, changes)]
+                    for x in locs if x not in where and x not in removed]
+            bad += ["%s claims a change at %s, but %s" % (cid, x, "the title is unchanged" if x == delta.TITLE else
+                                                          "that paragraph is unchanged")
+                    for x in locs if (x in where or x in removed) and specific(x)
+                    and not any(hits(x, c) for c in changes)]
+            if not any(specific(x) and any(hits(x, c) for c in changes) for x in locs):
+                bad.append("%s is changed but names no paragraph or Title that the delta shows changed (General and "
+                           "section names only add context)" % cid)
             if bad:
                 issues += bad
                 continue
@@ -152,11 +167,12 @@ def stored(n, entries, comments, ts, before, after):
 
 
 def claims(n, before, after, changes, resp):
-    """delta-N.json: the changes, each with the ids of the changed entries whose locations name it or its section."""
+    """delta-N.json: the changes, each with the ids of the changed entries that name its paragraph (or Title); General
+    and section names link nothing."""
     out = []
     for c in changes:
         ids = [e["id"] for e in resp["entries"] if e["action"] == "changed"
-               and any(x in (c["after"], c["section"]) for x in e["locations"])]
+               and any(hits(x, c) for x in e["locations"])]
         out.append(dict(c, comment_ids=ids))
     return {"round": n, "before_sha256": before, "after_sha256": after, "changes": out}
 

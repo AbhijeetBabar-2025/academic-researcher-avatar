@@ -3,6 +3,7 @@ import json
 import os
 import textwrap
 import unittest
+from unittest import mock
 
 from ara import decision, delta, integrity, paper, response, review, revise
 from ara.util import Problem
@@ -94,7 +95,7 @@ class ReviseTest(ReviseCase):
         self.assertIn("review-1/paper.md", p.what)
         self.assertIn("python3 -m ara revise start my-paper", p.fix)
         st = revise.start(SLUG)
-        self.assertTrue(st["restored"])
+        self.assertEqual((st["restored"], st["replaced"]), (True, False))
         self.assertEqual(st["snapshot"], os.path.abspath(snap))
         self.assertEqual((st["round"], st["decision"], st["comments"]), (1, "major", IDS))
         self.assertEqual(integrity._sha_file(snap), self.decision_data()["paper_sha256"])
@@ -102,7 +103,15 @@ class ReviseTest(ReviseCase):
         # a copy changed by hand is restored the same way while paper.md is the decided paper
         with open(snap, "a", encoding="utf-8") as f:
             f.write("tampered\n")
-        self.assertTrue(revise.start(SLUG)["restored"])
+        st = revise.start(SLUG)
+        self.assertEqual((st["restored"], st["replaced"]), (True, True))
+        with open(snap, "a", encoding="utf-8") as f:
+            f.write("tampered\n")
+        code, out, _ = self.cli("revise", "start", SLUG)
+        self.assertEqual(code, 0)
+        self.assertIn("WARNING review-1/paper.md differed from the paper the round-1 decision judged and was replaced",
+                      out)
+        self.assertNotIn("WARNING", self.cli("revise", "start", SLUG)[1])
         # paper.md changed first: start refuses, naming the copy, and asks for no new review
         os.remove(snap)
         self.edit(INTRO_2, INTRO_2_NEW)
@@ -163,6 +172,12 @@ class ReviseTest(ReviseCase):
         link = "The COVID-19 period made this isolation visible (Jones, 2021). <!-- q:Q2 -->"
         self.assertEqual(changes(before.replace(link, link.replace("Q2", "Q1"))),
                          [("Isolation", "changed", "Isolation ¶2", "Isolation ¶2")])
+        # two sections with one name are matched by position, so no paragraph is dropped
+        twice = before.replace("## Conclusion", "## Isolation")
+        self.assertEqual(delta.compute(twice, twice), [])
+        self.assertEqual([(c["section"], c["kind"], c["before_text"]) for c in
+                          delta.compute(twice, twice.replace(CONCL_2, CONCL_2_NEW))],
+                         [("Isolation", "changed", CONCL_2)])
         self.assertEqual(changes(before.replace("# Remote work and wellbeing", "# Remote work and worker wellbeing")),
                          [("Title", "changed", "Title", "Title")])
         # re-wrapping, CRLF and trailing spaces are no change (Review Focus 4)
@@ -239,7 +254,8 @@ class ReviseTest(ReviseCase):
                       what(entries({"journal-fit-1": ["Results ¶1"]})))
         self.assertIn("journal-fit-1 claims a change at Isolation ¶1, but that paragraph is unchanged",
                       what(entries({"journal-fit-1": ["Introduction ¶2", "Isolation ¶1"]})))
-        self.assertIn("but that section is unchanged", what(entries({"journal-fit-1": ["Isolation"]})))
+        self.assertIn("journal-fit-1 claims a change at Isolation ¶1, but that paragraph is unchanged",
+                      what(entries({"journal-fit-1": ["Isolation ¶1"]})))
         self.assertIn("but the title is unchanged", what(entries({"journal-fit-1": ["Title"]})))
         ents = entries()
         ents[1]["note"] = "extra"
@@ -268,6 +284,49 @@ class ReviseTest(ReviseCase):
         # the BOM is accepted
         self.respond(raw="﻿" + raw)
 
+    def test_changed_needs_a_changed_paragraph_or_title(self):
+        self.revised()
+        self.edit(CONCL_2, CONCL_2_NEW)
+        no_place = "names no paragraph or Title that the delta shows changed"
+        everyone = {i: ["General"] for i in IDS}
+        p = self.refused(entries(everyone)).what
+        for i in IDS:
+            self.assertIn("%s is changed but %s" % (i, no_place), p)
+        p = self.refused(entries({i: ["Introduction", "Conclusion"] for i in IDS})).what
+        self.assertIn("r1-1 is changed but %s" % no_place, p)
+        self.assertIn("journal-fit-1 is changed but %s" % no_place,
+                      self.refused(entries({"journal-fit-1": ["General", "Introduction"]})).what)
+        self.assertIn("r1-1 claims a change at Introduction ¶1, but that paragraph is unchanged",
+                      self.refused(entries({"r1-1": ["Introduction ¶1", "Introduction ¶2"]})).what)
+        # General and section names only add context: the change is linked through the paragraph alone
+        self.respond(entries({"journal-fit-1": ["Introduction ¶2", "General", "Conclusion"]}))
+        d = json.loads(self.read("delta-1.json"))
+        self.assertEqual([(c["after"], c["comment_ids"]) for c in d["changes"]],
+                         [("Introduction ¶2", ["journal-fit-1"]), ("Conclusion ¶2", [])])
+        self.assertEqual(revise.check_response(SLUG, 1), [])
+
+    def test_changed_at_a_removed_paragraph(self):
+        rounds.decided(SLUG, "major")
+        self.edit("\n" + CONCL_2 + "\n", "\n")
+        self.respond(entries({"r3-1": ["Conclusion ¶2"]}))
+        d = json.loads(self.read("delta-1.json"))
+        self.assertEqual([(c["kind"], c["before"], c["comment_ids"]) for c in d["changes"]],
+                         [("removed", "Conclusion ¶2", ["r3-1"])])
+        self.assertIn("- **removed** Conclusion ¶2: claimed by r3-1\n", self.read("delta-1.md"))
+        self.assertEqual(revise.check_response(SLUG, 1), [])
+
+    def test_respond_refuses_paper_changed_while_it_ran(self):
+        self.revised()
+        real = revise.gates.gate_draft
+
+        def edit_then_gate(slug):
+            self.edit(CONCL_2, CONCL_2_NEW)
+            return real(slug)
+
+        with mock.patch("ara.revise.gates.gate_draft", side_effect=edit_then_gate):
+            p = self.refused()
+        self.assertIn("paper.md of my-paper changed while ara revise respond ran", p.what)
+
     def test_respond_refuses_before_its_round_or_after_the_next(self):
         rounds.decided(SLUG, "major")
         os.makedirs(os.path.join(self.d, "review-2"))
@@ -289,7 +348,8 @@ class ReviseTest(ReviseCase):
         stmt = "Parts of the text were drafted with AI assistance (Claude) under the author's direction and " \
                "checked against the cited sources.\n"
         self.edit(stmt, "")
-        p = self.refused(entries({"journal-fit-1": ["AI Use Disclosure"]}))
+        # the removed paragraph is named by its location in review-1/paper.md
+        p = self.refused(entries({"journal-fit-1": ["AI Use Disclosure ¶1"]}))
         self.assertIn("draft gate: ", p.what)
         self.assertIn(paper.DISCLOSURE, p.what)
 
@@ -314,7 +374,7 @@ class ReviseTest(ReviseCase):
     def test_delta_md_lists_claiming_ids(self):
         self.revised()
         self.edit(CONCL_2, CONCL_2_NEW)
-        self.respond(entries({"r1-1": ["Conclusion ¶2"], "r3-2": ["Conclusion"]}))
+        self.respond(entries({"r1-1": ["Conclusion ¶2"], "r3-2": ["Conclusion ¶2", "Conclusion"]}))
         md = self.read("delta-1.md")
         self.assertIn("- **changed** Conclusion ¶2: claimed by r1-1, r3-2\n", md)
         self.assertIn("- **changed** Introduction ¶2: unclaimed\n", md)

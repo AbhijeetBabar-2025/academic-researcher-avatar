@@ -414,17 +414,24 @@ A byte copy of the paper.md the round-N decision judged: its sha256 equals `deci
 (`ara/decision.py` `snapshot_path`, `write_snapshot`). Every revise delta compares against it, so the delta does not
 depend on what paper.md held at any other time. It is inside `review-*/`, so the guard rule on that folder protects it.
 A round decided before decide kept the copy (milestone 5) has none: `ara revise start` writes it from paper.md while
-paper.md still has the decided sha256, and restores a copy that differs the same way. Once paper.md has changed, start
+paper.md still has the decided sha256, and restores a copy that differs the same way; then it also prints a
+`WARNING review-N/paper.md differed ... and was replaced` line (`replaced: true` with `--json`), since only a change
+outside ara can make the copy differ. Once paper.md has changed, start
 refuses, naming `review-N/paper.md` and the decided sha256: put paper.md back to that version, run start, then redo the
 edits. The reviews and the decision are never re-run for it.
 
 ### inbox/response-N.json (written by the main agent)
 `{"round": N, "entries": [...]}`, exactly these keys, `round` the current revise round (an int; 1 until round 2 exists),
 and one entry per comment id of the round's five reviews, each id exactly once:
-- `{"id", "action": "changed", "locations": [...], "text"}`: 1 to 10 distinct locations of the revised paper (as
-  `ara review packet` names them: `"<Section> ¶<n>"`, a section heading, `Title`, `References`, `AI Use Disclosure`,
-  `General`), each of which the delta shows changed (a paragraph: a change whose `after` is it; a heading or `Title`:
-  any change in that section; `General`: any change at all); `text` says what changed;
+- `{"id", "action": "changed", "locations": [...], "text"}`: 1 to 10 distinct locations; `text` says what changed.
+  - At least one location is specific: a paragraph, `"<Section> ¶<n>"` (any section, References and AI Use Disclosure
+    included), or `Title`, that the delta shows changed. A paragraph names a change whose `after` is it; a removed
+    paragraph is named by its place in `review-N/paper.md` (the change's `before`).
+  - Every specific location it names must be changed in the delta ("claims a change at Isolation ¶1, but that
+    paragraph is unchanged").
+  - `General` and section names (`Introduction`, `References`, ...) are context only: allowed next to a specific
+    location, never alone ("is changed but names no paragraph or Title that the delta shows changed"). A comment that
+    needed no edit is answered `declined`, with the reason.
 - `{"id", "action": "declined", "text"}`: `text` is the reason (every declined entry needs one, ruling D4).
 
 Each `text` is non-empty and at most 1000 characters. `ara revise respond <slug> <file>` reads the file as review files
@@ -439,19 +446,22 @@ repeated or unknown id and every wrong field in one Problem, so no partial respo
 `  - Changed at <locations>: <text>` or `  - Declined: <reason>` (each on one line, control characters removed).
 
 `delta-N.json` is `{round, before_sha256, after_sha256, changes}`, computed by ara (`ara/delta.py`), never by the
-model. Per section in the revised paper's order (a removed section after them), then `Title`, the paragraphs are
+model. Per section in the revised paper's order (a removed section after them; sections that share a name are matched by
+position among those of that name), then `Title`, the paragraphs are
 matched with `difflib.SequenceMatcher` on (whitespace-normalised text, quote links): re-wrapping, CRLF and trailing
 spaces are no change; a changed quote link alone is one. Each change is `{section, kind: changed|added|removed,
 before: "<S> ¶i"|null, after: "<S> ¶j"|null, before_text, after_text, comment_ids}`; a replaced run pairs its first
-paragraphs as `changed` and the rest are `added` or `removed`. `comment_ids` are the `changed` entries whose locations
-name `after` or the section. `delta-N.md` lists each change with its location, the claiming ids or `unclaimed`, and the
+paragraphs as `changed` and the rest are `added` or `removed`. `comment_ids` are the `changed` entries whose specific locations
+name the change (`after`, or `before` for a removed paragraph); `General` and section names link nothing. `delta-N.md` lists each change with its location, the claiming ids or `unclaimed`, and the
 paragraph before and after. `ara revise delta <slug> [--json]` shows the delta so far without writing.
 
 `respond` refuses: when the run was rejected or round N was accepted (FIX: `python3 -m ara integrity <slug> --final`);
 until `review-N/paper.md` holds the decided paper (FIX: `ara revise start`); when a review file differs from its
 recorded sha256 or its copy in decision.json; once any `review-(N+1)/<role>.json` exists; and while the revised paper
 has draft gate Problems (prefixed `draft gate: `) or fails a fresh run of the nine integrity checks (named by check id,
-for example `NUMBER_IN_QUOTE Satisfaction ¶2: ...`). It writes `response-N.md`, `delta-N.md`, `delta-N.json`, then
+for example `NUMBER_IN_QUOTE Satisfaction ¶2: ...`). paper.md is read once for the delta, the validation and the recorded sha256; if its sha256 differs after the draft
+gate and the checks ran, respond refuses ("paper.md changed while ara revise respond ran"). It writes `response-N.md`,
+`delta-N.md`, `delta-N.json`, then
 `response-N.json` (each atomically, after removing the old response-N.json), so response-N.json, which marks the round
 answered, never exists without the others. Running it again before round N+1 replaces all four. `revise.check_response`
 recomputes all four from `review-N/paper.md` and the revised paper and reports a stale or hand-edited file.
