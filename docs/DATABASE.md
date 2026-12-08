@@ -226,17 +226,23 @@ whitespace stripped from each line, leading and trailing blank lines dropped, li
     previous author; when it is the user, the FIX starts with "stop and ask the user".
 12. **The method paragraph.** `python3 -m ara method <slug>` prints one line of fixed copy built only from run data
     (`ara/method.py`):
-    - the searches, from the run's `raw/*.json` search files: their `source`, the number of distinct queries, and the
-      date window of their `from_publication_date`/`to_publication_date` filters. Windows that differ between queries
-      are listed with their query counts, never merged into one. Only when no file has a date filter does it name the
-      run.json intake window, saying no filter was recorded. Search rows in screening.csv with no raw file, or a raw
-      file that is not a search file, are a Problem;
+    - the searches: the source (only names in `method.SOURCES`, today OpenAlex), the number of distinct search
+      `query_id`s in screening.csv, and run.json `year_from` to `year_to`. Every value is in a closed vocabulary or
+      checked against the approved inputs (screening.csv, rq-brief.md, run.json). raw/ is not approved, so none of its
+      free text is shown, and each `raw/*.json` file is only checked:
+      - its name is `Qn-k.json`;
+      - its `source` is in `SOURCES` (`fixture` included in the refusal);
+      - its `from_publication_date`/`to_publication_date` filters equal the run.json years.
+
+      A raw query id with no screening rows, or a screened query id with no raw file, is a Problem, and so is any
+      failed check above;
     - the PDFs supplied by the author (corpus rows);
     - the brief's inclusion and exclusion criteria: quotation marks dropped and year ranges with an en dash; their case
       is never changed (a lowercased proper noun would be an error);
     - the PRISMA counts of `screening.counts`. Exclusions with a metadata code (`NO_DOI`, `RETRACTED`,
-      `NOT_PEER_REVIEWED_VENUE`, `OUT_OF_RANGE`) are reported as automatic, apart from those excluded on title and
-      abstract. Each reason is a plain label, by count, highest first;
+      `NOT_PEER_REVIEWED_VENUE`, `OUT_OF_RANGE`) are reported as excluded on their metadata, apart from
+      those excluded on title and abstract. They are never called automatic: screening.csv does not record who
+      decided. Each reason is a plain label, by count, highest first;
     - what was read of the included papers (matrix.csv `evidence_from`: full text, abstract only, or title alone).
 
     The paragraph has no run-in label: the drafter pastes it under a `### Method` heading, the only label. It then

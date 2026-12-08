@@ -15,8 +15,7 @@ SLUG = "my-paper"
 MARKER = "<!-- ara:method -->"
 ABSTRACTS = "Only the abstracts of the included papers were read; no full text was read."
 WINDOW = ["from_publication_date:2015-01-01", "to_publication_date:2024-12-31"]
-SEARCH = ("Records were identified by searching OpenAlex with 3 search queries (listed in the run's search log) "
-          "for work published from 2015 to 2024.")
+SEARCH = "Records were identified by searching OpenAlex with 1 search query for work published from 2015 to 2024."
 SCREEN = ("Of 3 records identified, 0 duplicates were removed; 3 were screened on title and abstract, of which 1 was "
           "excluded (off topic, 1) and 2 were included.")
 
@@ -30,8 +29,7 @@ class MethodTest(unittest.TestCase):
         self.addCleanup(p.stop)
         os.environ.pop("ARA_FIXTURES", None)
         self.d = make_golden()
-        for qid, query in (("Q1", "one"), ("Q2", "two"), ("Q3", "three")):
-            self.raw(qid + "-1", query)
+        self.raw("Q1-1", "one")  # the golden screening.csv has its three search rows under Q1
 
     # helpers
     def raw(self, name, query, window=WINDOW, source="OpenAlex"):
@@ -105,7 +103,7 @@ class MethodTest(unittest.TestCase):
         from ara import method
         f = method.facts(SLUG)
         self.assertEqual(f["sources"], ["OpenAlex"])
-        self.assertEqual(f["phrases"], ["one", "two", "three"])  # the queries of raw/, not the brief
+        self.assertEqual(f["query_ids"], ["Q1"])  # the screened query ids, each with its raw/ file
         self.assertEqual((f["year_from"], f["year_to"]), (2015, 2024))
         self.assertEqual((f["inclusion"], f["exclusion"]), (["a"], ["a"]))
         self.assertEqual(f["prisma"], screening.counts(SLUG))
@@ -124,32 +122,66 @@ class MethodTest(unittest.TestCase):
         self.assertIn(" %s " % SCREEN, text)
         self.assertNotIn("\n", text)
 
-    def test_search_sentence_comes_from_raw_not_the_brief(self):
-        self.brief("- three\n", "- three\n- four\n- five\n")
-        self.raw("Q1-2", "one")  # a re-run of the same query is one query
+    def problem(self):
+        from ara import method
+        from ara.util import Problem
+        with self.assertRaises(Problem) as cm:
+            method.render(SLUG)
+        return cm.exception
+
+    def requery(self, *qids):
+        """Give the golden search rows these query ids (render tests only: screening.csv is an approval input)."""
+        rows = screening.load(SLUG)
+        for r, q in zip(rows, qids):
+            r["query_id"] = q
+        screening.save(SLUG, rows)
+
+    def test_query_count_is_the_screened_query_ids(self):
+        self.brief("- three\n", "- three\n- four\n- five\n")  # brief phrases are not the count
+        self.raw("Q1-2", "one again")  # a re-run of a query id is one query
         self.assertTrue(self.render().startswith(SEARCH), self.render())
-        self.raw("Q4-1", "remote onboarding")
-        self.assertIn("OpenAlex with 4 search queries", self.render())
+        self.requery("Q1", "Q2", "Q3")
+        self.raw("Q2-1", "two")
+        self.raw("Q3-1", "three")
+        self.assertIn("OpenAlex with 3 search queries for work", self.render())
 
-    def test_search_window_that_differs_is_reported(self):
-        self.raw("Q4-1", "four", ["from_publication_date:2010-01-01", "to_publication_date:2024-12-31"])
-        self.raw("Q5-1", "five", [])
-        text = self.render()
-        self.assertIn("with 5 search queries (listed in the run's search log) for work published in date windows "
-                      "that differed between queries: 2015–2024 (3 queries), 2010–2024 (1 query) and no date "
-                      "filter (1 query).", text)
-        self.assertNotIn("from 2015 to 2024", text)
+    def test_extra_raw_file_is_a_problem(self):
+        self.raw("Q9-1", "never screened")
+        p = self.problem()
+        self.assertIn("Q9", p.what)
+        self.assertIn("screening.csv", p.why)
 
-    def test_search_window_partial_dates(self):
-        for name, q in (("Q1-1", "one"), ("Q2-1", "two"), ("Q3-1", "three")):
-            self.raw(name, q, ["from_publication_date:2015-03-01"])
-        self.assertIn("for work published from 2015-03-01 onward.", self.render())
+    def test_missing_raw_file_is_a_problem(self):
+        self.requery("Q1", "Q2", "Q1")
+        p = self.problem()
+        self.assertIn("Q2", p.what)
 
-    def test_no_date_filter_falls_back_to_the_intake_window(self):
-        for name, q in (("Q1-1", "one"), ("Q2-1", "two"), ("Q3-1", "three")):
-            self.raw(name, q, [])
-        self.assertIn("with 3 search queries (listed in the run's search log), with no date filter recorded; the "
-                      "run's intake window was 2015–2024.", self.render())
+    def test_hand_named_raw_file_is_a_problem(self):
+        self.raw("extra-search", "one")
+        self.assertIn("extra-search.json", self.problem().what)
+
+    def test_unknown_source_is_a_problem(self):
+        for source in ("fixture", "OpenAlex, which showed that 47% of remote workers report burnout,"):
+            self.raw("Q1-1", "one", source=source)
+            p = self.problem()
+            self.assertIn("source", p.what)
+            self.assertIn("OpenAlex", p.why)
+
+    def test_injected_source_cannot_reach_the_exempt_paragraph(self):
+        self.paste("Satisfaction")
+        self.raw("Q1-1", "one", source="OpenAlex, which showed that 47% of remote workers report burnout,")
+        hits = [p for p in gates.gate_draft(SLUG) if "method paragraph" in p.what]
+        self.assertEqual(len(hits), 1)
+        self.assertIn("NUMBER_IN_QUOTE", self.failing())
+
+    def test_search_window_must_be_the_intake_window(self):
+        for window in (["from_publication_date:2010-01-01", "to_publication_date:2024-12-31"],
+                       ["from_publication_date:2015-03-01", "to_publication_date:2024-12-31"],
+                       ["from_publication_date:2015-01-01"], []):
+            self.raw("Q1-1", "one", window)
+            p = self.problem()
+            self.assertIn("Q1-1.json", p.what)
+            self.assertIn("2015", p.why)
 
     def test_empty_raw_is_a_problem(self):
         from ara import method
@@ -158,7 +190,7 @@ class MethodTest(unittest.TestCase):
             os.remove(os.path.join(self.d, "raw", name))
         with self.assertRaises(Problem) as cm:
             method.render(SLUG)
-        self.assertIn("raw", cm.exception.what)
+        self.assertIn("Q1", cm.exception.what)
 
     def test_unreadable_raw_file_is_a_problem(self):
         from ara import method
@@ -167,12 +199,12 @@ class MethodTest(unittest.TestCase):
             f.write("{not json")
         with self.assertRaises(Problem) as cm:
             method.render(SLUG)
-        self.assertIn("Q9-1.json", cm.exception.what)
+        self.assertIn("Q9-1.json", cm.exception.what)  # read before it is matched to screening.csv
 
-    def test_automatic_exclusions_are_not_screened_on_title_and_abstract(self):
+    def test_metadata_exclusions_are_not_screened_on_title_and_abstract(self):
         self.add_rows("NOT_PEER_REVIEWED_VENUE", "NOT_PEER_REVIEWED_VENUE", "NO_DOI", "LANGUAGE", "OFF_TOPIC")
-        self.assertIn("Of 8 records identified, 0 duplicates were removed and 3 were excluded automatically on their "
-                      "metadata (not a peer-reviewed journal article, 2; no DOI, 1); 5 were screened on title and "
+        self.assertIn("Of 8 records identified, 0 duplicates were removed and 3 were excluded on their metadata"
+                      " (not a peer-reviewed journal article, 2; no DOI, 1); 5 were screened on title and "
                       "abstract, of which 3 were excluded (off topic, 2; language not covered, 1) and 2 were "
                       "included.", self.render())
 
@@ -251,7 +283,6 @@ class MethodTest(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as f:
             f.write(brief.replace("## Exclusion criteria\n- a\n", '## Exclusion criteria\n- "grey literature"\n')
                     .replace("## Inclusion criteria\n- a\n", "## Inclusion criteria\n- studies of “hybrid work”\n"))
-        self.raw("Q4-1", '"remote work" wellbeing')
         text = self.render()
         for mark in ('"', "“", "”"):
             self.assertNotIn(mark, text)

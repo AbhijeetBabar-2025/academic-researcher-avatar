@@ -1,6 +1,10 @@
 """The method paragraph: `ara method <slug>` states how the run found, screened and read its papers, from run data only
-(the search files in raw/, run.json, rq-brief.md criteria, screening.csv and the matrix.csv evidence_from of each
-included paper).
+(run.json, rq-brief.md criteria, screening.csv and the matrix.csv evidence_from of each included paper).
+
+Every value it shows comes from a closed vocabulary or is checked against those approved inputs. The search files in
+raw/ are not approved (the agent can write them), so their free text is never shown: their source must be in SOURCES,
+their Qn-k.json names must match the screened query ids one for one, and their date filters must equal the run.json
+years.
 
 The drafter pastes the paragraph with a `<!-- ara:method -->` marker after it. While its text equals a fresh render
 (whitespace normalised), the draft gate's uncited-paragraph rule and the integrity checks NUMBER_IN_QUOTE and
@@ -20,9 +24,11 @@ LABELS = {"OFF_TOPIC": "off topic", "OUT_OF_RANGE": "published outside the year 
           "NOT_PEER_REVIEWED_VENUE": "not a peer-reviewed journal article", "NO_DOI": "no DOI",
           "NOT_IN_CROSSREF": "not found in Crossref", "RETRACTED": "retracted", "DUPLICATE": "duplicate",
           "NO_ACCESS": "no access to the text", "LANGUAGE": "language not covered", "OTHER": "other reasons"}
-# codes decided from a record's metadata (screening._auto sets them at ingest), not on its title and abstract
+# codes about a record's metadata, not its title and abstract (screening._auto sets them at ingest; screening.csv does
+# not record who decided, so the paragraph never says "automatically")
 AUTO_CODES = ("NO_DOI", "RETRACTED", "NOT_PEER_REVIEWED_VENUE", "OUT_OF_RANGE")
-NO_FILTER = "no date filter"
+SOURCES = ("OpenAlex",)  # the search sources the paragraph may name; anything else in raw/ is a Problem
+_RAW_NAME = re.compile(r"^(Q\d+)-\d+\.json$")  # cli._next_raw
 _QUOTES = re.compile("[\"“”]")  # stripped from brief text, so the inline-quotation check never fires
 _RANGE = re.compile(r"\b(\d{4})\s*-\s*(\d{4})\b")
 _DATE = re.compile(r"^(from|to)_publication_date:(\d{4}-\d\d-\d\d)$")
@@ -41,33 +47,74 @@ def _items(lines):
     return out
 
 
-def _searches(slug):
-    """[(source, query, (from, to))] of every raw/*.json search file; a date is None when it was not filtered.
-    Problem when a file is not a search file."""
-    out = []
+def _searches(slug, years):
+    """{query id: [raw file names]} of raw/*.json. Problem when a file is not a search file `ara search --run` wrote:
+    a name other than Qn-k.json, unreadable JSON, a source outside SOURCES, or a date window other than years."""
+    out = {}
+    want = ("%d-01-01" % years[0], "%d-12-31" % years[1])
     for p in sorted(glob.glob(os.path.join(paths.run_dir(slug), "raw", "*.json"))):
+        name = os.path.basename(p)
+        m = _RAW_NAME.match(name)
+        if not m:
+            raise Problem("raw/%s of %s is not named Qn-k.json" % (name, slug),
+                          "the method paragraph counts searches by their query id, and only `ara search --run` "
+                          "writes search files into raw/", "move the file out of raw/, or " + _SEARCH_FIX % slug)
         try:
             with open(p, encoding="utf-8") as f:
                 data = json.load(f)
-            err = "it lacks a source, a query or a filters list"
+            err = "it lacks a source or a filters list"
         except (OSError, ValueError) as e:
             data, err = None, str(e)
-        if not (isinstance(data, dict) and isinstance(data.get("source"), str) and isinstance(data.get("query"), str)
+        if not (isinstance(data, dict) and isinstance(data.get("source"), str)
                 and isinstance(data.get("filters"), list)):
-            raise Problem("raw/%s of %s is not a readable search file" % (os.path.basename(p), slug),
-                          err + "; the method paragraph states the searches from these files", _SEARCH_FIX % slug)
+            raise Problem("raw/%s of %s is not a readable search file" % (name, slug),
+                          err + "; the method paragraph checks the searches against these files", _SEARCH_FIX % slug)
+        if data["source"] not in SOURCES:
+            raise Problem("raw/%s of %s has the search source %r" % (name, slug, data["source"][:80]),
+                          "the method paragraph names only known search sources (%s); raw/ is not an approved "
+                          "input, so its free text never reaches the paper" % ", ".join(SOURCES), _SEARCH_FIX % slug)
         dates = {"from": None, "to": None}
         for flt in data["filters"]:
-            m = _DATE.match(flt) if isinstance(flt, str) else None
-            if m:
-                dates[m.group(1)] = m.group(2)
-        out.append((data["source"], re.sub(r"\s+", " ", data["query"]).strip(), (dates["from"], dates["to"])))
+            d = _DATE.match(flt) if isinstance(flt, str) else None
+            if d:
+                dates[d.group(1)] = d.group(2)
+        if (dates["from"], dates["to"]) != want:
+            raise Problem("raw/%s of %s searched from %s to %s, not the run's years %d-%d"
+                          % (name, slug, dates["from"] or "any date", dates["to"] or "any date", years[0], years[1]),
+                          "the method paragraph states the run.json years %d to %d as the search window, so every "
+                          "search must have used them" % years,
+                          "re-run that search with the run's years: python3 -m ara search \"<query>\" --run %s --qid %s"
+                          % (slug, m.group(1)))
+        out.setdefault(m.group(1), []).append(name)
     return out
 
 
+def _query_ids(slug, years):
+    """The screened search query ids, each with a raw/ file; Problem when the two sets differ."""
+    raw = _searches(slug, years)
+    screened = {r["query_id"] for r in screening.load(slug) if r["origin"] == "search"}
+    extra = sorted(set(raw) - screened)
+    if extra:
+        raise Problem("raw/ of %s has search files for %s, which no screening.csv row comes from"
+                      % (slug, ", ".join("%s (%s)" % (q, ", ".join(raw[q])) for q in extra)),
+                      "the method paragraph counts only searches whose results were screened: screening.csv is "
+                      "an approved input, raw/ is not",
+                      "move those files out of raw/, or record the search with: python3 -m ara search \"<query>\" "
+                      "--run %s --qid Qn" % slug)
+    missing = sorted(screened - set(raw))
+    if missing:
+        raise Problem("screening.csv of %s has search rows for %s, which have no raw/ search file"
+                      % (slug, ", ".join(q or "(no query id)" for q in missing)),
+                      "the method paragraph checks every screened search against its stored file",
+                      "restore the raw/Qn-k.json files from a backup, or re-run those searches with: " +
+                      "python3 -m ara search \"<query>\" --run %s --qid Qn" % slug)
+    return sorted(screened, key=lambda q: int(q[1:]))
+
+
 def facts(slug):
-    """The run data the paragraph states. Problem when rq-brief.md is missing, screening.csv cannot be counted, a raw
-    search file is unreadable, or an included paper has no matrix.csv evidence_from of abstract, full-text or none."""
+    """The run data the paragraph states. Problem when rq-brief.md is missing, screening.csv cannot be counted, the
+    raw/ search files do not match the screened query ids (see _searches), or an included paper has no matrix.csv
+    evidence_from of abstract, full-text or none."""
     manifest = run.load(slug)
     path = os.path.join(paths.run_dir(slug), "rq-brief.md")
     if not os.path.isfile(path):
@@ -75,14 +122,8 @@ def facts(slug):
                       "write the brief first: python3 -m ara template rq-brief %s" % slug)
     with open(path, encoding="utf-8") as f:
         brief = gates._sections(f.read())
-    searches = _searches(slug)
-    phrases, windows = [], {}
-    for _, query, window in searches:
-        if query not in phrases:
-            phrases.append(query)
-        if query not in windows.setdefault(window, []):
-            windows[window].append(query)
     prisma = screening.counts(slug)
+    query_ids = _query_ids(slug, (manifest["year_from"], manifest["year_to"]))
     recorded = evidence._matrix_evidence(slug)
     counts = dict((k, 0) for k in LEVELS)
     missing = []
@@ -95,9 +136,9 @@ def facts(slug):
         raise Problem("matrix.csv of %s has no evidence_from for the included paper(s) %s" % (slug, ", ".join(missing)),
                       "the method paragraph states what was read of each included paper, from the matrix only",
                       "give each included paper a matrix.csv row with evidence_from abstract, full-text or none")
-    return {"sources": sorted({s for s, _, _ in searches}) + (["author PDFs"] if prisma["identified"]["corpus"] else []),
-            "phrases": phrases, "windows": windows, "year_from": manifest["year_from"],
-            "year_to": manifest["year_to"], "inclusion": _items(brief.get("Inclusion criteria", [])),
+    return {"sources": (list(SOURCES) if query_ids else []) + (["author PDFs"] if prisma["identified"]["corpus"] else []),
+            "query_ids": query_ids, "year_from": manifest["year_from"], "year_to": manifest["year_to"],
+            "inclusion": _items(brief.get("Inclusion criteria", [])),
             "exclusion": _items(brief.get("Exclusion criteria", [])), "prisma": prisma, "evidence": counts}
 
 
@@ -109,36 +150,9 @@ def _were(n):
     return "1 was" if n == 1 else "%d were" % n
 
 
-def _bounds(window):
-    """(from, to) as years when they are whole years, else as dates; None when not filtered."""
-    lo, hi = window
-    return (lo[:4] if lo and lo.endswith("-01-01") else lo), (hi[:4] if hi and hi.endswith("-12-31") else hi)
-
-
-def _label(window):
-    lo, hi = _bounds(window)
-    if lo and hi:
-        return "%s\u2013%s" % (lo, hi)
-    return "%s onward" % lo if lo else "up to %s" % hi if hi else NO_FILTER
-
-
 def _search_sentence(f, corpus):
-    sources = [s for s in f["sources"] if s != "author PDFs"]
-    found = "Records were identified by searching %s with %s (listed in the run's search log)" % (
-        " and ".join(sources), _n(len(f["phrases"]), "search query", "search queries"))
-    windows = f["windows"]
-    if list(windows) == [(None, None)]:
-        found += ", with no date filter recorded; the run's intake window was %d\u2013%d" % (
-            f["year_from"], f["year_to"])
-    elif len(windows) == 1:
-        lo, hi = _bounds(list(windows)[0])
-        found += " for work published %s" % ("from %s to %s" % (lo, hi) if lo and hi else
-                                             "from %s onward" % lo if lo else "up to %s" % hi)
-    else:  # never one window that some query did not use
-        parts = sorted((-len(q), _label(w) == NO_FILTER, _label(w)) for w, q in windows.items())
-        parts = ["%s (%s)" % (label, _n(-n, "query", "queries")) for n, _, label in parts]
-        found += " for work published in date windows that differed between queries: %s and %s" % (
-            ", ".join(parts[:-1]), parts[-1])
+    found = "Records were identified by searching %s with %s for work published from %d to %d" % (
+        " and ".join(SOURCES), _n(len(f["query_ids"]), "search query", "search queries"), f["year_from"], f["year_to"])
     return found + (", and %s supplied by the author." % _n(corpus, "PDF", "PDFs") if corpus else ".")
 
 
@@ -177,10 +191,6 @@ def render(slug):
     if not search and not corpus:
         raise Problem("screening.csv of %s has no rows" % slug, "the method paragraph states how records were "
                       "identified, and none were", "search and screen first, then run: python3 -m ara method %s" % slug)
-    if search and not f["phrases"]:
-        raise Problem("run %s has search rows in screening.csv but no search file in raw/" % slug,
-                      "the method paragraph states the searches from the files `ara search --run` saved in raw/",
-                      _SEARCH_FIX % slug)
     found = _search_sentence(f, corpus) if search else "Records were identified from %s supplied by the author." % (
         _n(corpus, "PDF", "PDFs"))
     auto = dict((c, n) for c, n in p["excluded_by_reason"].items() if c in AUTO_CODES)
@@ -188,7 +198,7 @@ def render(slug):
     removed = "%s removed" % ("1 duplicate was" if p["duplicates_removed"] == 1
                               else "%d duplicates were" % p["duplicates_removed"])
     if auto:
-        removed += " and %s excluded automatically on their metadata%s" % (_were(sum(auto.values())), _reasons(auto))
+        removed += " and %s excluded on their metadata%s" % (_were(sum(auto.values())), _reasons(auto))
     out = [found,  # no "Method." run-in: the ### Method heading above it is the label (D7)
            "Inclusion criteria: %s." % ("; ".join(f["inclusion"]) or "none stated"),
            "Exclusion criteria: %s." % ("; ".join(f["exclusion"]) or "none stated"),
