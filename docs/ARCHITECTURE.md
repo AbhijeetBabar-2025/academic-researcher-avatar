@@ -57,6 +57,13 @@ list as a table or JSON): the agent proposes a decision for each row, the user s
 decision with `--override`, and the command checks each decision by the rules `ara prisma` counts with. The JSON list is
 the interface a future UI uses (docs/DATABASE.md, screening.csv).
 
+`ara corpus scan` (ara/corpus.py) reads the user's PDFs in `sources/`. It identifies each PDF by title before DOI: a
+screened paper whose title is in the first 2 pages (normalised as quotes are) is that paper, and the PDF becomes its
+full text (`sources/<doi-slug>.txt` and a `sources/manifest.json` entry; no screening row, no PRISMA change). Only
+without a title match does the first DOI on page 1 count, and a screened paper's DOI there is read as a citation. Any
+other PDF becomes a `corpus` screening row. A re-scan moves rows an earlier scan wrote for screened papers to full
+text, keeping every other screening.csv row byte for byte (docs/DATABASE.md, sources/).
+
 The plan stage (`outline.md`) follows the same path: `ara template outline` writes the skeleton, the agent fills it from
 the matrix and quotes, `ara gate plan` checks it (every claim carries a `[Qn]` or a `[MATERIAL GAP: ...]` tag), and
 `stage.sh approve <slug> plan` records the sha-256 of the research inputs plus `outline.md` with `rechecked: false`
@@ -136,6 +143,7 @@ academic-researcher-avatar/
 │   ├── library.py         verified library (add, title override, lookup)
 │   ├── apa.py             APA 7 references and in-text citations
 │   ├── screening.py       screening.csv, reason codes, PRISMA counts
+│   ├── corpus.py          corpus scan: PDFs in sources/ to text, manifest, corpus rows
 │   ├── evidence.py        quotes.csv, quote-in-source checks
 │   ├── draft.py           quote links, provenance, material gaps
 │   ├── integrity.py       deterministic checks → integrity-N.json/.md

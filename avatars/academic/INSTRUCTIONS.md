@@ -63,8 +63,9 @@ commit it before approving (uncommitted changes are not used; scripts/ or kernel
 - `python3 -m ara search "<phrase>" --run <slug> --qid Qn`: as search, and records every result in `screening.csv`.
 - `python3 -m ara prisma <slug>`: writes `prisma.json` from `screening.csv` (every row decided first).
 - `python3 -m ara refs <slug>`: APA references of the included papers; paste them, never type them.
-- `python3 -m ara corpus scan <slug>`: extract text from the user's PDFs in `sources/` and add them to screening;
-  it also writes again the text of a recorded PDF whose text file was deleted.
+- `python3 -m ara corpus scan <slug>`: extract text from the user's PDFs in `sources/`; a PDF of a paper already in
+  screening becomes its full text (no new row), any other PDF is added to screening; it also writes again the text
+  of a recorded PDF whose text file was deleted.
 - `python3 -m ara quotes check <slug>`: every quote in `quotes.csv` must appear verbatim in the stored abstract or source text.
 - `python3 -m ara gate <name> <slug>`: the stage gate; prints every problem together, exit 0 means pass.
 - `python3 -m ara verify <file.md> [--matrix <csv>] [--refs-only]`: run before you call anything done.

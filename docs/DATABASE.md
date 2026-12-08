@@ -61,8 +61,8 @@ Writes go to a temporary file that replaces screening.csv (`os.replace`); unchan
 `{id, doi, title, year, venue, decision, reason, note}` (venue from the library, else from the run's raw search files).
 The agent's decisions are proposals: the user sees the list and can override any of them. An empty `--note` (or note
 cell) keeps the row's note; on a decided row, a different decision, reason or note needs `--override`. The guard
-denies the agent `--override` and any direct write to screening.csv (docs/SECURITY.md): only `ara search` (new rows)
-and `ara screen` write it. `ara screen` refuses a file whose rows it would split differently from a csv reader (a bare
+denies the agent `--override` and any direct write to screening.csv (docs/SECURITY.md): only `ara search` (new rows),
+`ara corpus scan` (corpus rows, see sources/) and `ara screen` write it. `ara screen` refuses a file whose rows it would split differently from a csv reader (a bare
 line break outside quotes); `save()` turns a carriage return in a field into a quoted newline.
 
 ### prisma.json (generated, never hand-written)
@@ -540,10 +540,32 @@ line holding the command to run.
   form and layout, and keep every number exactly as written; answer comments that need new claims or evidence as
   declined, with the reason`. Its limit: a new uncited sentence with no number inside a paragraph is not caught.
 
+### sources/ (user PDFs, generated text)
+The user puts PDFs in `sources/`; `ara corpus scan <slug>` never changes them. Files not ending in `.pdf` are skipped
+and listed (`not a .pdf: <name>; rename it to end in .pdf`). Each PDF is identified by its text (R14):
+- Title first: a screened paper (a `search` row with a DOI that is not a duplicate) whose screening or library title,
+  of at least 4 words, appears in the first 2 pages (normalised as quotes are) is the paper. Two or more such titles:
+  none is picked and the report says so.
+- Then DOI: the first DOI on page 1 only. A screened paper's DOI there whose title is absent is a citation, so the
+  PDF is `NO_DOI`; a screened paper whose titles are all too short to test is taken by its DOI.
+
+A PDF of a screened paper is that row's full text (R13): `sources/<doi-slug>.txt` and its manifest entry are written,
+screening.csv and PRISMA do not change, the row keeps its decision, and the report line reads `<name>: full text for
+<doi>`. A second PDF of the same paper is reported, not attached. Any other PDF becomes a screening row with
+`origin=corpus` and `file=<name>` in its note (undecided with a DOI, a duplicate of an earlier corpus row,
+`NO_DOI`, or `OTHER` when it cannot be read), with its text in `<doi-slug>.txt` or `<pdf-stem>.txt`.
+Re-scans skip a PDF already in a corpus row or bound to a screened paper's text in the manifest. A corpus row an
+earlier scan wrote for what is now a screened paper (a duplicate of one, an undecided row, a `NO_DOI` row; never a row
+the user decided) is removed and its PDF attached; the text it had under another name is deleted with its manifest
+entry, and the report names it. The other rows keep their exact bytes, so removing appended rows gives back
+screening.csv as it was before them. Every write goes through a temporary file (`os.replace`).
+
 ### sources/manifest.json (generated)
 A JSON list of `{pdf, pdf_sha256, txt, txt_sha256}`, one entry per text file, sorted by `txt`. Written only by
 `ara corpus scan` when it writes `sources/<doi-slug>.txt` (or `<pdf-stem>.txt`) from a PDF, or when a re-scan finds an
-existing text equal to a fresh extraction. A text file without an entry is never used to check a quote.
+existing text equal to a fresh extraction. A re-scan removes the entries of a PDF that is now full text for a
+screened paper under another name. A text file without an entry is never used to check a quote; full text of a
+`search` row is checked exactly as a corpus row's.
 
 ### approvals/<name>.json
 Name is `research-plan`, `research`, `plan` or `finalize`; `stage` holds that name.
