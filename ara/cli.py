@@ -54,6 +54,12 @@ def _next_raw(slug, qid):
     return os.path.join(d, "%s-%d.json" % (qid, n))
 
 
+def _exists_problem(out):
+    return Problem("--out %s already exists" % out,
+                   "a raw search file is a record of what was searched, so --out never replaces one",
+                   "use --run <slug> --qid Qn (the next free file is chosen for you), or a new --out name")
+
+
 def _check_out(out):
     """--out must resolve (symlinks and .. followed) to a place under library/raw/ or a run's raw/ folder."""
     real = os.path.realpath(out)
@@ -61,9 +67,7 @@ def _check_out(out):
     parts = os.path.relpath(real, ws).split(os.sep) if real.startswith(ws + os.sep) else []
     if (len(parts) >= 3 and parts[:2] == ["library", "raw"]) or (len(parts) >= 4 and parts[0] == "runs" and parts[2] == "raw"):
         if os.path.lexists(real):
-            raise Problem("--out %s already exists" % out,
-                          "a raw search file is a record of what was searched, so --out never replaces one",
-                          "use --run <slug> --qid Qn (the next free file is chosen for you), or a new --out name")
+            raise _exists_problem(out)
         return
     raise Problem("--out %s is outside the raw search folders" % out,
                   "search results may only be saved under workspace/library/raw/ or workspace/runs/<slug>/raw/, so a "
@@ -92,7 +96,12 @@ def cmd_search(args):
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     payload = {"source": "fixture" if http.fixture_mode() else "OpenAlex", "query": args.query, "filters": filters, "retrieved": today,
                "total_matches": (data.get("meta") or {}).get("count"), "results": results}
-    with open(out, "w", encoding="utf-8") as f:
+    try:
+        # "x" fails if the file appeared (or a symlink was planted) since _check_out ran
+        f = open(out, "x" if args.out else "w", encoding="utf-8")
+    except FileExistsError:
+        raise _exists_problem(out)
+    with f:
         json.dump(payload, f, indent=2, ensure_ascii=False)
         f.write("\n")
     rel = os.path.relpath(os.path.abspath(out), paths.root())

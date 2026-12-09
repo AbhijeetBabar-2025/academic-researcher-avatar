@@ -310,6 +310,24 @@ class ScreeningTest(unittest.TestCase):
                 with open(path, "rb") as f:
                     self.assertEqual(f.read(), before, rel)
 
+    def test_search_out_refuses_file_created_during_search(self):
+        from ara.adapters import openalex
+        path = os.path.join(paths.workspace(), "library", "raw", "race.json")
+        real_search = openalex.search
+
+        def racing(*a, **k):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(b"planted\n")
+            return real_search(*a, **k)
+
+        with mock.patch.object(openalex, "search", racing):
+            code, err = self.search_out(path)
+        self.assertEqual(code, 1, err)
+        self.assertIn("already exists", err)
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), b"planted\n")
+
     def test_search_out_refuses_other_places(self):
         ws = paths.workspace()
         os.makedirs(os.path.join(ws, "library", "raw"), exist_ok=True)
