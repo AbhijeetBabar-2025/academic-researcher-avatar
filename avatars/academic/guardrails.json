@@ -240,12 +240,29 @@
       "fix": "Measure with: python3 -m ara cost <slug> --session. Reading with cat, jq or wc is fine."
     },
     {
+      "id": "academic-transcripts-write",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "(?i)(?:^|/)\\.claude/projects/",
+      "what": "Writing into Claude Code's transcript folder blocked",
+      "why": "~/.claude/projects/ holds the session transcripts ara cost measures; a file written there could stand in for the run's real token use.",
+      "fix": "Measure with: python3 -m ara cost <slug> --session."
+    },
+    {
+      "id": "academic-transcripts-shell",
+      "tool": "^Bash$",
+      "field": "plain",
+      "match": "^(?!\\s*python3?\\s+-m\\s*ara\\s[^;&|\\n\\r`$<>()]*(?:\\s2>&1)?\\s*\\z)(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|(?:^|[\\n;&|(]|\\$\\(|\\b(?:xargs|env|command|exec|nohup|time)\\s)\\s*(?:[^\\s;&|<>()]*/)?(?:(?:sponge|ex)(?![\\w./-])|n?vim?(?![\\w./-])[^;&|\\n]*\\s(?:-[A-Za-z]*[cesES]|--cmd\\b|\\+))|\\bgit\\s+(?:checkout|restore)\\b|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b|\\bruby\\b))[\\s\\S]*(?<![\\w.-])(?i:\\.claude)(?:/|(?=[\\s;&|<>)]|\\z))",
+      "what": "Shell write to Claude Code's folder blocked",
+      "why": "~/.claude/projects/ holds the session transcripts ara cost measures; a file written there could stand in for the run's real token use.",
+      "fix": "Measure with: python3 -m ara cost <slug> --session, or pass a transcript path spelled out or with ~ (not $HOME). Reading with cat, jq or wc is fine."
+    },
+    {
       "id": "academic-run-dir-shell",
       "tool": "^Bash$",
       "field": "plain",
-      "match": "(?:^|[\\n;&|(]|\\$\\(|\\b(?:xargs|env|command|exec|nohup|time|sudo)\\s)\\s*(?:[^\\s;&|<>()]*/)?(?:rm|rmdir|unlink|g?mv|trash)(?![\\w./-])[^;&|\\n]*\\s[^\\s;&|<>]*(?:(?i:workspace)|(?i:runs)(?:/[^/\\s;&|<>]+)?)/?(?=[\\s;&|<>)]|\\z)",
+      "match": "(?:^|[\\n;&|(]|\\$\\(|\\b(?:xargs|env|command|exec|nohup|time|sudo)\\s)\\s*(?:[^\\s;&|<>()]*/)?(?:rm|rmdir|unlink|g?mv|trash)(?![\\w./-])[^;&|\\n]*\\s[^\\s;&|<>]*(?:(?i:workspace)|(?i:runs)(?:/[^/\\s;&|<>]+)?)/?(?=[\\s;&|<>)]|\\z)|\\bpython3?\\b(?!\\s+-[A-Za-z]*m\\s*ara(?![\\w.]))(?=[\\s\\S]*(?:\\bshutil\\s*\\.\\s*(?:rmtree|move)|\\bos\\s*\\.\\s*(?:remove|unlink|rmdir|removedirs|rename|renames|replace)|\\brmtree\\s*\\(|\\.\\s*(?:unlink|rmdir|rename)\\s*\\())[\\s\\S]*(?<![\\w.-])(?:(?i:workspace)/(?i:runs)(?![\\w.-])|(?i:runs)/[^/\\s;&|<>]+)|\\b(?:bsd|g)?tar\\b(?=[^;&|\\n]*\\s--remove-files\\b)[^;&|\\n]*\\s(?:[^\\s;&|<>]*[/=])?(?:(?i:workspace)|(?i:runs))(?:/|(?=[\\s;&|<>)]|\\z))|\\bgit\\b(?=(?:\\s+-[Cc]\\s*[^\\s;&|<>]+)*\\s+(?:checkout|restore)\\b)[^;&|\\n]*\\s(?:-C\\s*)?(?:[^\\s;&|<>]*[/=])?(?:(?i:workspace)|(?i:runs)(?:/[^/\\s;&|<>]+)?)/?(?=[\\s;&|<>)]|\\z)",
       "what": "Removing or moving a whole run folder blocked",
-      "why": "The run folder holds the approvals, reviews and records the gates check, so deleting or moving it loses the run.",
+      "why": "The run folder holds the approvals, reviews and records the gates check, so deleting or moving it loses the run. Inline python that removes, moves or renames a path under a run, tar --remove-files on one, and git checkout or restore of a whole run folder count too.",
       "fix": "Ask the user to remove or move a run folder themselves. To move a file into a run, name the full destination file."
     },
     {

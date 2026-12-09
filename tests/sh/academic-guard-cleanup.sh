@@ -174,4 +174,59 @@ expect "allow cat cost.jsonl" allow "$(bash_call "cat $CJ")"
 expect "allow jq . cost.jsonl" allow "$(bash_call "jq . $CJ")"
 expect "allow wc -l cost.jsonl" allow "$(bash_call "wc -l $CJ")"
 
+
+echo "  academic-transcripts-write/-shell (F3)"
+T=/Users/a/.claude/projects/-Users-a-repo
+expect "deny Write into the transcript folder's workspace/" deny "$(file_call Write "$T/workspace/fake.jsonl")"
+expect "deny Edit a transcript" deny "$(file_call Edit "$T/s.jsonl")"
+expect "deny cp into a quote-spliced ~/.claude/projects" deny \
+  "$(bash_call "cp /tmp/f.jsonl ~/.cl''aude/projects/-Users-a-repo/")"
+expect "deny cd into a quote-spliced ~/.claude/projects then cp" deny \
+  "$(bash_call "cd ~/.cl''aude/projects/x && cp /tmp/f .")"
+expect "deny cat > a transcript" deny "$(bash_call 'cat /tmp/f > ~/.claude/projects/x/f.jsonl')"
+expect "deny ARA_FIXTURES on ara cost (Review Focus 2)" deny \
+  "$(bash_call "ARA_FIXTURES=/tmp/fx $ARA cost s /tmp/fake.jsonl")"
+expect "allow ara cost with a ~ transcript" allow "$(bash_call "$ARA cost x ~/.claude/projects/-a/s.jsonl")"
+expect "allow ara cost with an absolute transcript" allow \
+  "$(bash_call "$ARA cost x /Users/a/.claude/projects/-a/s.jsonl")"
+expect "allow ara cost --session (F3)" allow "$(bash_call "$ARA cost x --session")"
+expect "allow ls ~/.claude/projects" allow "$(bash_call 'ls ~/.claude/projects')"
+expect "allow wc -l a transcript" allow "$(bash_call 'wc -l ~/.claude/projects/-a/s.jsonl')"
+expect "allow jq -c .sessionId a transcript" allow "$(bash_call 'jq -c .sessionId ~/.claude/projects/-a/s.jsonl')"
+expect "allow cat .claude/commands/paper.md" allow "$(bash_call 'cat .claude/commands/paper.md')"
+
+echo "  academic-run-dir-shell: python, tar, git (G1)"
+for P in "import shutil; shutil.rmtree('workspace/runs/x')" \
+  "import shutil; shutil.move('workspace/runs/x', '/tmp/x')" \
+  "import os; os.rename('workspace/runs/x', '/tmp/x')" \
+  "import os; os.remove('workspace/runs/x/paper.md')" \
+  "import os; os.rmdir('workspace/runs/x')" \
+  "from shutil import rmtree; rmtree('runs/x')" \
+  "import pathlib; pathlib.Path('workspace/runs/x/notes.md').unlink()" \
+  "import pathlib; pathlib.Path('workspace/runs/x').rmdir()"; do
+  expect "deny python3 -c \"$P\"" deny "$(bash_call "python3 -c \"$P\"")"
+done
+for C in 'tar -cf /tmp/x.tar --remove-files workspace/runs/x' \
+  'tar --remove-files -cf /tmp/x.tar workspace/runs/x' \
+  'tar -C workspace --remove-files -cf /tmp/x.tar runs/x' \
+  'git checkout workspace/runs/x' \
+  'git checkout HEAD -- workspace/runs/x/' \
+  'git restore workspace/runs' \
+  'git -C workspace restore runs/x' \
+  'git -C workspace/runs/x restore .' \
+  'git -C workspace/runs restore x'; do
+  expect "deny $C" deny "$(bash_call "$C")"
+done
+for P in "import os; print(os.listdir('workspace/runs/x'))" \
+  "print(open('workspace/runs/x/paper.md').read().replace('a','b'))" \
+  "import os; os.remove('/tmp/test-runs/a')"; do
+  expect "allow python3 -c \"$P\"" allow "$(bash_call "python3 -c \"$P\"")"
+done
+for C in 'tar -cf /tmp/b.tar workspace/runs/x' \
+  'git status workspace/runs/x' \
+  'git checkout -b runs-fix' \
+  'git restore --staged docs/notes/x.md' \
+  'git log -- workspace/runs'; do
+  expect "allow $C" allow "$(bash_call "$C")"
+done
 echo; echo "academic guard clean-up passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]
