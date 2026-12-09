@@ -119,6 +119,26 @@ class WordingTest(ReviseCase):
             self.assertIn(part, what)
         p = self.refused({"round": 1, "entries": self.entries(loc)})
         self.assertIn("round is 1", p.what)
+        for bad, shown in ((["wording"], '["wording"]'), ({"a": 1}, '{"a": 1}')):  # unhashable: no TypeError
+            ents = self.entries(loc)
+            ents[1]["action"] = bad
+            self.assertIn("%s has action %s" % (ids[1], shown), self.refused({"round": 2, "entries": ents}).what)
+            code, _, err = self.cli("revise", "wording", SLUG, self.put({"round": 2, "entries": ents}))
+            self.assertEqual(code, 1, err)
+            for part in ("WHAT", "WHY", "FIX"):
+                self.assertIn(part, err)
+            self.assertNotIn("Traceback", err)
+            self.assertFalse(os.path.exists(self.stored_path()))
+
+    def test_read_refusals_name_the_wording_record(self):
+        rounds.finalized(SLUG)
+        path = wording.inbox_path(SLUG)
+        for raw, part in (("not json", "not valid JSON"), ('{"round": 2, "entries": []} thanks', "text after the JSON")):
+            p = self.refused(None, raw)
+            self.assertTrue(p.what.startswith("the wording record for response-final.json in %s: " % path), p.what)
+            self.assertIn(part, p.what)
+            self.assertNotIn("response JSON", p.fix)
+            self.assertIn("python3 -m ara revise wording my-paper %s" % path, p.fix)
 
     def test_freeze_holds(self):
         rounds.finalized(SLUG)

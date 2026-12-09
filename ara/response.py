@@ -99,7 +99,7 @@ def validate(n, raw, comments, where, changes, source, slug, inbox):
         if cid not in ids or seen[cid] > 1:
             continue  # reported once below
         action = e.get("action")
-        if action not in ENTRY_KEYS:
+        if not isinstance(action, str) or action not in ENTRY_KEYS:
             issues.append("%s has action %s (changed or declined)" % (cid, json.dumps(action)))
             continue
         want = ENTRY_KEYS[action]

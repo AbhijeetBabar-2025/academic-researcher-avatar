@@ -295,6 +295,16 @@ class ReviseTest(ReviseCase):
         ents = entries()
         ents[3]["action"] = "ignored"
         self.assertIn("r1-3 has action \"ignored\"", what(ents))
+        for bad, shown in ((["changed"], '["changed"]'), ({"a": 1}, '{"a": 1}')):  # unhashable: no TypeError
+            ents = entries()
+            ents[3]["action"] = bad
+            self.assertIn("r1-3 has action %s" % shown, what(ents))
+            code, _, err = self.cli("revise", "respond", SLUG, self.put_response({"round": 1, "entries": ents}))
+            self.assertEqual(code, 1, err)
+            for part in ("WHAT", "WHY", "FIX"):
+                self.assertIn(part, err)
+            self.assertNotIn("Traceback", err)
+            self.assertFalse(os.path.exists(os.path.join(self.d, "response-1.json")))
         raw = json.dumps({"round": 1, "entries": entries()})
         self.assertIn("text after the JSON", what(raw=raw + "\nThanks!"))
         self.assertIn("list", what(raw=json.dumps(entries())))

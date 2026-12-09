@@ -149,6 +149,7 @@ class FinalizeTest(ReviewCase):
         self.assertIsNotNone(p)
         self.assertIn("response-final.json", p.what)
         self.assertNotIn("paper.md", p.what)
+        self.assertIn("stage.sh reapprove my-paper finalize", p.fix)
 
     def test_required_input_recorded_empty_stays_stale(self):
         self.accepted()

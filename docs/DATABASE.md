@@ -502,8 +502,8 @@ recomputes all four from `review-N/paper.md` and the revised paper and reports a
 ### inbox/wording.json (written by the main agent)
 The wording-only pass after the final decision, per comment (decision B1). The draft has a name of its own, which no
 guard rule covers, so the stored `response-final.json` stays write-protected by the response-name rules (this replaced
-B6, which would have widened their inbox exemption). `{"round": K, "entries": [...]}`, exactly
-these keys, `round` the final round (an int), and one entry per comment id of round K, each id exactly once:
+B6, which would have widened their inbox exemption). `{"round": K, "entries": [...]}`, exactly these keys, `round` the
+final round (an int), and one entry per comment id of round K, each id exactly once:
 - `{"id", "action": "wording", "locations": [...], "text"}`: the rules of respond's `changed` entry, against
   `delta.compute(review-K/paper.md, paper.md)`: 1 to 10 distinct locations, at least one specific location (a paragraph
   `"<Section> ¶<n>"` or `Title`) that changed, every specific location it names changed, and `General` and section names
@@ -514,11 +514,11 @@ Each `text` is non-empty and at most 1000 characters. The file is read as respon
 naming every missing, repeated or unknown id and every wrong field in one Problem.
 
 ### response-final.json (written only by `ara revise wording`)
-`ara revise wording <slug> <file>` (ara/wording.py; the file is `inbox/wording.json`) records it only after the final decision is a round-1 `accept` or a
-round-2 `accept` or `minor` (decision B2): before that, after a reject, and after a round-2 `major` (answered in
-response-2) it refuses, naming `response-final.json`. It refuses with every content-freeze Problem (the freeze against
-`review-K/paper.md` is never relaxed), and when paper.md changes while it runs. It does not run the draft gate or the
-integrity checks: `ara integrity <slug> --final` and `ara gate revise` follow it. It prints
+`ara revise wording <slug> <file>` (ara/wording.py; the file is `inbox/wording.json`) records it only after the final
+decision is a round-1 `accept` or a round-2 `accept` or `minor` (decision B2): before that, after a reject, and after a
+round-2 `major` (answered in response-2) it refuses, naming `response-final.json`. It refuses with every content-freeze
+Problem (the freeze against `review-K/paper.md` is never relaxed), and when paper.md changes while it runs. It does not
+run the draft gate or the integrity checks: `ara integrity <slug> --final` and `ara gate revise` follow it. It prints
 `recorded response-final of <slug>: <n> changed in wording, <m> not answered; file: <abs path>`.
 
 The file is `{round, ts, paper_before_sha256, paper_after_sha256, entries}` (decision B3): `paper_before_sha256` is the
@@ -624,12 +624,14 @@ ARA_FIXTURES unset, the workspace pinned). `inputs` covers `run.json`, `rq-brief
 refuse an approval whose inputs changed (the plan gate checks the research approval this way). A finalize approval
 (milestone 7, decision D1) covers the plan inputs plus `paper.md`, `provenance.jsonl`, `integrity-1.json`,
 `integrity-2.json`, `review-1/decision.json`, `review-2/decision.json`, `response-1.json`, `response-2.json`,
-`delta-1.json`, `delta-2.json`, `response-final.json` and `title-page.json`; it leaves out `cost.jsonl` (appended every session), `approvals/`,
-`inbox/` and checker notes. stage.sh records `""` for a missing file. A recorded `""`, or an absent key, stays current
-only for an optional input whose file is still missing (`run.OPTIONAL_INPUTS`, D2: `review-2/decision.json`,
-`response-1.json`, `response-2.json`, `delta-1.json`, `delta-2.json`, `response-final.json`, `title-page.json`, which
-exist only on some paths; B5: a finalize approval made before `response-final.json` was an input stays current while
-the run has none); a required input recorded `""` or absent (a pre-M7 approval lacks `paper.md`) is stale. `rechecked` is `true` when `python3 -m ara recheck` re-fetched every included reference from Crossref
+`delta-1.json`, `delta-2.json`, `response-final.json` and `title-page.json`; it leaves out `cost.jsonl` (appended every
+session), `approvals/`, `inbox/` and checker notes. stage.sh records `""` for a missing file. A recorded `""`, or an
+absent key, stays current only for an optional input whose file is still missing (`run.OPTIONAL_INPUTS`, D2:
+`review-2/decision.json`, `response-1.json`, `response-2.json`, `delta-1.json`, `delta-2.json`, `response-final.json`,
+`title-page.json`, which exist only on some paths; B5: a finalize approval made before `response-final.json` was an
+input stays current while the run has none); a required input recorded `""` or absent (a pre-M7 approval lacks
+`paper.md`) is stale.
+`rechecked` is `true` when `python3 -m ara recheck` re-fetched every included reference from Crossref
 (and abstract evidence from OpenAlex) in the same strict environment and found no difference (research, finalize);
 `rechecked_at` is that UTC time. A research-plan approval has no included DOIs to recheck: `rechecked: false`,
 `rechecked_at: null`. `head_sha` is the commit whose code ran the approval (ara/ and templates/ are copied from it;

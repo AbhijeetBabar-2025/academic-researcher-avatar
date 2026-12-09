@@ -91,7 +91,7 @@ def validate(k, raw, comments, where, changes, source, slug):
         cid, action = e["id"], e.get("action")
         if cid not in ids or seen[cid] > 1:
             continue  # reported once below
-        if action not in ENTRY_KEYS:
+        if not isinstance(action, str) or action not in ENTRY_KEYS:
             issues.append("%s has action %s (wording or not-answered)" % (cid, json.dumps(action)))
             continue
         want = ENTRY_KEYS[action]
@@ -172,7 +172,13 @@ def record(slug, path):
     k, data = final_round(slug)
     revise._raise_all(gate2._freeze(slug, {"round": k}), "")
     comments = revise._comments(slug, k, data)
-    raw = response.read(path)
+    try:
+        raw = response.read(path)
+    except Problem as p:
+        raise Problem("the wording record for %s in %s: %s" % (NAME, path, p.what),
+                      "the file must hold only the wording record JSON object, so nothing else is read as part of it",
+                      "save only the wording record ({\"round\": %d, \"entries\": [...]}) to %s with the Write tool, "
+                      "then run %s" % (k, inbox_path(slug), _command(slug)))
     changes, where, after = _delta(slug, k)
     entries = validate(k, raw, comments, where, changes, "the wording record for %s in %s" % (NAME, path), slug)
     if integrity._sha_file(paper.path(slug)) != after:
