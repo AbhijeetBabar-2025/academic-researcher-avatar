@@ -29,7 +29,7 @@
   review decide <slug> <file>          check the editor's decision against the floor; write decision.json/.md
   revise start|delta|respond|status <slug> ...   revise rounds: see ara/cli_revise.py
   recheck <slug>          included references against live Crossref (run by stage.sh approve)
-  cost <slug> <transcript>...
+  cost <slug> --session | <transcript>...
 """
 import argparse
 import csv
@@ -436,7 +436,7 @@ def cmd_recheck(args):
 
 
 def cmd_cost(args):
-    return cost.check(args.slug, args.transcripts)
+    return cost.check(args.slug, [cost.session_transcript(args.slug)] if args.session else args.transcripts)
 
 
 def main(argv=None):
@@ -546,7 +546,8 @@ def main(argv=None):
     sub.add_parser("method").add_argument("slug")
     c = sub.add_parser("cost")
     c.add_argument("slug")
-    c.add_argument("transcripts", nargs="+")
+    c.add_argument("transcripts", nargs="*")
+    c.add_argument("--session", action="store_true")
     args = ap.parse_args(argv)
     if args.cmd == "search":
         if args.run and not re.match(r"^Q\d+$", args.qid or ""):
@@ -561,6 +562,8 @@ def main(argv=None):
         ap.error("--final only applies to integrity <slug>")
     if args.cmd == "draft" and bool(args.all) == bool(args.sections):
         ap.error("give one or more section names, or --all (not both)")
+    if args.cmd == "cost" and bool(args.session) == bool(args.transcripts):
+        ap.error("give --session or one or more transcript paths (not both)")
     try:
         return {"search": cmd_search, "prisma": cmd_prisma, "refs": cmd_refs, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
                 "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "template": cmd_template, "draft": cmd_draft, "corpus": cmd_corpus, "screen": cmd_screen, "quotes": cmd_quotes, "gate": cmd_gate,

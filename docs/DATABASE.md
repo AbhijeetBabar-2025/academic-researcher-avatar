@@ -667,7 +667,20 @@ Text taken from files has control characters removed, cannot open an HTML commen
 No sha256 appears.
 
 ### cost.jsonl
-Token meter lines from `python3 -m ara cost` (avatar, task = run slug, tokens, minutes).
+Token meter lines from `python3 -m ara cost` (avatar, task = run slug, sessions, turns, minutes, tokens, models), one
+appended per call. Two forms, exactly one of them per call (both or neither is a usage error, exit 2):
+- `ara cost <slug> --session` measures one file: the newest `*.jsonl` (by mtime, then name) directly in
+  `<CLAUDE_CONFIG_DIR, else ~/.claude>/projects/<encoded cwd>`, where every character of the cwd outside
+  `[A-Za-z0-9]` becomes `-` (the cwd as given, then its realpath). Sub-agent transcripts in subfolders are not read.
+  No transcript found is a Problem (exit 1). `ARA_TRANSCRIPT_DIR` replaces the folder only while `ARA_FIXTURES` is
+  set (tests); the guard denies setting it (academic-env-override).
+- `ara cost <slug> <transcript>...` measures the files given.
+
+The cap is per run, across sessions: the run total is the latest line for each distinct `sessions` list, added up
+(lines without `sessions` count as one group; malformed lines are skipped). After appending its line, `ara cost`
+prints `COST: <run total> / <token_cap> tokens (<pct>%). This session: <this line's total>.` and exits 0 under 80% of
+`token_cap`, 1 from 80%, 2 at the cap. Explicit transcript lists that overlap a session are counted twice: the total
+overcounts, so the meter stops early, never late.
 
 ## 2. Conventions
 - IDs: DOI for sources (lowercase), `Qn` for quotes, slug for runs. Timestamps ISO 8601 UTC.
