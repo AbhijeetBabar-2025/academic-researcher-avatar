@@ -253,4 +253,15 @@ for C in 'tar -cf /tmp/b.tar workspace/runs/x' \
   'git log -- workspace/runs'; do
   expect "allow $C" allow "$(bash_call "$C")"
 done
+echo "  academic-run-dir-shell: boundary and mv into a run (G2)"
+for C in 'rm -r /tmp/test-runs' 'rm -r /tmp/my-workspace' 'mv notes.txt old-runs' 'mv notes.txt workspace/runs/x/' \
+  'mv notes.txt workspace/runs/x' 'mv a.md b.md workspace/runs/x/'; do
+  expect "allow $C" allow "$(bash_call "$C")"
+done
+for C in 'mv -t /tmp workspace/runs/x' 'mv --target-directory=/tmp workspace/runs/x' 'mv -ft /tmp workspace/runs/x' \
+  'mv workspace/runs/x/ ..' 'mv workspace/runs/x workspace/runs/y/' 'gmv workspace/runs/x /tmp' \
+  '/bin/mv workspace/runs/x /tmp' 'mv workspace/runs/{x,/tmp/y}' 'mv workspace/runs/x{,.bak}' \
+  'mv notes.txt workspace/runs/x/ 2>&1' 'rm -r --dir=workspace/runs/x' $'mv workspace/runs/x \\\n /tmp'; do
+  expect "deny $C" deny "$(bash_call "$C")"
+done
 echo; echo "academic guard clean-up passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]
