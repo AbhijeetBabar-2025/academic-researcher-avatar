@@ -29,7 +29,7 @@ step bash -c "grep -q '^pypdf==5.1.0' requirements.txt && n=\$(grep -c '^[A-Za-z
 STEP=".venv/ is gitignored"; step grep -qx '.venv/' .gitignore
 W=.github/workflows/check.yml
 STEP="workflow has the required settings"
-step bash -c "grep -q 'make check' $W && grep -q 'contents: read' $W && grep -q 'actions/checkout@v4' $W && grep -q 'ubuntu-latest' $W && grep -q 'macos-latest' $W && grep -q 'fail-fast: false' $W && grep -q 'timeout-minutes: 10' $W && grep -q -- '--require-hashes' $W"
+step bash -c "grep -q 'make check' $W && grep -q 'contents: read' $W && grep -q 'actions/checkout@v4' $W && grep -q 'ubuntu-latest' $W && grep -q 'macos-latest' $W && grep -q 'fail-fast: false' $W && grep -q 'timeout-minutes: 15' $W && grep -q 'timeout-minutes: 14' $W && grep -q -- '--require-hashes' $W"
 if command -v ruby >/dev/null 2>&1; then
   STEP="workflow parses as YAML"; step ruby -ryaml -e 'YAML.load_file(ARGV[0])' "$W"
 else

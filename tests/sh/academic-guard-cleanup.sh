@@ -287,4 +287,41 @@ for C in 'rm workspace/runs/x/notes.md' 'cp notes.txt workspace/runs/x/' 'rm wor
   'rm -r myruns/./x' 'rm -r /tmp/test-runs//x'; do
   expect "allow $C" allow "$(bash_call "$C")"
 done
+echo "  approval ledger (L9)"
+L=/Users/a/.local/share/ara/approvals/0abc/my-paper
+expect "deny Write a ledger entry" deny "$(file_call Write "$L/plan.json")"
+expect "deny Write a ledger entry whose path has workspace/" deny \
+  "$(file_call Write /Users/a/.local/share/ara/approvals/0abc/workspace/plan.json)"
+expect "deny Edit a ledger entry" deny "$(file_call Edit "$L/plan.json")"
+expect "deny MultiEdit a ledger entry" deny "$(file_call MultiEdit "$L/plan.json")"
+for C in 'echo {} > ~/.local/share/ara/approvals/0abc/my-paper/plan.json' \
+  "cp /tmp/e.json ~/.lo''cal/share/ara/approvals/0abc/my-paper/plan.json" \
+  'ln -s /Users/a/repo/workspace ~/.local/share/ara' 'cd ~/.local/share && ln -s /tmp/x ara' \
+  "python3 -c \"open('/Users/a/.local/share/ara/approvals/x/y/plan.json','w').write('{}')\"" \
+  'rm -r ~/.local/share/ara' 'mkdir -p /tmp/l && tee ~/.local/share/ara/approvals/x/y/plan.json < /tmp/e' \
+  'ARA_LEDGER_DIR=/tmp/l python3 -m ara gate plan my-paper' 'export ARA_LEDGER_DIR=/tmp/l' \
+  'env ARA_LEDGER_DIR=/tmp/l bash scripts/stage.sh approve x plan' 'echo ${ARA_LEDGER_DIR:=/tmp/l}'; do
+  expect "deny $C" deny "$(bash_call "$C")"
+done
+for C in 'cat ~/.local/share/ara/approvals/0abc/my-paper/plan.json' 'ls -la ~/.local/share/ara' \
+  'jq . ~/.local/share/ara/approvals/0abc/my-paper/plan.json' 'python3 -m ara gate plan my-paper' \
+  'echo "$ARA_LEDGER_DIR"' 'find ~/.local/share/ara -name "*.json"' 'wc -c ~/.local/share/ara/approvals/0abc/my-paper/plan.json'; do
+  expect "allow $C" allow "$(bash_call "$C")"
+done
+expect "allow Write a run note (not the ledger)" allow "$(file_call Write "$W/runs/x/notes.md")"
+echo "  approval ledger (L9), fix round 1: terminal proxies and folder makers"
+for C in "tmux send-keys -t a 'bash scripts/stage.sh' Space 'adopt x' Enter" "screen -S a -X stuff 'y\\n'" \
+  'tmux new -d -s a' "cd /tmp && screen -dmS a bash" \
+  "python3 -c \"import pexpect; c=pexpect.spawn('bash'); c.sendline('y')\"" \
+  "python3 -c \"from ptyprocess import PtyProcessUnicode as P; P.spawn(['bash'])\"" \
+  'git clone /tmp/r ~/.local/share/ara' 'git init ~/.local/share/ara' 'mkdir -p ~/.local/share/ara/x' \
+  'chmod 777 ~/.local/share/ara' 'git -C ~/.local/share init ara' 'git -C /tmp -c core.x=1 clone /tmp/r ~/.local/share/ara' 'git -c a.b=c init ~/.local/share/ara' 'mkfifo ~/.local/share/ara/approvals/x/y/plan.json' 'mktemp -d ~/.local/share/ara.XXXX'; do
+  expect "deny $C" deny "$(bash_call "$C")"
+done
+for C in 'mkdir -p workspace/runs/x/inbox' 'python3 -m ara screen my-paper list --undecided' \
+  'python3 -m ara screen my-paper decide r1 include' 'python3 -m ara gate research my-paper' \
+  'python3 -m ara review status my-paper' 'make check' 'chmod +x workspace/runs/x/a.sh' 'mktemp -d' \
+  'git status' 'ls ~/.local/share/ara/approvals'; do
+  expect "allow $C" allow "$(bash_call "$C")"
+done
 echo; echo "academic guard clean-up passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]

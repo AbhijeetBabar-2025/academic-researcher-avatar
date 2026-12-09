@@ -694,6 +694,32 @@ files elsewhere are only listed as warnings, since they cannot reach the approva
 to confirm every earlier approval of the run, listed with its
 `rechecked` state (`--yes` confirms without a terminal). `reapprove` moves the old file
 to `approvals/history/<name>-<UTC time>.json`.
+stage.sh writes the file with mktemp (mode 0600) and records it in the approval ledger (below) before moving it into
+place. Every gate (`_approval_problem` in ara/gates.py) also checks that the ledger records the approval's exact bytes,
+hashing the same bytes it parses; an approval that is not in the ledger, or differs from it, is refused, however
+correct its hashes. approve and reapprove refuse while any earlier approval of the run is not in the ledger (L7), and
+take the commit-list anchor (`head_sha`) only from recorded approvals.
+
+### Approval ledger (outside the repository; written only by `scripts/stage.sh`)
+Path: `<home>/.local/share/ara/approvals/<ws-id>/<slug>/<name>.json`. `<home>` comes from the password database
+(`pwd.getpwuid(os.getuid()).pw_dir`), never `HOME` or `XDG_*`. `<ws-id>` is the sha-256 of the workspace realpath
+(`os.fsencode(os.path.realpath(...))` in ara, `printf '%s' "$(cd "$WS" && pwd -P)"` in stage.sh), so two workspaces
+with the same slug get separate entries and a symlinked spelling of the workspace gets the same key. A moved or
+renamed workspace reads as not recorded until the user runs `stage.sh adopt <slug>`.
+Entry (L1): `{"sha256": <hex of the approval file's bytes>, "slug", "name", "ts": "YYYY-MM-DDTHH:MM:SSZ",
+"workspace": <workspace realpath>}`. The reader (`ara/ledger.py`) trusts `sha256`, `slug`, `name` and `workspace`,
+which must all match; `ts` is for people and never read. A missing, non-regular or unreadable entry, JSON that is not
+one object, or any wrong field is a Problem. In production an entry that resolves inside the repo or the workspace
+is refused (L4.2), and a missing password entry is a Problem (fail closed).
+History: reapprove, and adopt of an entry that differs, first move the old entry to `<slug>/history/` (reapprove under
+the archived approval's basename, adopt as `<name>-<UTC stamp>.json`). Lock: `<slug>/.lock`, a folder made with mkdir
+and removed by the EXIT trap only by the process that took it; a held lock is a refusal whose FIX names the lock.
+Order (L6): the approval goes to a temp file, the lock is taken, the entry is written (temp file, then mv), the old
+approval is archived, and the approval moves into place last, so a crash leaves it missing or unrecorded.
+adopt (L8) lists the run's approvals with their ledger state, asks at the terminal (`--yes` does not apply), and
+records only the bytes it showed. Writer: stage.sh (bash and jq) only; ara has a reader and no writer.
+Seams (tests only): under `ARA_TEST_MODE=1` (stage.sh and ara) or `ARA_FIXTURES` (ara), the base is
+`abspath(ARA_LEDGER_DIR)` if set, else `<workspace realpath>/.ara-ledger`. The guard denies setting any of them.
 
 ### title-page.json (optional, written by the main agent with the user's own values)
 `{"author": "A. Student", "course": "PSY 101: Research Methods"}`: only the keys `author`, `affiliation`, `course`,

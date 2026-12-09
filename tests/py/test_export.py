@@ -7,7 +7,7 @@ import stat
 import zipfile
 from unittest import mock
 
-from ara import export, finalize, paper, record, refdoc, run
+from ara import export, finalize, ledger, paper, record, refdoc, run
 from ara.adapters import pandoc
 from ara.util import Problem
 from tests.fixtures import rounds
@@ -94,6 +94,20 @@ class ExportTest(ReviewCase):
         os.remove(self.path("approvals/finalize.json"))
         problems = self.refused()
         self.assertIn("bash scripts/stage.sh approve my-paper finalize", problems[0].fix)
+
+    def test_refuses_approval_not_in_ledger(self):
+        os.remove(ledger.entry_path(SLUG, "finalize"))
+        problems = self.refused()
+        self.assertIn("the finalize approval of my-paper is not in the approval ledger", [p.what for p in problems])
+
+    def test_gate_exported_refuses_approval_not_in_ledger(self):
+        self.no_pandoc()
+        self.assertEqual(self.cli("export", SLUG)[0], 0)
+        self.assertEqual(finalize.gate_exported(SLUG), [])
+        os.remove(ledger.entry_path(SLUG, "finalize"))
+        whats = [p.what for p in finalize.gate_exported(SLUG)]
+        self.assertIn("the finalize approval of my-paper is not in the approval ledger", whats)
+        self.assertEqual(self.gate_exported()[0], 1)
 
     def test_refuses_stale_approval(self):
         self.reword()

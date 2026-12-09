@@ -2,6 +2,7 @@
 # Human-only stage approvals. The agent never runs this; the guard denies it.
 #   bash scripts/stage.sh approve   <slug> <name> [note] [--yes]
 #   bash scripts/stage.sh reapprove <slug> <name> [note] [--yes]
+#   bash scripts/stage.sh adopt     <slug>
 # <name> is research-plan, research, plan or finalize. Writes workspace/runs/<slug>/approvals/<name>.json
 # {stage, approved_by, ts, note, run_sha256, inputs, rechecked, rechecked_at, head_sha}. The trust anchor (R28):
 #  1. The approval runs the LAST COMMIT's code, never the working tree (H5): in a git checkout, ara/ and templates/
@@ -24,17 +25,41 @@
 #     every included reference against live Crossref and OpenAlex (N-C1).
 #  5. Only then the approval is written; `inputs` holds the sha-256 of the approved files and the gates check them.
 # approve writes once and never overwrites; reapprove moves the old approval to approvals/history/ first.
+# The approval ledger (L3, L6, L7): each approval is also recorded, by the sha-256 of its bytes, in
+# <passwd home>/.local/share/ara/approvals/<sha-256 of the workspace realpath>/<slug>/<name>.json, outside the repo
+# (the gates read it with ara/ledger.py). The entry is written before the approval, under <that folder>/.lock, and
+# on reapprove the old entry moves to <that folder>/history/. Every other approval of the run must be in the ledger
+# (reapprove's own may not be), and the commit list starts only at a recorded one.
+# adopt (L8) records a run's existing approvals (one given before the ledger existed, or a moved workspace): it lists
+# each with its ledger state, always asks at the terminal (--yes does not apply), and under the lock records each one
+# that is not in the ledger or differs (that entry moves to history/ first). It runs no gate, no git and no ara code.
 # Honours ARA_WORKSPACE like the ara package does. Test-only seams, read only when ARA_TEST_MODE=1 (the guard denies
 # setting any of them): ARA_RECHECK_CMD replaces the live recheck, ARA_RECHECK_FIXTURES makes the real recheck answer
 # from a fixture file, ARA_TTY replaces /dev/tty, ARA_PY_CANDIDATES replaces the python3 search list,
-# ARA_WALK_LIMIT lowers the commit walk limit (5000).
+# ARA_WALK_LIMIT lowers the commit walk limit (5000), ARA_LEDGER_DIR replaces the ledger folder (default in test
+# mode: <workspace realpath>/.ara-ledger).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WS="${ARA_WORKSPACE:-$ROOT/workspace}"
 
-clean() { LC_ALL=C tr -d '\000-\010\013-\037\177'; }  # drop control characters (keep tab and newline) from shown text
+# clean: every line of shown text (commit subjects, paths, problems) through `safe`; before jq is known to exist,
+# only the control characters are dropped (keeping tab and newline).
+clean() {
+  if command -v jq >/dev/null 2>&1; then LC_ALL=C tr -d '\000-\010\013-\037\177' | jq -R -r "$SAFE"'safe'
+  else LC_ALL=C tr -d '\000-\010\013-\037\177'; fi
+}
+# jq defs for one shown field: `safe` turns C0/C1 controls, DEL (newline and tab too), the bidi and isolate marks
+# (U+061C, U+200E, U+200F, U+202A-U+202E, U+2066-U+2069), the line and paragraph separators (U+2028, U+2029) and the
+# zero-width space (U+200B) into "?", so a field cannot fake a line, hide text or reorder one; `cap` cuts at 200
+# characters. explode/implode only (jq 1.5+), no regex.
+SAFE='def safe: tostring | explode | map(if . < 32 or (. >= 127 and . < 160) or . == 1564 or . == 8203 or . == 8206
+  or . == 8207 or . == 8232 or . == 8233 or (. >= 8234 and . <= 8238) or (. >= 8294 and . <= 8297) then 63
+  else . end) | implode;
+def cap: if length > 200 then .[0:200] + "..." else . end; '
+shown() { jq -rn --arg s "$1" "$SAFE"'$s | safe'; }  # shown <text>: the text as one safe line
 problem() { printf 'WHAT: %s\nWHY: %s\nFIX: %s\n' "$1" "$2" "$3" | clean >&2; exit 1; }
-usage() { echo "usage: stage.sh approve|reapprove <slug> <research-plan|research|plan|finalize> [note] [--yes]" >&2; exit 2; }
+usage() { printf '%s\n' "usage: stage.sh approve|reapprove <slug> <research-plan|research|plan|finalize> [note] [--yes]" \
+  "       stage.sh adopt <slug>" >&2; exit 2; }
 
 YES=0; n=$#; i=0
 while [ "$i" -lt "$n" ]; do
@@ -42,20 +67,23 @@ while [ "$i" -lt "$n" ]; do
   if [ "$a" = --yes ]; then YES=1; else set -- "$@" "$a"; fi
 done
 TEST_MODE=0; [ "${ARA_TEST_MODE:-}" = 1 ] && TEST_MODE=1
-case "${1:-}" in approve|reapprove) ;; *) usage ;; esac
-[ $# -ge 3 ] || usage
-CMD="$1"; SLUG="$2"; NAME="$3"; NOTE="${4:-}"
+case "${1:-}" in
+  approve|reapprove) [ $# -ge 3 ] || usage ;;
+  adopt) [ $# -eq 2 ] || usage ;;
+  *) usage ;;
+esac
+CMD="$1"; SLUG="$2"; NAME="${3:-}"; NOTE="${4:-}"
 
 SLUG_RE='^[a-z0-9-]{3,60}$'
 [[ "$SLUG" =~ $SLUG_RE ]] ||
   problem "invalid run slug '$SLUG'" "slugs are 3-60 characters of a-z, 0-9 and hyphen" "use the slug of the run, for example my-paper-2026"
-case "$NAME" in
+[ "$CMD" = adopt ] || case "$NAME" in
   research-plan|research|plan|finalize) ;;
   *) problem "unknown approval '$NAME'" "approvals are research-plan, research, plan and finalize" "use one of those four names" ;;
 esac
 command -v jq >/dev/null 2>&1 || problem "jq is missing" "stage.sh writes the approval with jq" "install jq (brew install jq)"
-if command -v shasum >/dev/null 2>&1; then sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
-elif command -v sha256sum >/dev/null 2>&1; then sha() { sha256sum "$1" | cut -d' ' -f1; }
+if command -v shasum >/dev/null 2>&1; then sha() { shasum -a 256 "$1" | cut -d' ' -f1; }; shas() { shasum -a 256 | cut -d' ' -f1; }
+elif command -v sha256sum >/dev/null 2>&1; then sha() { sha256sum "$1" | cut -d' ' -f1; }; shas() { sha256sum | cut -d' ' -f1; }
 else problem "no sha-256 tool" "the approval records sha-256 hashes" "install coreutils"; fi
 [ -d "$WS" ] || problem "no workspace $WS" "the folder does not exist" "check ARA_WORKSPACE, or create the run first"
 WS="$(cd "$WS" && pwd)"
@@ -65,14 +93,15 @@ OUT="$RUN/approvals/$NAME.json"
 if [ "$CMD" = approve ]; then
   [ ! -e "$OUT" ] || problem "approval '$NAME' already given for $SLUG" "approve writes once and never overwrites" \
     "if the run changed and you want to approve it again, run: bash scripts/stage.sh reapprove $SLUG $NAME"
-else
+elif [ "$CMD" = reapprove ]; then
   [ -f "$OUT" ] || problem "no approval '$NAME' to replace for $SLUG" "reapprove replaces an existing approval" \
     "run: bash scripts/stage.sh approve $SLUG $NAME"
 fi
 
 TMPD="${TMPDIR:-/tmp}"; TMPD="${TMPD%/}"
 SANDBOX="$(mktemp -d "$TMPD/ara-stage.XXXXXX")" || problem "mktemp failed" "stage.sh needs a temp folder" "check that $TMPD is writable"
-trap 'rm -rf "$SANDBOX"' EXIT
+TMP=""; LOCK=""; MOVED=""  # the approval's temp file, the ledger lock once held, and whether the old entry moved
+trap 'rm -rf "$SANDBOX"; [ -z "$TMP" ] || rm -f "$TMP"; [ -z "$LOCK" ] || rmdir "$LOCK"' EXIT
 mkdir "$SANDBOX/root" "$SANDBOX/pyc" || problem "could not prepare $SANDBOX" "stage.sh copies the code to a temp folder" "check that $TMPD is writable"
 ROOT_REAL="$(cd "$ROOT" && pwd -P)"
 CODE_PATHS="ara scripts kernel templates .claude avatars"
@@ -104,20 +133,162 @@ ara_py() {  # ara_py <python code> [args]: the code runs with sys.path = the sta
 }
 ARA_MAIN='from ara import cli; sys.exit(cli.main(sys.argv[1:]))'
 
-# 2. Earlier approvals of the run; the commit list starts at the latest one's head_sha.
-EARLIER=""; PREV=""; PREV_HEAD=""
+# The approval ledger (L2, L3): the same path as ara/ledger.py's entry_path. Home comes from the password database,
+# never HOME or XDG_*; only test mode moves the ledger (ARA_LEDGER_DIR, else into the workspace).
+WSREAL="$(cd "$WS" && pwd -P)"; HOMEPW=""
+if [ "$TEST_MODE" = 1 ]; then
+  LBASE="$WSREAL/.ara-ledger"
+  [ "$TEST_MODE" = 1 ] && [ -n "${ARA_LEDGER_DIR:-}" ] && LBASE="$("$SYSPY" -I -S -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$ARA_LEDGER_DIR")"
+else
+  HOMEPW="$("$SYSPY" -I -S -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)' 2>/dev/null)"
+  case "$HOMEPW" in /*) ;; *) problem "cannot find your home folder, so nothing was approved" \
+    "the approval ledger lives under the home folder of user id $(id -u) in the password database, which has none" \
+    "run stage.sh as a user with a password entry (a normal login account)" ;; esac
+  LBASE="$HOMEPW/.local/share/ara/approvals"
+fi
+LRUN="$LBASE/$(printf '%s' "$WSREAL" | shas)/$SLUG"
+ledger_state() {  # ledger_state <name>: ok, missing or differs; the check ara/ledger.py makes (L4)
+  local e="$LRUN/$1.json" a="$RUN/approvals/$1.json"
+  [ -e "$e" ] || [ -L "$e" ] || { echo missing; return; }
+  if [ -f "$e" ] && [ -f "$a" ] && jq -s -e --arg h "$(sha "$a")" --arg s "$SLUG" --arg n "$1" --arg w "$WSREAL" \
+       'length == 1 and (.[0] | type == "object" and .sha256 == $h and .slug == $s and .name == $n and .workspace == $w)' \
+       "$e" >/dev/null 2>&1
+  then echo ok; else echo differs; fi
+}
+ledger_write() {  # ledger_write <name> <approval-file>: record the file's bytes as <name>'s entry (L1), temp then mv
+  local t="$LRUN/.$1.json.tmp.$$"
+  mkdir -p "$LRUN" && jq -n --arg h "$(sha "$2")" --arg s "$SLUG" --arg n "$1" --arg w "$WSREAL" \
+    --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{sha256: $h, slug: $s, name: $n, ts: $ts, workspace: $w}' > "$t" &&
+    mv "$t" "$LRUN/$1.json" || { rm -f "$t"; return 1; }
+}
+take_lock() {  # take_lock <verb>: hold $LRUN/.lock (released by the EXIT trap) or refuse; <verb> as in "nothing was <verb>"
+  mkdir -p "$LRUN" || problem "cannot create the approval ledger folder $LRUN, so nothing was $1" \
+    "stage.sh records every approval there" "nothing was $1; check that you can write $LBASE, then run this command again"
+  mkdir "$LRUN/.lock" 2>/dev/null || problem "another stage.sh is recording an approval for $SLUG" \
+    "stage.sh records one approval of a run at a time, and $LRUN/.lock exists" \
+    "wait for it to finish; if none is running, remove $LRUN/.lock"
+  LOCK="$LRUN/.lock"
+}
+confirm() {  # confirm <question> <verb>: 0 when the human answers y at the terminal, 1 otherwise; no terminal refuses
+  local ans="" tty=/dev/tty
+  [ "$TEST_MODE" = 1 ] && [ -n "${ARA_TTY:-}" ] && tty="$ARA_TTY"
+  { : <"$tty"; } 2>/dev/null ||
+    problem "no terminal to confirm, so nothing was $2" \
+      "stage.sh reads your answer from the terminal; the assistant runs as your user, so what is listed above must be confirmed by you" \
+      "run this command in your own terminal and answer the question there"
+  printf '%s [y/N] ' "$1" >&2
+  read -r ans <"$tty" || true
+  case "$ans" in y|Y|yes|Yes|YES) return 0 ;; *) return 1 ;; esac
+}
+
+# 2. Earlier approvals of the run; the commit list starts at the latest recorded one's head_sha. Every other approval
+# must be in the ledger (L7): an unrecorded one may be planted, with a later ts and head_sha = HEAD to hide commits.
+EARLIER=""; PREV=""; PREV_HEAD=""; UNREC=""
 for f in "$RUN"/approvals/*.json; do
   [ -f "$f" ] || continue
   b="$(basename "$f" .json)"
-  line="$(jq -r --arg n "$b" '"  \($n)  \(.ts // "no time")  \(.note // "")  (approved_by: \(.approved_by // "missing"), rechecked: \(if .rechecked == true then "true" else "false" end) \(.rechecked_at // ""))"' "$f" 2>/dev/null)" ||
-    line="  $b  (unreadable)"
+  line="$(jq -s -r --arg n "$b" "$SAFE"'if length != 1 then error("not one document") else .[0] end | "  \($n | safe)  \(.ts // "no time" | safe | cap)  \(.note // "" | safe | cap)  (approved_by: \(.approved_by // "missing" | safe | cap), rechecked: \(if .rechecked == true then "true" else "false" end) \(.rechecked_at // "" | safe | cap))"' "$f" 2>/dev/null)" ||
+    line="  $(shown "$b")  (unreadable)"
   EARLIER="$EARLIER$line
 "
+  case "$b" in research-plan|research|plan|finalize) ;; *) continue ;; esac  # only these four are approvals
+  st="$(ledger_state "$b")"
+  if [ "$st" != ok ]; then
+    [ "$CMD" = reapprove ] && [ "$b" = "$NAME" ] || UNREC="$UNREC${UNREC:+, }$b ($st)"
+    continue
+  fi
   t="$(jq -r '.ts // empty' "$f" 2>/dev/null)"
   if [ -n "$t" ] && { [ -z "$PREV" ] || [[ "$t" > "$PREV" ]]; }; then
     PREV="$t"; PREV_HEAD="$(jq -r '.head_sha // empty' "$f" 2>/dev/null)"
   fi
 done
+[ -z "$UNREC" ] || [ "$CMD" = adopt ] || problem "earlier approvals of $SLUG are not in the approval ledger, so nothing was approved: $UNREC" \
+  "stage.sh records every approval it writes, by its sha-256, in $LRUN, outside the repository where the assistant cannot write; an approval missing there, or differing from its record, may not be yours" \
+  "if you gave each of them in your own terminal, record them with: bash scripts/stage.sh adopt $SLUG (in your own terminal), then run this command again; delete any approval you did not give"
+
+# adopt (L8): list every approval with its ledger state, ask at the terminal (never --yes), and record, under the lock,
+# the bytes shown for each one that is not in the ledger or differs. No gate, no git, no ara code.
+if [ "$CMD" = adopt ]; then
+  [ "$YES" = 1 ] && echo "--yes does not apply to adopt: review the approvals listed below and confirm at the terminal" >&2
+  mkdir "$SANDBOX/adopt" || problem "could not prepare $SANDBOX/adopt" "adopt keeps a copy of the bytes it shows you" "check that $TMPD is writable"
+  LIST=""; TODO=""; DIFFS=""; DNAMES=""; FOUND=0
+  for f in "$RUN"/approvals/*.json; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    b="$(basename "$f" .json)"; c="$SANDBOX/adopt/$b.json"
+    case "$b" in
+      research-plan|research|plan|finalize) ;;
+      *) printf 'warning: skipping %s: approvals are research-plan, research, plan and finalize\n' "$(shown "$f")" >&2; continue ;;
+    esac
+    { [ -f "$f" ] && [ ! -L "$f" ] && cp "$f" "$c" && jq -s -e 'length == 1 and (.[0] | type == "object")' "$c" >/dev/null 2>&1; } || {
+      printf 'warning: skipping %s: it is not a regular file holding one JSON object, so it cannot be adopted\n' "$(shown "$f")" >&2
+      continue; }
+    FOUND=1; m="*"; st="$(ledger_state "$b")"
+    case "$st" in
+      ok) s="in the ledger"; m=" " ;;
+      missing) s="not in the ledger"; TODO="$TODO $b" ;;
+      *) s="differs from the ledger"; TODO="$TODO $b"; DNAMES="$DNAMES $b"
+         now="$(sha "$c")"
+         rec="$(jq -s -r "$SAFE"'if length == 1 and (.[0] | type) == "object" then .[0].sha256 // "none" | safe else "unreadable" end' "$LRUN/$b.json" 2>/dev/null)"
+         if [ "$rec" = "$now" ]; then
+           DIFFS="$DIFFS  $b: its ledger entry $LRUN/$b.json records these bytes but for another slug, name or workspace
+"
+         else
+           DIFFS="$DIFFS  $b: approvals/$b.json changed since the approval recorded in $LRUN/$b.json (sha-256 now $now, recorded ${rec:-unreadable})
+"
+         fi
+         ;;
+    esac
+    LIST="$LIST$(jq -r --arg n "$b" --arg m "$m" --arg s "$s" "$SAFE"'"\($m) \($n)  stage: \(.stage // "missing" | safe | cap)  \(.ts // "no time" | safe | cap)  note: \(.note // "" | safe | cap)  approved_by: \(.approved_by // "missing" | safe | cap)  rechecked: \(if has("rechecked") then .rechecked else "missing" end | safe | cap)  [\($s)]"' "$c")
+"
+  done
+  [ "$FOUND" = 1 ] || problem "no approvals of $SLUG to adopt" \
+    "adopt records the approvals in $RUN/approvals/ (research-plan.json, research.json, plan.json, finalize.json), and there are none" \
+    "approve a stage in your own terminal: bash scripts/stage.sh approve $SLUG <research-plan|research|plan|finalize>"
+  # The advice for a differing approval must work as given: reapprove refuses while any OTHER approval is not in the
+  # ledger (L7), so with others to adopt the differing one is set aside, the others adopted, and its stage approved.
+  set -- $TODO
+  for b in $DNAMES; do
+    if [ $# -eq 1 ]; then
+      DIFFS="$DIFFS  unless you made the change to $b yourself, do not adopt it: answer n and run bash scripts/stage.sh reapprove $SLUG $b
+"
+    else
+      DIFFS="$DIFFS  unless you made the change to $b yourself, do not adopt it: answer n, set it aside with
+    mkdir -p '$RUN/approvals/history' && mv -n '$RUN/approvals/$b.json' '$RUN/approvals/history/$b-set-aside-$(date -u +%Y%m%dT%H%M%SZ)-$$.json'
+  then run bash scripts/stage.sh adopt $SLUG again for the others, and then bash scripts/stage.sh approve $SLUG $b
+  (reapprove would be refused while the others are not in the ledger)
+"
+    fi
+  done
+  printf 'approvals of %s (name, stage, time, note, approved_by, rechecked, ledger; * = to be recorded as yours):\n%s' "$SLUG" "$LIST" | clean
+  if [ -z "$TODO" ]; then echo "nothing to adopt: every approval of $SLUG is in the ledger"; exit 0; fi
+  [ -z "$DIFFS" ] || printf 'differs from the ledger: the approval is not the one stage.sh recorded:\n%s' "$DIFFS" | clean
+  confirm "Record the approvals marked above as yours? Answer y only if you gave each one in your own terminal" adopted ||
+    problem "not confirmed, so nothing was adopted" \
+      "an approval you did not give may be among those listed above (the assistant runs as your user)" \
+      "check the files in $RUN/approvals/; delete any approval you did not give and approve that stage again yourself (bash scripts/stage.sh approve $SLUG <name>), or replace it with bash scripts/stage.sh reapprove $SLUG <name>"
+  take_lock adopted
+  DONE=""
+  for b in $TODO; do
+    f="$RUN/approvals/$b.json"; c="$SANDBOX/adopt/$b.json"
+    { [ ! -L "$f" ] && cmp -s "$c" "$f"; } ||
+      problem "approvals/$b.json of $SLUG changed while you were confirming, so it was not adopted${DONE:+ (adopted before it: $DONE)}" \
+        "adopt records only the bytes it showed you" "run this command again and review what it lists"
+    [ "$(ledger_state "$b")" = ok ] && continue  # recorded meanwhile
+    MOVED=""; OLDE=""
+    if [ -e "$LRUN/$b.json" ] || [ -L "$LRUN/$b.json" ]; then  # differs: the old entry moves to history/ first
+      OLDE="$LRUN/history/$b-$(date -u +%Y%m%dT%H%M%SZ)"; [ -e "$OLDE.json" ] && OLDE="$OLDE-$$"; OLDE="$OLDE.json"
+      { mkdir -p "$LRUN/history" && [ ! -e "$OLDE" ] && mv "$LRUN/$b.json" "$OLDE" && MOVED=1; } ||
+        problem "could not move the old ledger entry of $b to $LRUN/history, so $b was not adopted${DONE:+ (adopted before it: $DONE)}" \
+          "mkdir or mv failed, or $OLDE already exists" "wait a second and run this command again"
+    fi
+    ledger_write "$b" "$c" || { [ -z "$MOVED" ] || mv "$OLDE" "$LRUN/$b.json"  # the old entry goes back
+      problem "could not record $b in the approval ledger ($LRUN/$b.json), so $b was not adopted${DONE:+ (adopted before it: $DONE)}" \
+        "jq, mkdir or mv failed in $LRUN" "check that you can write $LRUN, then run this command again"; }
+    DONE="$DONE${DONE:+, }$b"
+  done
+  if [ -n "$DONE" ]; then echo "adopted: $DONE for $SLUG"; else echo "nothing to adopt: every approval of $SLUG is in the ledger"; fi
+  exit 0
+fi
 
 # 3. The code the approval runs is the last commit's (H5), read from a verified object store (H6, H8).
 # git runs on this repo's own .git only (no GIT_* redirection, no grafts, no replace refs), and command-line config
@@ -348,19 +519,10 @@ if [ -n "$EARLIER" ] || [ "$NOGIT" = 1 ]; then
     [ "$YES" = 1 ] && echo "--yes does not apply here: review what is shown above and confirm at the terminal" >&2
     if [ -n "$EARLIER" ]; then Q="Confirm these earlier approvals are yours"; else Q="Approve with the code as it is on disk"; fi
     [ -n "$EARLIER" ] && [ "$NOGIT" = 1 ] && Q="$Q, and approve with the code as it is on disk"
-    TTY=/dev/tty; [ "$TEST_MODE" = 1 ] && [ -n "${ARA_TTY:-}" ] && TTY="$ARA_TTY"
-    { : <"$TTY"; } 2>/dev/null ||
-      problem "no terminal to confirm, so nothing was approved" \
-        "stage.sh reads your answer from the terminal; the assistant runs as your user, so what is listed above must be confirmed by you" \
-        "run this command in your own terminal and answer the question there"
-    printf '%s [y/N] ' "$Q" >&2
-    ans=""; read -r ans <"$TTY" || true
-    case "$ans" in
-      y|Y|yes|Yes|YES) ;;
-      *) problem "not confirmed, so nothing was approved" \
-           "an approval you did not give, or code you did not review, may be among what is listed above (the assistant runs as your user)" \
-           "check the files in $RUN/approvals/ and the code; delete any approval you did not give, approve that stage again yourself, then run this command again" ;;
-    esac
+    confirm "$Q" approved ||
+      problem "not confirmed, so nothing was approved" \
+        "an approval you did not give, or code you did not review, may be among what is listed above (the assistant runs as your user)" \
+        "check the files in $RUN/approvals/ and the code; delete any approval you did not give, approve that stage again yourself, then run this command again"
   fi
 fi
 
@@ -386,7 +548,7 @@ case "$NAME" in
   research|finalize)
     echo "rechecking the included references of $SLUG against live Crossref and OpenAlex (fixtures refused)..."
     if [ "$TEST_MODE" = 1 ] && [ -n "${ARA_RECHECK_CMD:-}" ]; then
-      ARA_WORKSPACE="$WS" "$ARA_RECHECK_CMD" "$SLUG"
+      [ "$TEST_MODE" = 1 ] && ARA_WORKSPACE="$WS" "$ARA_RECHECK_CMD" "$SLUG"
     else
       ( unset ARA_FIXTURES; export ARA_STRICT=1 ARA_WORKSPACE="$WS"
         # test only: the real recheck answers from a fixture file (tests/sh/stage-approve.sh); never the gate
@@ -403,19 +565,35 @@ esac
     "the approval must record exactly the files the gate checked" "run this command again"
 
 mkdir -p "$RUN/approvals" || problem "cannot create $RUN/approvals" "the folder is not writable" "check the permissions of $RUN"
-if [ "$CMD" = reapprove ]; then
-  OLD="$RUN/approvals/history/$NAME-$(date -u +%Y%m%dT%H%M%SZ)"
-  [ -e "$OLD.json" ] && OLD="$OLD-$$"
-  OLD="$OLD.json"
-  { mkdir -p "$RUN/approvals/history" && [ ! -e "$OLD" ] && mv "$OUT" "$OLD"; } ||
-    problem "could not archive $OUT" "mkdir or mv failed, or $OLD already exists" "wait a second and run this command again"
-fi
-TMP="$OUT.tmp.$$"
+# L6: the approval goes to $TMP, then under the ledger lock the entry is written, and the approval becomes visible
+# last. A crash at any point leaves an approval that is missing or not recorded, which the gates refuse.
+TMP="$(mktemp "$OUT.tmp.XXXXXX")" || { TMP=""; problem "could not create a temp file in $RUN/approvals" "mktemp failed" "check the permissions of $RUN/approvals"; }
 jq -n --arg stage "$NAME" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg note "$NOTE" \
   --arg sha "$(sha "$RUN/run.json")" --argjson inputs "$BEFORE" --argjson rechecked "$RECHECKED" --arg rat "$RECHECKED_AT" \
   --arg head "$HEAD_SHA" \
   '{stage: $stage, approved_by: "human", ts: $ts, note: $note, run_sha256: $sha, inputs: $inputs,
     rechecked: $rechecked, rechecked_at: (if $rat == "" then null else $rat end),
-    head_sha: (if $head == "" then null else $head end)}' > "$TMP" &&
-  mv "$TMP" "$OUT" || { rm -f "$TMP"; problem "could not write $OUT" "jq or mv failed" "check the permissions of $RUN/approvals"; }
+    head_sha: (if $head == "" then null else $head end)}' > "$TMP" ||
+  problem "could not write $TMP" "jq failed" "check the permissions of $RUN/approvals"
+take_lock approved
+if [ "$CMD" = approve ]; then
+  [ ! -e "$OUT" ] || problem "approval '$NAME' already given for $SLUG" "approve writes once and never overwrites" \
+    "if the run changed and you want to approve it again, run: bash scripts/stage.sh reapprove $SLUG $NAME"
+else
+  OLD="$RUN/approvals/history/$NAME-$(date -u +%Y%m%dT%H%M%SZ)"
+  { [ -e "$OLD.json" ] || [ -e "$LRUN/history/$(basename "$OLD").json" ]; } && OLD="$OLD-$$"
+  OLD="$OLD.json"; OLDE="$LRUN/history/$(basename "$OLD")"
+  { mkdir -p "$LRUN/history" && [ ! -e "$OLDE" ] &&
+    { [ ! -e "$LRUN/$NAME.json" ] || { mv "$LRUN/$NAME.json" "$OLDE" && MOVED=1; }; }; } ||
+    problem "could not move the old ledger entry of $NAME to $LRUN/history, so nothing was approved" \
+      "mkdir or mv failed, or $OLDE already exists" "nothing was approved; wait a second and run this command again"
+fi
+ledger_write "$NAME" "$TMP" || { [ -z "$MOVED" ] || mv "$OLDE" "$LRUN/$NAME.json"  # the old entry goes back
+  problem "could not record the approval in the approval ledger ($LRUN/$NAME.json), so nothing was approved" \
+    "jq, mkdir or mv failed in $LRUN" "nothing was approved; check that you can write $LRUN, then run this command again"; }
+if [ "$CMD" = reapprove ]; then
+  { mkdir -p "$RUN/approvals/history" && [ ! -e "$OLD" ] && mv "$OUT" "$OLD"; } ||
+    problem "could not archive $OUT" "mkdir or mv failed, or $OLD already exists" "wait a second and run this command again"
+fi
+mv "$TMP" "$OUT" || problem "could not write $OUT" "mv failed" "check the permissions of $RUN/approvals"
 echo "${CMD}d: $NAME for $SLUG"

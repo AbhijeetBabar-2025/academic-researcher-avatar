@@ -5,7 +5,7 @@ import json
 import os
 import re
 
-from ara import apa, citecheck, evidence, library, outline, paper, paths, provenance, run, screening
+from ara import apa, citecheck, evidence, ledger, library, outline, paper, paths, provenance, run, screening
 from ara.adapters import http
 from ara.util import Problem, strict
 
@@ -163,16 +163,18 @@ _LABEL = {"research-plan": "research plan", "research": "research stage", "plan"
 
 def _approval_problem(slug, d, name="research-plan"):
     """A Problem unless approvals/<name>.json is a human approval of stage `name` whose recorded input hashes
-    (run.APPROVAL_INPUTS[name]) still match the files (R28), else None."""
+    (run.APPROVAL_INPUTS[name]) still match the files (R28) and that the approval ledger records (L4), else None."""
     approval = os.path.join(d, "approvals", name + ".json")
     label = _LABEL[name]
     line = "bash scripts/stage.sh approve %s %s" % (slug, name)
     try:
-        with open(approval, encoding="utf-8") as f:
-            data = json.load(f)
+        with open(approval, "rb") as f:  # one read: parsed and hashed for the ledger from the same bytes
+            raw = f.read()
+        data = json.loads(raw.decode("utf-8"))
+        sha = hashlib.sha256(raw).hexdigest()
         if not isinstance(data, dict):
             raise ValueError("not an object")
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return Problem("the %s has no human approval for %s" % (label, slug), "%s is missing or unreadable" % approval,
                        "stop and ask the user to run: %s" % line)
     if data.get("approved_by") != "human" or data.get("stage") != name:
@@ -183,8 +185,11 @@ def _approval_problem(slug, d, name="research-plan"):
     try:
         with open(os.path.join(d, "run.json"), "rb") as f:
             now = hashlib.sha256(f.read()).hexdigest()
-    except OSError:
-        return None  # the missing run is reported by the intake gate
+    except OSError:  # the intake gate names the missing run; a caller without it (finalize) still fails closed
+        return ledger.problem(slug, name, sha) or Problem(
+            "the %s approval of %s cannot be checked" % (name, slug),
+            "run.json is missing or unreadable, so its sha-256 cannot be compared with the one the approval records",
+            "restore run.json of %s, then run the gate again" % slug)
     again = "the user must approve again; stop and ask them to run: bash scripts/stage.sh reapprove %s %s" % (slug, name)
     if data.get("run_sha256") != now:
         return Problem("run.json changed after the %s was approved for %s" % (label, slug),
@@ -198,7 +203,7 @@ def _approval_problem(slug, d, name="research-plan"):
         return Problem("%s changed after the %s was approved for %s" % (", ".join(stale), label, slug),
                        "the approval records the sha-256 of each %sinput; the current files differ"
                        % ("" if name == "research-plan" else name + " "), again)
-    return None
+    return ledger.problem(slug, name, sha)
 
 
 def gate_research(slug):

@@ -9,12 +9,14 @@ import io
 
 from ara import cli, paths, run
 from ara.util import Problem
+from tests.fixtures.ledger import record, swapped_open
 
 
 class RunTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        patcher = mock.patch.dict(os.environ, {"ARA_WORKSPACE": self.tmp.name})
+        # ARA_TEST_MODE=1: the approval ledger is read from the workspace, never the real home
+        patcher = mock.patch.dict(os.environ, {"ARA_WORKSPACE": self.tmp.name, "ARA_TEST_MODE": "1"})
         patcher.start()
         self.addCleanup(patcher.stop)
         self.addCleanup(self.tmp.cleanup)
@@ -159,6 +161,7 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(d, "approvals", "research-plan.json"), "w", encoding="utf-8") as f:
             json.dump({"stage": "research-plan", "approved_by": "human", "ts": "2026-12-07T21:24:42Z",
                        "inputs": inputs}, f)
+        record("my-paper", "research-plan")
         out = run.status("my-paper")
         self.assertIn("  approval research-plan  given at 2026-12-07T21:24:42Z", out)
         self.assertIn("  approval research       waiting", out)
@@ -183,12 +186,49 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(d, "approvals", "research-plan.json"), "w", encoding="utf-8") as f:
             json.dump({"stage": "research-plan", "approved_by": "human", "ts": "2026-12-07T21:24:42Z",
                        "inputs": inputs}, f)
+        record("my-paper", "research-plan")
         given = [l for l in run.status("my-paper") if "approval research-plan" in l]
         self.assertRegex(given[0], r"^\s+approval research-plan\s+given at 2026-12-07T21:24:42Z$")
         with open(os.path.join(d, "rq-brief.md"), "w", encoding="utf-8") as f:
             f.write("changed\n")
         stale = [l for l in run.status("my-paper") if "approval research-plan" in l]
         self.assertRegex(stale[0], r"^\s+approval research-plan\s+given at 2026-12-07T21:24:42Z, stale \(")
+
+    def test_status_unrecorded_approval(self):
+        d = run.new("my-paper", self.intake())
+        with open(os.path.join(d, "rq-brief.md"), "w", encoding="utf-8") as f:
+            f.write("x\n")
+        inputs = {n: run.file_sha(os.path.join(d, n)) for n in run.APPROVAL_INPUTS["research-plan"]}
+        with open(os.path.join(d, "approvals", "research-plan.json"), "w", encoding="utf-8") as f:
+            json.dump({"stage": "research-plan", "approved_by": "human", "ts": "2026-12-07T21:24:42Z",
+                       "inputs": inputs}, f)
+        line = self.status_line("research-plan")
+        self.assertTrue(line.startswith("  approval research-plan  given at 2026-12-07T21:24:42Z, the research-plan "
+                                        "approval of my-paper is not in the approval ledger; fix: "), line)
+        self.assertIn("bash scripts/stage.sh adopt my-paper", line)
+        record("my-paper", "research-plan")
+        self.assertEqual(self.status_line("research-plan"), "  approval research-plan  given at 2026-12-07T21:24:42Z")
+        # bytes changed since the user gave it: the line says so, not only "adopt"
+        path = os.path.join(d, "approvals", "research-plan.json")
+        with open(path, "rb") as f:
+            genuine = f.read()
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        line = self.status_line("research-plan")
+        self.assertIn("the research-plan approval of my-paper differs from the one the user gave; fix: ", line)
+        self.assertNotIn("not in the approval ledger", line)
+        # one read: a forged approval seen by status, the recorded bytes on disk for the ledger's read
+        with open(path, "rb") as f:
+            forged = f.read()
+        with open(path, "wb") as f:
+            f.write(genuine)
+        with swapped_open(run, path, forged):
+            self.assertIn("differs from the one the user gave", self.status_line("research-plan"))
+
+    def status_line(self, name):
+        return [l for l in run.status("my-paper") if "approval %s " % name in l][0]
 
     def test_status_approval_without_a_time(self):
         d = run.new("my-paper", self.intake())

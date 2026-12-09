@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from ara import cli, gates, library, run
+from ara import cli, gates, ledger, library, run
 from tests.py.test_gate_research import approve, make_run, write_csv
 
 OUTLINE = """# Remote work and wellbeing
@@ -39,7 +39,7 @@ class GatePlanTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        p = mock.patch.dict(os.environ, {"ARA_WORKSPACE": self.tmp.name})
+        p = mock.patch.dict(os.environ, {"ARA_WORKSPACE": self.tmp.name, "ARA_TEST_MODE": "1"})
         p.start()
         self.addCleanup(p.stop)
         os.environ.pop("ARA_FIXTURES", None)
@@ -443,6 +443,10 @@ class GatePlanTest(unittest.TestCase):
         os.remove(os.path.join(self.d, "approvals", "research.json"))
         with mock.patch.dict(os.environ, {"ARA_STRICT": "1"}):
             self.assertIn("stage.sh approve my-paper research", self.text())
+
+    def test_rule9_research_approval_not_in_ledger(self):
+        os.remove(ledger.entry_path("my-paper", "research"))
+        self.assertIn("the research approval of my-paper is not in the approval ledger", self.one())
 
     # the plan approval binds the outline too
     def test_plan_approval_inputs_add_outline(self):

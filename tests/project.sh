@@ -45,6 +45,8 @@ check "paper.md: after the user says they approved, the agent checks ara run sta
 check "paper.md: the agent continues only when the approval shows given" grep -q 'continue only if that approval line reads `given at <ts>`' "$P"
 check "paper.md: no approval means one plain line: nothing was written, look for WHAT: and answer y" sh -c "grep -q 'nothing was written' '$P' && grep -q 'WHAT:' '$P' && grep -q 'answer \`y\`' '$P'"
 check "paper.md: every STOP row names given at and stale (the real ara run status wording)" sh -c "! grep '^| STOP' '$P' | grep -qv 'given at' && ! grep '^| STOP' '$P' | grep -qv 'stale'"
+check "paper.md: an approval not in the approval ledger or that differs stops the run, with the FIX line shown" grep -q 'and no `not in the approval ledger` or `differs`; if either appears, stop and show the user the adopt or reapprove line from the FIX' "$P"
+check "paper.md: every STOP row treats not in the approval ledger and differs as not approved" sh -c "! grep '^| STOP' '$P' | grep -qv 'not in the approval ledger' && ! grep '^| STOP' '$P' | grep -qv 'differs'"
 check "every STOP row waits until ara run status shows the approval given" sh -c "! grep '^| STOP' '$P' | grep -qv 'ara run status <slug>'"
 check "INSTRUCTIONS: the agent checks ara run status after the user says they approved" grep -q 'run `python3 -m ara run status <slug>`' "$ROOT/avatars/academic/INSTRUCTIONS.md"
 check "paper.md stays at most 80 lines" test "$(wc -l < "$P")" -le 80

@@ -6,9 +6,11 @@ import tempfile
 import unittest
 from unittest import mock
 
-from ara import apa, cli, gates, integrity, library, paper
+from ara import apa, cli, gates, integrity, ledger, library, paper
 from tests.fixtures.draft import record_all, write_paper
 from tests.fixtures.integrity import make_golden
+from tests.fixtures.ledger import swapped_open
+from tests.py.test_gate_research import write_approval
 from ara.util import Problem
 from tests.py.test_gate_research import ABS_B, RECS, approve, write_csv
 from tests.fixtures import rounds
@@ -26,7 +28,7 @@ class IntegrityTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        p = mock.patch.dict(os.environ, {"ARA_WORKSPACE": self.tmp.name})
+        p = mock.patch.dict(os.environ, {"ARA_WORKSPACE": self.tmp.name, "ARA_TEST_MODE": "1"})
         p.start()
         self.addCleanup(p.stop)
         os.environ.pop("ARA_FIXTURES", None)
@@ -427,6 +429,30 @@ class IntegrityTest(unittest.TestCase):
         approve(self.d, "plan", ts="2026-02-02T10:00:00Z")
         self.history(*self.THREE_FAILS)
         self.assertEqual(integrity.failures_in_a_row(SLUG), 2)
+
+    def test_plan_ts_ignored_when_unrecorded(self):
+        """A plan approval the ledger does not record cannot reset the count (a forged later ts): fail closed."""
+        approve(self.d, "plan", ts="2026-02-02T10:00:00Z")
+        self.history(*self.THREE_FAILS)
+        self.assertEqual(integrity.failures_in_a_row(SLUG), 2)
+        os.remove(ledger.entry_path(SLUG, "plan"))
+        self.assertEqual(integrity.failures_in_a_row(SLUG), 3)
+
+    def test_plan_ts_from_a_swapped_read_ignored(self):
+        """_plan_approved_at hashes the bytes it takes the ts from: a forged later ts seen by it, while the recorded
+        bytes are what the ledger's own read finds, does not reset the count."""
+        approve(self.d, "plan", ts="2026-01-15T00:00:00Z")
+        path = self.path(os.path.join("approvals", "plan.json"))
+        with open(path, "rb") as f:
+            genuine = f.read()
+        write_approval(self.d, "plan", ts="2026-03-01T00:00:00Z")
+        with open(path, "rb") as f:
+            forged = f.read()
+        with open(path, "wb") as f:
+            f.write(genuine)
+        self.history(*self.THREE_FAILS)
+        with swapped_open(integrity, path, forged):
+            self.assertEqual(integrity.failures_in_a_row(SLUG), 3)
 
     def test_missing_or_unreadable_plan_approval_counts_all(self):
         self.history(*self.THREE_FAILS)

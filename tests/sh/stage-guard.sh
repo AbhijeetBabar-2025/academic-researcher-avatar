@@ -32,6 +32,39 @@ expect "denies approve with a note and path prefix" deny "$(bash_call "./scripts
 expect "denies approve chained after another command" deny "$(bash_call "cd $H && bash scripts/stage.sh approve x finalize")"
 expect "allows stage.sh with no approve" allow "$(bash_call "bash scripts/stage.sh --help")"
 expect "allows reading stage.sh" allow "$(bash_call "cat scripts/stage.sh")"
+expect "denies the agent running stage.sh adopt" deny "$(bash_call "bash scripts/stage.sh adopt my-paper")"
+expect "denies adopt with a quoted subcommand" deny "$(bash_call "bash scripts/stage.sh 'adopt' my-paper")"
+expect "denies adopt with a quoted script name" deny "$(bash_call "bash \"scripts/stage.sh\" adopt my-paper")"
+# adopt anywhere in a command: a pseudo-terminal can answer adopt's confirmation, so wrappers are denied too
+for C in './scripts/stage.sh adopt x' '/bin/bash scripts/stage.sh adopt x' 'script -q /dev/null bash scripts/stage.sh adopt x' \
+  "expect -c 'spawn bash scripts/stage.sh adopt x; send y\\r; expect eof'" 'bash -c "bash scripts/stage.sh adopt x"' \
+  'env bash scripts/stage.sh adopt x' 'nohup bash scripts/stage.sh adopt x' 'printf "y\n" | bash scripts/stage.sh adopt x' \
+  "python3 -c \"import pty; pty.spawn(['bash','scripts/stage.sh','adopt','x'])\"" \
+  "python3 -c \"import pty,os; pid,fd=pty.fork(); pid or os.execvp('bash',['bash','-c','scripts/stage.sh adopt x'])\"" \
+  "cd $H && bash 'scripts/stage.sh' \"adopt\" x" $'bash scripts/stage.sh \\\n adopt x' $'bash scripts/stage.sh \\\n approve x plan'; do
+  expect "denies $C" deny "$(bash_call "$C")"
+done
+# fix round 1: stage.sh drops --yes from any position, and a list form with cwd=scripts names stage.sh without scripts/
+for C in 'bash scripts/stage.sh --yes approve my-paper plan' 'bash scripts/stage.sh --yes adopt x' \
+  'bash scripts/stage.sh --yes reapprove my-paper research' 'bash scripts/stage.sh --yes --yes approve my-paper plan' \
+  "python3 -c \"import pexpect; c=pexpect.spawn('bash',['stage.sh','adopt','x'],cwd='scripts'); c.sendline('y')\"" \
+  "python3 -c \"import subprocess; subprocess.run(['bash','stage.sh','adopt','x'],cwd='scripts',input=b'y')\"" \
+  "python3 -c \"import ptyprocess; ptyprocess.PtyProcess.spawn(['bash', 'stage.sh', 'approve', 'x', 'plan'], cwd='scripts')\"" \
+  "node -e \"require('child_process').spawnSync('bash',['stage.sh','reapprove','x','plan'],{cwd:'scripts'})\""; do
+  expect "denies $C" deny "$(bash_call "$C")"
+done
+# fix round 2: a path prefix before a terminal proxy
+for C in '/usr/bin/script -q /dev/null bash scripts/stage.sh adopt x' "/usr/bin/expect -c 'spawn bash scripts/stage.sh adopt x'" \
+  "/usr/local/bin/tmux send-keys -t a 'bash scripts/stage.sh' Space 'adopt x' Enter" "/usr/bin/screen -S a -X stuff 'y\\n'" \
+  "cd /tmp && /usr/local/bin/tmux send-keys -t a 'y' Enter" './bin/screen -dmS a bash' \
+  '/usr/bin/script -q /dev/null bash' "/usr/bin/expect -c 'spawn bash; send y'"; do
+  expect "denies $C" deny "$(bash_call "$C")"
+done
+# over-block (as for approve): any command that spells "stage.sh adopt", such as grep -n "stage.sh adopt" README.md
+for C in 'grep adopt scripts/stage.sh' 'git diff scripts/stage.sh' 'ls ~/.local/share' 'bash tests/sh/stage-approve.sh' \
+  'grep -n adopt README.md'; do
+  expect "allows $C" allow "$(bash_call "$C")"
+done
 echo "  academic-approvals-write"
 expect "denies Write to an approval file" deny "$(file_call Write "$W/runs/x/approvals/a.json")"
 expect "denies Edit to an approval file" deny "$(file_call Edit "$W/runs/x/approvals/research.json")"
@@ -190,7 +223,12 @@ bash scripts/stage.sh approve my-paper ../run >/dev/null 2>&1; rc=$?
 check "name with .. is refused" test "$rc" -eq 1
 bash scripts/stage.sh approve a/b research >/dev/null 2>&1; rc=$?
 check "slug with / is refused" test "$rc" -eq 1
-check "nothing written outside approvals" test "$(find "$WS" -name '*.json' -newer "$A" | wc -l | tr -d ' ')" -eq 0
+# The test-mode approval ledger ($WS/.ara-ledger) is skipped: a reapprove writes its entry after the approval's temp file (L6).
+check "nothing written outside approvals" test "$(find "$WS" -path "$WS/.ara-ledger" -prune -o -name '*.json' -newer "$A" -print | wc -l | tr -d ' ')" -eq 0
+LID="$(ls "$WS/.ara-ledger")"; HP='research-plan-[0-9]{8}T[0-9]{6}Z(-[0-9]+)?\.json'
+check "the ledger holds one workspace id and one run" test "$(ls "$WS/.ara-ledger" | wc -l | tr -d ' ')$(ls "$WS/.ara-ledger/$LID")" = 1my-paper
+check "the ledger holds only the research-plan entry and its two history entries" sh -c "cd '$WS/.ara-ledger/$LID/my-paper' &&
+  test \"\$(find . -mindepth 1 | sort | sed -E 's#^\\./history/$HP\$#H#' | tr '\\n' ' ')\" = './history H H ./research-plan.json '"
 bash scripts/stage.sh approve >/dev/null 2>&1; rc=$?
 check "missing arguments exit 2" test "$rc" -eq 2
 bash scripts/stage.sh bogus x y >/dev/null 2>&1; rc=$?

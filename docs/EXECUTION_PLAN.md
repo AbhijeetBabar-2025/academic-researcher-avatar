@@ -30,6 +30,7 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
 | 7 | Finalize: Pandoc DOCX (APA reference doc), disclosure, process record | ENG | 6 | Golden DOCX checks; real run exported |
 | 7.E | examples/ from an open-access run (topic chosen by the user; CC BY sources only; live run with token use) | ENG | 7 | Examples published locally |
 | 7.C | M7 clean-up: token meter in the run, per-comment wording record, guard and record hardening | ENG | 7 | Golden run records both; guard tests both ways |
+| 7.S | Approval ledger: stage.sh records each approval outside the repo; gates refuse an unrecorded one; stage.sh adopt | ENG | 7.C | Forged approval with correct hashes refused; adopt tests both ways |
 | 7.R | v0.1.0 release: benchmark run, README claims backed by results | PM/ENG | 7 | User approves push and publish |
 | 7.M | Multi-avatar shell: one shared runner and job model in which the academic avatar and other avatars live and run; avatar packaging and install. Own blueprint round first (scope; what moves to avatar-harness-skills, what stays here) | PM/ENG | 7 | A second avatar runs end to end in the shell; academic run unchanged; `make check` green |
 | 8 | Local web app (own DESIGN_SYSTEM pass first), built on the 7.M shell so it can drive any avatar | ENG/DESIGN | 7.R, 7.M | Smoke script on localhost |
@@ -129,6 +130,17 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
   (exclusive create); polish (read refusal keeps the parse position, export re-checks after the manifest, public
   `paper_delta`). `make check` = 194 core + 37 project + 879 Python + shell suites (academic guard 676/0, clean-up
   guard 309/0); ara-7c 11 ok. Notes: `docs/notes/m7-cleanup.md`
+- [x] Step 7.S (approval ledger) done (2026-12-09): stage.sh approve/reapprove record each approval's sha-256, slug,
+  name and workspace in `<passwd home>/.local/share/ara/approvals/<ws-id>/<slug>/<name>.json` (ws-id = sha-256 of the
+  workspace realpath), under a lock and before the approval moves into place; every gate, finalize, export and
+  `run status` refuse an approval the ledger does not record, hashing the bytes they parse; approve refuses an earlier
+  unrecorded approval (L7) and anchors the commit list only on recorded ones; `stage.sh adopt <slug>` records a run's
+  existing approvals after terminal confirmation, every shown field sanitised and capped; approvals written 0600 via
+  mktemp; guard: approval-shell `field: plain` with options and list forms (`--yes` gap closed), terminal proxies
+  tmux/screen/pexpect/ptyprocess, ledger folder writers, `ARA_LEDGER_DIR` (guardrails.json 401 lines). The L10 sandbox
+  probe and the real run's adopt are left to the user. `make check` = 194 core + 39 project + 912 Python + shell
+  suites (academic guard 676/0, clean-up guard 386/0, stage approve 322/0, stage-finalize 16/0, stage guard 168/0,
+  verify 17/0, scholar 73/0); ara-7s 8 ok. Notes: `docs/notes/approval-ledger.md`
 
 ## 4. Stage gates
 | Before | Must be true |

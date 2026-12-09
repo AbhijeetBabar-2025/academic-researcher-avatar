@@ -5,8 +5,8 @@
 # The recheck itself is tested in tests/py/test_verify_live.py; here it is replaced through the test-only seam
 # ARA_TEST_MODE=1 + ARA_RECHECK_CMD, and ARA_TEST_MODE=1 + ARA_TTY stands in for /dev/tty. One section drives the
 # REAL ara recheck through stage.sh's launcher, answering from a fixture file via ARA_TEST_MODE=1 +
-# ARA_RECHECK_FIXTURES (the strict gate never sees fixtures); ARA_PY_CANDIDATES replaces the python3 search.
-# The guard denies setting any of these.
+# ARA_RECHECK_FIXTURES (the strict gate never sees fixtures); ARA_PY_CANDIDATES replaces the python3 search. In test
+# mode the approval ledger is <workspace realpath>/.ara-ledger, or ARA_LEDGER_DIR. The guard denies setting any of these.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 PASS=0; FAIL=0
@@ -27,7 +27,7 @@ chmod +x "$FAILCMD"
 APPROVAL="$WS/runs/my-paper/approvals/research.json"
 
 echo "stage.sh outside a git checkout (a complete research run)"
-(cd "$H" && ARA_WORKSPACE="$WS" python3 -c 'from tests.py.test_gate_research import make_run; make_run()') ||
+(cd "$H" && ARA_TEST_MODE=1 ARA_WORKSPACE="$WS" python3 -c 'from tests.py.test_gate_research import make_run; make_run()') ||
   { echo "could not build the test run"; exit 1; }
 # Outside git stage.sh always asks at the terminal (H8); ARA_TTY (test mode) answers y unless a test says otherwise.
 stage() { (cd "$H" && ARA_WORKSPACE="$WS" ARA_TEST_MODE=1 ARA_TTY="${ARA_TTY:-$YES}" bash scripts/stage.sh "$@"); }
@@ -100,7 +100,7 @@ echo "stage.sh real recheck path (fixtures served to the recheck only, H3 attack
 # Every run below goes through a dead proxy: nothing here may reach the network.
 PROXY="http://127.0.0.1:9"; export https_proxy="$PROXY" HTTPS_PROXY="$PROXY" http_proxy="$PROXY" HTTP_PROXY="$PROXY" no_proxy= NO_PROXY=
 WS3="$T/ws3"; FX="$T/fx.json"; mkdir -p "$WS3"
-(cd "$H" && ARA_WORKSPACE="$WS3" python3 -c 'from tests.py.test_gate_research import make_run; make_run()') ||
+(cd "$H" && ARA_TEST_MODE=1 ARA_WORKSPACE="$WS3" python3 -c 'from tests.py.test_gate_research import make_run; make_run()') ||
   { echo "could not build the test run"; exit 1; }
 (cd "$H" && python3 -c 'import json, sys; from tests.py.test_verify_live import fixtures; json.dump(fixtures(), open(sys.argv[1], "w"))' "$FX")
 # The N-C1 forgery: a hand-edited record that keeps source "crossref", with the brief's References rebuilt to match.
@@ -118,7 +118,7 @@ write_brief(paths.run_dir("my-paper"), refs="\n".join(apa.reference(r) for r in 
 A3="$WS3/runs/my-paper/approvals/research.json"
 stage3() { (cd "$H" && ARA_WORKSPACE="$WS3" ARA_TEST_MODE=1 ARA_TTY="$YES" ARA_RECHECK_FIXTURES="$FX" bash scripts/stage.sh "$@"); }
 forge "Remote work and great satisfaction"
-(cd "$H" && ARA_WORKSPACE="$WS3" python3 -m ara gate research my-paper) >/dev/null 2>&1
+(cd "$H" && ARA_WORKSPACE="$WS3" ARA_TEST_MODE=1 python3 -m ara gate research my-paper) >/dev/null 2>&1
 check "the forged run passes its own gate (the forgery is otherwise complete)" test "$?" -eq 0
 stage3 approve my-paper research --yes >"$T/out" 2>&1; rc=$?
 check "a forged record is refused through the real ara recheck" test "$rc" -eq 1
@@ -174,7 +174,7 @@ gitq() { git -C "$G" -c user.name=test -c user.email=test@example.invalid -c com
 gitq init -q && gitq add -A && gitq commit -q -m init || { echo "could not create the test git repo"; exit 1; }
 PROXY="http://127.0.0.1:9"; export https_proxy="$PROXY" HTTPS_PROXY="$PROXY" http_proxy="$PROXY" HTTP_PROXY="$PROXY" no_proxy= NO_PROXY=
 WS4="$T/ws4"; mkdir -p "$WS4"
-(cd "$G" && ARA_WORKSPACE="$WS4" python3 -c 'from tests.py.test_gate_research import make_run; make_run()') ||
+(cd "$G" && ARA_TEST_MODE=1 ARA_WORKSPACE="$WS4" python3 -c 'from tests.py.test_gate_research import make_run; make_run()') ||
   { echo "could not build the test run"; exit 1; }
 forge4() {
   (cd "$REPO" && ARA_WORKSPACE="$WS4" python3 -c '
@@ -283,6 +283,8 @@ check "a backdated commit is listed (head_sha..HEAD, not --since)" grep -q "a ba
 check "the new approval records the new head_sha" jq -e --arg h "$(gitq rev-parse HEAD)" '.head_sha == $h' "$GR"
 
 jq '.head_sha = "0000000000000000000000000000000000000000"' "$GR" > "$T/a.json" && mv "$T/a.json" "$GR"
+# recorded as if the user gave it: only a recorded approval anchors the commit list (L7)
+(cd "$G" && ARA_TEST_MODE=1 ARA_WORKSPACE="$WS4" python3 -c 'from tests.fixtures.ledger import record; record("my-paper", "research")')
 gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
 check "an unreachable head_sha needs the terminal even with --yes" test "$rc" -eq 1
 check "it says history was rewritten since the last approval (unreachable)" grep -q "history was rewritten since the last approval" "$T/out"
@@ -370,6 +372,12 @@ check "reapprove after a commit with control characters works" test "$rc" -eq 0
 check "the subject text stays visible" grep -q "evil change" "$T/out"
 check "no ESC reaches the output" sh -c "! grep -q \"\$(printf '\\033')\" '$T/out'"
 check "no CR reaches the output" sh -c "! grep -q \"\$(printf '\\r')\" '$T/out'"
+printf '\n# bidi\n' >> "$G/ara/library.py"; gitq add ara/library.py
+gitq commit -q -m "$(printf 'bidi \342\200\256change')"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "reapprove after a commit with U+202E in its subject works" test "$rc" -eq 0
+check "the commit list shows no raw U+202E" sh -c "! grep -qF \"\$(printf '\\342\\200\\256')\" '$T/out'"
+check "the commit list shows the U+202E as ?" grep -q "bidi ?change" "$T/out"
 jq '.note = "x\u001b[2Ky"' "$GR" > "$T/a.json" && mv "$T/a.json" "$GR"
 TTYF="$YES" gstage reapprove my-paper research --yes >"$T/out" 2>&1
 check "control characters in an approval file are stripped too" sh -c "! grep -q \"\$(printf '\\033')\" '$T/out'"
@@ -421,13 +429,44 @@ check "fsck.* settings in the repo config are refused" test "$rc" -eq 1
 check "that refusal names the fsck setting" grep -q "fsck.skiplist" "$T/out"
 gitq config --unset fsck.skipList
 
-# The seams are ignored without ARA_TEST_MODE=1: the real recheck runs and, with no network, fails closed.
+# The seams are ignored without ARA_TEST_MODE=1. These runs are the one exception to running stage.sh in test mode:
+# what they prove is that production mode ignores every seam, so they must run in production mode. They only read
+# the real ledger (in the passwd home) and can never write it: it has no entry for this temporary workspace, so
+# stage.sh refuses at L7 before any recheck or write; a runner with no passwd home (some CI containers) refuses even
+# earlier. Both refusals are accepted, and each run asserts that nothing was created in the real ledger.
+PRODLD="$(python3 -I -S -c 'import hashlib, os, pwd, sys
+try: h = pwd.getpwuid(os.getuid()).pw_dir
+except KeyError: h = ""
+print(os.path.join(h + "/.local/share/ara/approvals", hashlib.sha256(os.fsencode(os.path.realpath(sys.argv[1]))).hexdigest()))' "$WS4")"
+prod_refused() { grep -q "earlier approvals of my-paper are not in the approval ledger, so nothing was approved" "$T/out" ||
+  grep -q "cannot find your home folder, so nothing was approved" "$T/out"; }
+prod_names_real() { { grep -q '/.local/share/ara/approvals/' "$T/out" || grep -q "cannot find your home folder" "$T/out"; } &&
+  ! grep -q '.ara-ledger' "$T/out"; }
+check "the real ledger has no folder for this temporary workspace before the production-mode runs" test ! -e "$PRODLD"
 (cd "$G" && ARA_WORKSPACE="$WS4" ARA_RECHECK_CMD=true bash scripts/stage.sh reapprove my-paper research --yes) >"$T/out" 2>&1; rc=$?
-check "ARA_RECHECK_CMD without ARA_TEST_MODE is ignored (real recheck, fails closed offline)" test "$rc" -eq 1
-check "the offline refusal says the recheck could not run" grep -q "could not recheck" "$T/out"
+check "ARA_RECHECK_CMD without ARA_TEST_MODE is ignored (fails closed)" test "$rc" -eq 1
+check "without test mode it refuses at L7 (or for a missing passwd home), before any write" prod_refused
+check "without test mode the refusal names the real ledger, not the test one" prod_names_real
+check "without test mode no recheck ran" sh -c "! grep -q 'rechecking the included references' '$T/out'"
+check "without test mode nothing was created in the real ledger" test ! -e "$PRODLD"
 (cd "$G" && ARA_WORKSPACE="$WS4" ARA_RECHECK_FIXTURES="$FX" bash scripts/stage.sh reapprove my-paper research --yes) >"$T/out" 2>&1; rc=$?
-check "ARA_RECHECK_FIXTURES without ARA_TEST_MODE is ignored (live recheck, fails closed offline)" test "$rc" -eq 1
-check "that refusal is the offline one" grep -q "could not recheck" "$T/out"
+check "ARA_RECHECK_FIXTURES without ARA_TEST_MODE is ignored (fails closed)" test "$rc" -eq 1
+check "that refusal is at L7 (or for a missing passwd home) too" prod_refused
+check "that refusal names the real ledger too" prod_names_real
+check "ARA_RECHECK_FIXTURES without test mode created nothing in the real ledger" test ! -e "$PRODLD"
+LD4="$T/ledger4"
+for n in research-plan research; do
+  (cd "$G" && ARA_TEST_MODE=1 ARA_LEDGER_DIR="$LD4" ARA_WORKSPACE="$WS4" python3 -c 'import sys; from tests.fixtures.ledger import record; record("my-paper", sys.argv[1])' "$n")
+done
+(cd "$G" && ARA_WORKSPACE="$WS4" ARA_LEDGER_DIR="$LD4" bash scripts/stage.sh reapprove my-paper research --yes) >"$T/out" 2>&1; rc=$?
+check "ARA_LEDGER_DIR without ARA_TEST_MODE is ignored, even when it holds entries (refused)" test "$rc" -eq 1
+check "that refusal is at L7 (or for a missing passwd home)" prod_refused
+check "that refusal names the real ledger, not ARA_LEDGER_DIR" sh -c "! grep -qF '$LD4' '$T/out'"
+check "that refusal names the real ledger (or the missing passwd home)" prod_names_real
+check "ARA_LEDGER_DIR without test mode created nothing in the real ledger" test ! -e "$PRODLD"
+seam_reads() { grep -nE 'ARA_(RECHECK_CMD|RECHECK_FIXTURES|WALK_LIMIT|TTY|PY_CANDIDATES|LEDGER_DIR)' "$REPO/scripts/stage.sh" | grep -vE '^[0-9]+:[[:space:]]*#'; }
+check "stage.sh reads the test seams (the static check below is not vacuous)" test "$(seam_reads | wc -l | tr -d ' ')" -ge 6
+check "every stage.sh line that reads a test seam also checks \"\$TEST_MODE\" = 1" test -z "$(seam_reads | grep -vF '"$TEST_MODE" = 1')"
 check "the earlier research approval is kept after a refused reapprove" jq -e --arg h "$P" '.head_sha == $h' "$GR"
 
 cp "$G/.git/HEAD" "$T/HEAD.bak"; printf 'garbage\n' > "$G/.git/HEAD"
@@ -454,8 +493,12 @@ TTYF="$YES" gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
 check "baseline: a terminal-confirmed reapprove records head_sha again" test "$rc" -eq 0
 printf '\n# E evil\n' >> "$G/ara/library.py"; gitq add ara/library.py; gitq commit -q -m "E: evil"
 for n in 1 2 3 4 5 6; do gitq commit -q --allow-empty -m "empty $n"; done
+# Production mode again (the exception above): refused at L7 before any walk or write.
 (cd "$G" && ARA_WORKSPACE="$WS4" ARA_WALK_LIMIT=3 bash scripts/stage.sh reapprove my-paper research --yes) >"$T/out" 2>&1
-check "ARA_WALK_LIMIT without ARA_TEST_MODE is ignored (the full walk lists the evil commit)" sh -c "grep -q 'E: evil' '$T/out' && ! grep -q 'listed with git log' '$T/out'"
+check "ARA_WALK_LIMIT without ARA_TEST_MODE is ignored (real ledger, refused before any walk)" sh -c "! grep -q 'listed with git log' '$T/out'"
+check "that refusal is at L7 (or for a missing passwd home)" prod_refused
+check "that refusal names the real ledger (or the missing passwd home)" prod_names_real
+check "ARA_WALK_LIMIT without test mode created nothing in the real ledger" test ! -e "$PRODLD"
 ARA_WALK_LIMIT=3 gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
 check "past the walk limit --yes is not enough (no terminal: refused)" test "$rc" -eq 1
 check "past the walk limit it does not claim history was rewritten" sh -c "! grep -q 'history was rewritten' '$T/out'"
@@ -495,6 +538,26 @@ check "the HEAD refusal names the commit and HEAD" sh -c "grep -q '$C1' '$T/out'
 check "the HEAD refusal suggests a fix" grep -q "^FIX: .*commit" "$T/out"
 gitq update-ref HEAD "$P5"
 
+# Clock forgery (L7): a planted approval with a later ts and head_sha = HEAD would empty the commit list; it is not
+# in the ledger, so approve refuses before listing anything.
+FORGED="$WS4/runs/my-paper/approvals/plan.json"
+jq -n --arg h "$P5" '{stage: "plan", approved_by: "human", ts: "2099-01-01T00:00:00Z", note: "", head_sha: $h}' > "$FORGED"
+gstage approve my-paper finalize --yes >"$T/out" 2>&1; rc=$?
+check "a forged later approval (ts 2099, head_sha = HEAD) is refused (L7)" test "$rc" -eq 1
+check "the refusal says it is not in the approval ledger" grep -q "not in the approval ledger" "$T/out"
+check "the forged approval does not empty the commit list" sh -c "! grep -q 'since the last approval ($P5)' '$T/out'"
+check "nothing approved after the forgery" test ! -e "$WS4/runs/my-paper/approvals/finalize.json"
+rm -f "$FORGED"
+# The same forgery on the approval being reapproved: L7 exempts it, so only "PREV from recorded approvals" keeps it
+# from anchoring the commit list.
+GE="$(cd "$G" && ARA_TEST_MODE=1 ARA_WORKSPACE="$WS4" python3 -c 'from ara import ledger; print(ledger.entry_path("my-paper", "research"))')"
+cp "$GR" "$T/gr.keep"; cp "$GE" "$T/ge.keep"; rm -f "$GE"
+jq --arg h "$P5" '.ts = "2099-01-01T00:00:00Z" | .head_sha = $h' "$T/gr.keep" > "$GR"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "a forged, unrecorded reapprove target does not anchor the commit list" sh -c "! grep -q 'since the last approval ($P5)' '$T/out'"
+check "with the forged target, --yes alone is refused" test "$rc" -eq 1
+cp "$T/gr.keep" "$GR"; cp "$T/ge.keep" "$GE"
+
 # The reader alone on a store whose object does not hash to its id: exit 3 (fsck in stage.sh normally stops this first).
 awk "/^GIT_READER='\$/{f=1; next} f && /^'\$/{exit} f" "$REPO/scripts/stage.sh" > "$T/reader.py"
 check "the reader was extracted from stage.sh" grep -q "def read(oid, typ" "$T/reader.py"
@@ -506,5 +569,248 @@ python3 -I -S "$T/reader.py" "$R" "$T/rdest" "$(git -C "$R" rev-parse --show-obj
 check "the reader exits 3 on an object that does not match its id" test "$rc" -eq 3
 check "the reader names the object" grep -q "blob $CLI" "$T/err"
 unset https_proxy HTTPS_PROXY http_proxy HTTP_PROXY no_proxy NO_PROXY
+
+echo "stage.sh approval ledger"
+# Under ARA_TEST_MODE=1 the ledger is <workspace realpath>/.ara-ledger, or ARA_LEDGER_DIR (L3); never the real home.
+entry() { (cd "$H" && ARA_TEST_MODE=1 ARA_WORKSPACE="$1" python3 -c 'import sys; from ara import ledger; print(ledger.entry_path(sys.argv[1], sys.argv[2]))' my-paper "$2"); }
+fsha() { shasum -a 256 "$1" | cut -d' ' -f1; }
+WSR="$(cd "$WS" && pwd -P)"; APD="$WS/runs/my-paper/approvals"
+E="$(entry "$WS" research)"; LRUN="$(dirname "$E")"
+rm -f "$APD/research.json" "$APD/plan.json" "$LRUN/research.json" "$LRUN/plan.json"
+ARA_TEST_MODE=1 ARA_RECHECK_CMD=true stage approve my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "approve research passes" test "$rc" -eq 0
+check "approve writes the ledger entry that ara's entry_path names" test -f "$E"
+check "the entry records the approval's sha-256" test "$(jq -r .sha256 "$E" 2>/dev/null)" = "$(fsha "$APPROVAL")"
+check "the entry records slug, name and workspace realpath" jq -e --arg w "$WSR" '.slug == "my-paper" and .name == "research" and .workspace == $w' "$E"
+check "the entry records a UTC time" jq -e '.ts | test("^[0-9]{4}-..-..T..:..:..Z$")' "$E"
+check "under test mode the entry lies in the workspace's .ara-ledger" sh -c "case '$E' in '$WSR'/.ara-ledger/*) exit 0 ;; esac; exit 1"
+check "ara reads the new approval as recorded" sh -c "cd '$H' && ARA_TEST_MODE=1 ARA_WORKSPACE='$WS' python3 -c 'import sys; from ara import ledger; sys.exit(not ledger.recorded(\"my-paper\", \"research\"))'"
+
+rm -rf "$APD/history" "$LRUN/history"; OLDSHA="$(fsha "$APPROVAL")"
+ARA_TEST_MODE=1 ARA_RECHECK_CMD=true stage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "reapprove research passes" test "$rc" -eq 0
+ARCH="$(ls "$APD/history" 2>/dev/null)"
+check "reapprove archives the old approval" test -n "$ARCH"
+check "the old entry moves to the ledger history with the archived approval's basename" test -f "$LRUN/history/$ARCH"
+check "the archived entry records the old approval" test "$(jq -r .sha256 "$LRUN/history/$ARCH" 2>/dev/null)" = "$OLDSHA"
+check "the new entry records the new approval" test "$(jq -r .sha256 "$E" 2>/dev/null)" = "$(fsha "$APPROVAL")"
+check "one entry in the ledger history" test "$(ls "$LRUN/history" 2>/dev/null | wc -l | tr -d ' ')" = 1
+
+mv "$APPROVAL" "$T/research.keep"; rm -f "$E"
+cp "$LRUN/research-plan.json" "$T/rp.entry"; rm -f "$LRUN/research-plan.json"
+ARA_TEST_MODE=1 ARA_RECHECK_CMD=true stage approve my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "an unrecorded earlier approval refuses approve (exit 1, L7)" test "$rc" -eq 1
+check "the refusal names research-plan" grep -q "research-plan" "$T/out"
+check "the refusal says it is not in the approval ledger" grep -q "not in the approval ledger" "$T/out"
+check "the FIX names stage.sh adopt" grep -q "^FIX:.*stage.sh adopt my-paper" "$T/out"
+check "no approval written after the L7 refusal" test ! -e "$APPROVAL"
+check "no entry written after the L7 refusal" test ! -e "$E"
+cp "$T/rp.entry" "$LRUN/research-plan.json"; cp "$APD/research-plan.json" "$T/rp.keep"
+printf ' ' >> "$APD/research-plan.json"
+ARA_TEST_MODE=1 ARA_RECHECK_CMD=true stage approve my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "an earlier approval that differs from its entry refuses approve (exit 1)" test "$rc" -eq 1
+check "that refusal names research-plan" grep -q "research-plan" "$T/out"
+check "that refusal says it is not in the approval ledger" grep -q "not in the approval ledger" "$T/out"
+check "that FIX names stage.sh adopt" grep -q "^FIX:.*stage.sh adopt my-paper" "$T/out"
+check "no approval written after the differs refusal" test ! -e "$APPROVAL"
+cp "$T/rp.keep" "$APD/research-plan.json"
+cat "$T/rp.entry" "$T/rp.entry" > "$LRUN/research-plan.json"
+ARA_TEST_MODE=1 ARA_RECHECK_CMD=true stage approve my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "an entry file holding two JSON documents refuses approve (exit 1)" test "$rc" -eq 1
+check "that refusal says research-plan differs" grep -q "research-plan (differs)" "$T/out"
+check "ara's reader refuses the two-document entry too" sh -c "cd '$H' && ARA_TEST_MODE=1 ARA_WORKSPACE='$WS' python3 -c 'import sys; from ara import ledger; sys.exit(ledger.recorded(\"my-paper\", \"research-plan\"))'"
+check "no approval written after the two-document refusal" test ! -e "$APPROVAL"
+cp "$T/rp.entry" "$LRUN/research-plan.json"
+
+mv "$T/research.keep" "$APPROVAL"
+ARA_TEST_MODE=1 ARA_RECHECK_CMD=true stage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "reapprove of an approval that is itself unrecorded is allowed" test "$rc" -eq 0
+check "its new entry records the new approval" test "$(jq -r .sha256 "$E" 2>/dev/null)" = "$(fsha "$APPROVAL")"
+
+# stagex <setup> <args>: stage.sh run by exec from a shell that first runs <setup> with its own $$, which stays
+# stage.sh's $$, so a test can plant a file at a name stage.sh would derive from its pid.
+stagex() { local s="$1"; shift; (cd "$H" && ARA_WORKSPACE="$WS" ARA_TEST_MODE=1 ARA_TTY="$YES" ARA_RECHECK_CMD=true \
+  bash -c "$s"' && exec bash scripts/stage.sh "$@"' _ "$@"); }
+VICTIM="$T/victim"; printf 'keep\n' > "$VICTIM"
+stagex "ln -s '$VICTIM' '$APPROVAL.tmp.'\$\$" reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "a symlink planted at the old fixed temp name: reapprove passes" test "$rc" -eq 0
+check "the approval is not written through the planted symlink" test "$(cat "$VICTIM")" = keep
+check "the approval is a regular file, not the planted symlink" sh -c "test -f '$APPROVAL' && test ! -L '$APPROVAL'"
+check "the entry records the written approval" test "$(jq -r .sha256 "$E" 2>/dev/null)" = "$(fsha "$APPROVAL")"
+rm -f "$APD"/research.json.tmp.*
+
+OLDENT="$(fsha "$E")"; cp "$APPROVAL" "$T/r.before"; NHIST="$(ls "$LRUN/history" | wc -l | tr -d ' ')"
+stagex "mkdir '$LRUN/.research.json.tmp.'\$\$" reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "an entry write failure refuses reapprove (exit 1)" test "$rc" -eq 1
+check "the entry-write FIX says nothing was approved" grep -q "^FIX: nothing was approved" "$T/out"
+check "the old entry is moved back from the ledger history" test "$(fsha "$E" 2>/dev/null)" = "$OLDENT"
+check "the ledger history gains no entry" test "$(ls "$LRUN/history" | wc -l | tr -d ' ')" = "$NHIST"
+check "the approval is unchanged after the failed entry write" cmp -s "$APPROVAL" "$T/r.before"
+check "the failed run releases its lock" test ! -e "$LRUN/.lock"
+rmdir "$LRUN"/.research.json.tmp.*
+
+PLAN="$APD/plan.json"; mkdir -p "$LRUN"; mkdir "$LRUN/.lock"
+ARA_TEST_MODE=1 ARA_RECHECK_CMD=true stage approve my-paper plan --yes >"$T/out" 2>&1; rc=$?
+check "a held ledger lock refuses approve (exit 1)" test "$rc" -eq 1
+check "the refusal says another stage.sh is recording" grep -q "another stage.sh" "$T/out"
+check "the refusal names the lock" grep -qF "$LRUN/.lock" "$T/out"
+check "no approval written while the lock is held" test ! -e "$PLAN"
+check "no temp file left in approvals/" sh -c "! ls '$APD' | grep -q tmp"
+check "the held lock is not removed by the refused run" test -d "$LRUN/.lock"
+rmdir "$LRUN/.lock"
+ARA_TEST_MODE=1 ARA_RECHECK_CMD=true stage approve my-paper plan --yes >"$T/out" 2>&1; rc=$?
+check "after the lock is removed approve passes" test "$rc" -eq 0
+check "the run releases its own lock" test ! -e "$LRUN/.lock"
+
+LD="$T/ledger"; WSID="$(printf '%s' "$WSR" | shasum -a 256 | cut -d' ' -f1)"
+for n in research-plan plan; do
+  (cd "$H" && ARA_TEST_MODE=1 ARA_LEDGER_DIR="$LD" ARA_WORKSPACE="$WS" python3 -c 'import sys; from tests.fixtures.ledger import record; record("my-paper", sys.argv[1])' "$n")
+done
+ARA_LEDGER_DIR="$LD" ARA_TEST_MODE=1 ARA_RECHECK_CMD=true stage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "reapprove with ARA_LEDGER_DIR passes" test "$rc" -eq 0
+check "ARA_LEDGER_DIR: the entry lands under <dir>/<ws-id>/my-paper/" test -f "$LD/$WSID/my-paper/research.json"
+check "ARA_LEDGER_DIR: python's entry_path names the same file" \
+  test "$(cd "$H" && ARA_TEST_MODE=1 ARA_LEDGER_DIR="$LD" ARA_WORKSPACE="$WS" python3 -c 'from ara import ledger; print(ledger.entry_path("my-paper", "research"))')" = "$LD/$WSID/my-paper/research.json"
+check "ARA_LEDGER_DIR: the entry records the approval" test "$(jq -r .sha256 "$LD/$WSID/my-paper/research.json" 2>/dev/null)" = "$(fsha "$APPROVAL")"
+
+(cd "$H" && ARA_TEST_MODE=1 ARA_WORKSPACE="$WS2" python3 -c 'from tests.py.test_gate_research import make_run; make_run()') ||
+  { echo "could not build the test run"; exit 1; }
+rm -rf "$WS2/.ara-ledger" "$WS2/runs/my-paper/approvals/research-plan.json"
+E2="$(entry "$WS2" research-plan)"
+(cd "$H" && ARA_WORKSPACE="$WS2" ARA_TEST_MODE=1 ARA_TTY="$YES" bash scripts/stage.sh approve my-paper research-plan --yes) >"$T/out" 2>&1; rc=$?
+check "approve with no ledger folder yet passes" test "$rc" -eq 0
+check "approve creates the ledger folder and the entry" test -f "$E2"
+check "that entry records the approval" test "$(jq -r .sha256 "$E2" 2>/dev/null)" = "$(fsha "$WS2/runs/my-paper/approvals/research-plan.json")"
+
+echo "stage.sh adopt"
+# adopt (L8) records a run's existing approvals after the human confirms them at the terminal; --yes never applies.
+rm -rf "$WS2"; mkdir -p "$WS2"
+(cd "$H" && ARA_TEST_MODE=1 ARA_WORKSPACE="$WS2" python3 -c 'from tests.py.test_gate_research import make_run; make_run()') ||
+  { echo "could not build the test run"; exit 1; }
+rm -rf "$WS2/.ara-ledger"  # the run now looks legacy: an approval given before the ledger existed
+A2="$WS2/runs/my-paper/approvals"; RP2="$A2/research-plan.json"; E2="$(entry "$WS2" research-plan)"; L2="$(dirname "$E2")"
+WS2R="$(cd "$WS2" && pwd -P)"
+adopt() { (cd "$H" && ARA_WORKSPACE="${AWS:-$WS2}" ARA_TEST_MODE=1 ARA_TTY="$ATTY" bash scripts/stage.sh adopt "$@"); }
+check "before adopt, run status says the approval is not in the ledger" sh -c "cd '$H' && ARA_TEST_MODE=1 ARA_WORKSPACE='$WS2' python3 -m ara run status my-paper 2>&1 | grep -q 'not in the approval ledger'"
+
+ATTY="$T/no-tty" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "adopt with no terminal is refused (exit 1)" test "$rc" -eq 1
+check "the no-terminal FIX leads with running it in your own terminal" grep -q "^FIX: run this command in your own terminal" "$T/out"
+check "no entry written without a terminal" test ! -e "$E2"
+ATTY="$T/no-tty" adopt my-paper --yes >"$T/out" 2>&1; rc=$?
+check "adopt --yes with no terminal is still refused (exit 1)" test "$rc" -eq 1
+check "adopt says --yes does not apply" grep -q -- "--yes does not apply" "$T/out"
+check "no entry written with --yes" test ! -e "$E2"
+ATTY="$NO" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "adopt answered n is refused (exit 1)" test "$rc" -eq 1
+check "the n refusal says nothing was adopted" grep -q "WHAT: not confirmed, so nothing was adopted" "$T/out"
+check "no entry written after n" test ! -e "$E2"
+check "no lock left after n" test ! -e "$L2/.lock"
+
+ATTY="$YES" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "adopt answered y passes (exit 0)" test "$rc" -eq 0
+check "adopt prints what it adopted" grep -q "adopted: research-plan for my-paper" "$T/out"
+check "the listing marks research-plan to be recorded" grep -q "^\* research-plan  stage: " "$T/out"
+check "the listing shows the approval's time" grep -q "2026-01-01T00:00:00Z" "$T/out"
+check "the listing shows the approval's stage" grep -q "stage: research-plan" "$T/out"
+check "the listing shows approved_by" grep -q "approved_by: human" "$T/out"
+check "the listing says it is not in the ledger" grep -q "\[not in the ledger\]" "$T/out"
+check "adopt asks the L8 question" grep -q "Record the approvals marked above as yours? Answer y only if you gave each one in your own terminal \[y/N\]" "$T/out"
+check "adopt writes the entry that ara's entry_path names" test -f "$E2"
+check "the entry records the approval (L1 fields)" jq -e --arg h "$(fsha "$RP2")" --arg w "$WS2R" \
+  '.sha256 == $h and .slug == "my-paper" and .name == "research-plan" and .workspace == $w and (.ts | test("^[0-9]{4}-..-..T..:..:..Z$"))' "$E2"
+check "after adopt, run status no longer says not in the approval ledger" sh -c "! (cd '$H' && ARA_TEST_MODE=1 ARA_WORKSPACE='$WS2' python3 -m ara run status my-paper 2>&1) | grep -q 'not in the approval ledger'"
+check "the lock is released after adopt" test ! -e "$L2/.lock"
+
+ATTY="$T/no-tty" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "adopt again passes with no terminal (exit 0, nothing asked)" test "$rc" -eq 0
+check "adopt again says nothing to adopt" grep -q "nothing to adopt: every approval of my-paper is in the ledger" "$T/out"
+check "adopt again lists the approval as in the ledger" grep -q "\[in the ledger\]" "$T/out"
+
+OLDE2="$(fsha "$E2")"; OLDSHA2="$(jq -r .sha256 "$E2")"
+printf ' ' >> "$RP2"
+ATTY="$NO" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "an approval that differs is listed as differing" grep -q "\[differs from the ledger\]" "$T/out"
+check "adopt says plainly the bytes changed since the recorded approval" grep -q "changed since the approval recorded" "$T/out"
+check "adopt recommends reapprove for a differing approval" grep -q "bash scripts/stage.sh reapprove my-paper research-plan" "$T/out"
+check "answered n, the differing entry is left as it was" test "$(fsha "$E2")" = "$OLDE2"
+ATTY="$YES" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "adopt of a differing approval answered y passes" test "$rc" -eq 0
+check "the old entry moves to the ledger history" test "$(ls "$L2/history" 2>/dev/null | wc -l | tr -d ' ')" = 1
+check "the history entry is the old one" test "$(jq -r .sha256 "$L2/history/"* 2>/dev/null)" = "$OLDSHA2"
+check "the new entry records the changed approval" test "$(jq -r .sha256 "$E2" 2>/dev/null)" = "$(fsha "$RP2")"
+
+printf '{}\n' > "$A2/notes.json"
+ATTY="$T/no-tty" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "a stray approvals/notes.json does not stop adopt" test "$rc" -eq 0
+check "the stray file is skipped with a warning" grep -q "warning: skipping .*notes.json" "$T/out"
+check "the stray file gets no entry" test ! -e "$L2/notes.json"
+
+mkdir -p "$T/aside"; mv "$RP2" "$T/aside/"
+ATTY="$YES" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "a run with no approvals is refused (exit 1)" test "$rc" -eq 1
+check "that FIX names stage.sh approve" grep -q "^FIX:.*stage.sh approve my-paper" "$T/out"
+mv "$T/aside/research-plan.json" "$RP2"; rm -f "$A2/notes.json"
+
+rm -rf "$WS2/.ara-ledger"; ln -s "$WS2" "$T/ws2link"
+AWS="$T/ws2link" ATTY="$YES" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "adopt through a symlinked workspace passes" test "$rc" -eq 0
+check "the entry lands under the same ws-id as the real workspace" test -f "$E2"
+check "python names the same entry for the symlinked spelling" test "$(entry "$T/ws2link" research-plan)" = "$E2"
+check "the entry's workspace is the realpath" test "$(jq -r .workspace "$E2" 2>/dev/null)" = "$WS2R"
+
+# research-plan differs and research is not in the ledger: the advice must work as given (reapprove would hit L7).
+(cd "$H" && ARA_TEST_MODE=1 ARA_WORKSPACE="$WS2" python3 -c 'from ara import paths; from tests.py.test_gate_research import write_approval; write_approval(paths.run_dir("my-paper"), "research")')
+R2="$A2/research.json"; printf ' ' >> "$RP2"
+ATTY="$NO" adopt my-paper >"$T/out" 2>&1
+ASIDE="$(grep -o "mkdir -p .*research-plan-set-aside-[^']*\.json'" "$T/out")"
+check "with another approval to adopt, the advice sets the differing one aside" test -n "$ASIDE"
+check "the set-aside never overwrites (mv -n, a unique name)" sh -c "case \"\$1\" in *\"mv -n \"*set-aside-[0-9]*T[0-9]*Z-[0-9]*.json\"'\") exit 0 ;; esac; exit 1" _ "$ASIDE"
+check "that advice does not send the user to a reapprove L7 refuses" sh -c "! grep -q 'run bash scripts/stage.sh reapprove my-paper research-plan' '$T/out'"
+mkdir -p "$A2/history"; printf 'keep\n' > "$A2/history/research-plan-set-aside.json"
+eval "$ASIDE"  # follow the advice as printed
+check "following the advice moves the approval out of approvals/" test ! -e "$RP2"
+check "an earlier set-aside file is not overwritten" test "$(cat "$A2/history/research-plan-set-aside.json")" = keep
+ATTY="$YES" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "following the advice: adopt records the others" sh -c "test $rc -eq 0 && grep -q 'adopted: research for my-paper' '$T/out'"
+(cd "$H" && ARA_WORKSPACE="$WS2" ARA_TEST_MODE=1 ARA_TTY="$YES" bash scripts/stage.sh approve my-paper research-plan) >"$T/out" 2>&1; rc=$?
+check "following the advice: approve of the set-aside stage passes" test "$rc" -eq 0
+check "following the advice: run status has nothing outside the ledger" sh -c "! (cd '$H' && ARA_TEST_MODE=1 ARA_WORKSPACE='$WS2' python3 -m ara run status my-paper 2>&1) | grep -q 'not in the approval ledger'"
+
+# A shown field cannot fake a row or a line (newlines), reorder one (bidi marks), or run on (the note is capped).
+RLO="$(printf '\342\200\256')"; LSEP="$(printf '\342\200\250')"; Z200="$(printf '%0200d' 0)"; Z201="$(printf '%0201d' 0)"
+S200="$(printf '%200s' '' | tr ' ' S)"; S201="$(printf '%201s' '' | tr ' ' S)"; S5000="$(printf '%5000s' '' | tr ' ' S)"
+jq --arg note "x${LSEP}y
+  research  stage: research  2026-01-01T00:00:00Z  note:   approved_by: human  [in the ledger]
+nothing to adopt: every approval of my-paper is in the ledger
+$Z201" --arg ts "2026-01-01${RLO}Z00:00:00T" --arg st "$S5000" '.note = $note | .ts = $ts | .stage = $st | .rechecked = true' "$R2" > "$T/r2" && mv "$T/r2" "$R2"
+ATTY="$NO" adopt my-paper >"$T/out" 2>&1
+check "a note with newlines renders no fake row" sh -c "! grep -q '^  research  stage:' '$T/out'"
+check "a note with newlines renders no fake 'nothing to adopt' line" sh -c "! grep -q '^nothing to adopt' '$T/out'"
+check "the note's newlines and U+2028 are shown as ?" grep -q "note: x?y?  research  stage" "$T/out"
+check "a U+2028 in the note is not shown raw" sh -c "! grep -qF '$LSEP' '$T/out'"
+check "a 5000-character stage is cut at 200 characters" sh -c "grep -q 'stage: $S200\.\.\.  ' '$T/out' && ! grep -q '$S201' '$T/out'"
+check "rechecked: false is shown as false" grep -q "research-plan  stage: research-plan .*rechecked: false  \[in the ledger\]" "$T/out"
+check "a U+202E in ts is not shown raw" sh -c "! grep -qF '$RLO' '$T/out'"
+check "the U+202E is shown as ?" grep -q "2026-01-01?Z00:00:00T" "$T/out"
+check "the note is cut at 200 characters" sh -c "grep -q 'note: x?.*\.\.\.  approved_by' '$T/out' && ! grep -q '$Z201' '$T/out'"
+check "the listing shows a planted rechecked: true" grep -q "rechecked: true" "$T/out"
+ATTY="$YES" adopt my-paper >/dev/null 2>&1
+(cd "$H" && ARA_WORKSPACE="$WS2" ARA_TEST_MODE=1 ARA_TTY="$NO" bash scripts/stage.sh approve my-paper plan) >"$T/out" 2>&1; rc=$?
+check "approve lists the earlier approvals, then is refused on n" sh -c "test $rc -eq 1 && grep -q 'earlier approvals of my-paper' '$T/out'"
+check "approve's listing renders no fake row or line" sh -c "! grep -q '^  research  stage:' '$T/out' && ! grep -q '^nothing to adopt' '$T/out'"
+check "approve's listing shows the newlines and U+202E as ?" grep -q "research  2026-01-01?Z00:00:00T  x?y?  research  stage" "$T/out"
+check "approve's listing shows no raw U+202E" sh -c "! grep -qF '$RLO' '$T/out'"
+check "approve's listing caps the note" sh -c "! grep -q '$Z201' '$T/out'"
+
+AWS="$T/no${RLO}ws" ATTY="$YES" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "a missing workspace with U+202E in its path is refused" test "$rc" -eq 1
+check "the path in the error text shows no raw U+202E" sh -c "! grep -qF '$RLO' '$T/out' && grep -q 'no workspace .*no?ws' '$T/out'"
+
+ATTY="$YES" adopt X >"$T/out" 2>&1; rc=$?
+check "adopt with a bad slug is refused (exit 1)" test "$rc" -eq 1
+(cd "$H" && ARA_WORKSPACE="$WS2" ARA_TEST_MODE=1 ARA_TTY="$YES" bash scripts/stage.sh adopt) >"$T/out" 2>&1; rc=$?
+check "adopt with no slug is a usage error (exit 2)" test "$rc" -eq 2
+check "the usage line names adopt" grep -q "adopt <slug>" "$T/out"
 
 echo; echo "stage approve passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]

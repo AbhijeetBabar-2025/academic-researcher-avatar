@@ -2,12 +2,12 @@
 """Token meter over Claude Code transcripts, checked against a run's token_cap."""
 import json
 import os
-import pwd
+import pwd  # tests patch ara.cost.pwd.getpwuid, the function util.passwd_home calls
 import re
 from datetime import datetime, timezone
 
 from ara import paths, run
-from ara.util import Problem
+from ara.util import Problem, passwd_home
 
 FIELDS = ("input", "output", "cache_write", "cache_read")
 WARN = 0.8
@@ -25,7 +25,7 @@ def home():
     if os.environ.get("ARA_FIXTURES"):
         return os.path.expanduser("~")
     try:
-        return pwd.getpwuid(os.getuid()).pw_dir
+        return passwd_home()
     except KeyError:
         raise Problem("cannot find your home folder",
                       "ara cost looks for Claude Code's transcripts under the home folder of user id %d, which has "
