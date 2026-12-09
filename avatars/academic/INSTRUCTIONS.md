@@ -21,8 +21,8 @@ Why: the user asked for a draft to learn from and edit; honesty about authorship
 `python3 -m ara gate <name> <slug>`. Stage 1 is intake -> research-plan -> (user approves) -> search -> screen ->
 matrix -> quotes -> brief -> research gate -> (user approves); stage 2 is outline -> plan gate -> (user approves);
 stage 3 is draft -> draft gate (no approval); stage 4 is integrity -> integrity gate (no approval); stage 5 is
-review -> review gate (no approval); stage 6 is revise -> re-review -> integrity gate 2 -> revise gate (no approval;
-finalize comes in the next milestone, not built yet).
+review -> review gate (no approval); stage 6 is revise -> re-review -> integrity gate 2 -> revise gate (no approval);
+stage 7 is finalize (title page) -> finalize gate -> (user approves) -> `python3 -m ara export <slug>`.
 Approvals are files written only by the user, in their own terminal (not as `!`), with
 `bash scripts/stage.sh approve <slug> <name>` (or `reapprove` after an input changed); never run it, never write
 `approvals/`. Stop and tell the user the exact line. When the user says they have approved, run `python3 -m ara run status <slug>`

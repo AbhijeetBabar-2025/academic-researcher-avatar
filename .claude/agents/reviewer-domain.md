@@ -24,7 +24,7 @@ Your role is reviewer r2, the domain reviewer: whether the paper gets the litera
    - `accuracy`: what the paper says each source found matches that source's matrix row (direction, population, scope);
    - `coverage`: the included evidence covers the topic and angle in the intake, and gaps are named, not hidden;
    - `synthesis`: the paper compares and connects findings by theme instead of summarising one source after another.
-3. Write a summary of your judgement (at most 1500 characters) and 0 to 30 comments. Each comment has:
+3. Write a summary of your judgement, at most 1,400 characters (ara refuses over 1,500), and 0 to 30 comments. Each comment has:
    - `location`: a `location` copied exactly from the packet's `paper` list, a name from `sections`, `Title`,
      `References`, `AI Use Disclosure` or `General`;
    - `severity`: `major` (the paper's conclusions or its use of evidence cannot stand without the change) or `minor`;

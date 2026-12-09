@@ -134,6 +134,23 @@
       "fix": "Write the response JSON to workspace/runs/<slug>/inbox/response-<N>.json with the Write tool (never cp or mv it) and run python3 -m ara revise respond <slug> <file> as a command on its own. Read response and delta files with cat, jq or grep."
     },
     {
+      "id": "academic-export-write",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "(?i)(?:^|/)runs/[^/]+/(?:paper\\.docx|paper-final\\.md|process-record\\.md|export\\.json)$",
+      "what": "Hand-writing an exported paper or the process record blocked",
+      "why": "paper.docx, paper-final.md, process-record.md and export.json are written only by python3 -m ara export, after the user's finalize approval; export.json holds their hashes and ara gate finalize --exported re-checks them, so a hand edit would ship a paper or a record that no gate passed.",
+      "fix": "Run python3 -m ara export <slug>; open or read the files where they are (open, cat, less, jq, the Read tool), and ask the user to copy them elsewhere."
+    },
+    {
+      "id": "academic-export-shell",
+      "tool": "^Bash$",
+      "field": "plain",
+      "match": "^(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|(?<![\\w.-])(?:tee|g?(?:mv|cp|ln|install)|rm|touch|dd|unlink|truncate|rsync|ditto|scp|cpio|patch|pandoc|textutil|soffice|libreoffice)(?![\\w./-])|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bsort\\b[^;&|\\n]*\\s(?:-[A-Za-z]*o|--output\\b)|\\buniq\\b(?:\\s+-[^\\s;&|<>]+)*\\s+[^\\s;&|<>-][^\\s;&|<>]*\\s+[^\\s;&|<>-]|\\btar\\b(?:\\s+-?[A-Za-z]*x|[^;&|\\n]*\\s(?:-[A-Za-z]*[xC]|--extract\\b|--directory\\b|--get\\b))|\\bcurl\\b[^;&|\\n]*\\s(?:-[A-Za-z]*[oO]|--output\\b|--remote-name)|\\bpython3?\\b(?!\\s+-[A-Za-z]*m\\s*ara\\b)|\\bperl\\b|\\bnode\\b|\\bruby\\b|\\bgit\\s+(?:checkout|restore|apply|am)\\b))[\\s\\S]*(?<![\\w.-])(?i:paper\\.docx|paper-final\\.md|process-record\\.md|export\\.json)(?![\\w.-])|^(?=[\\s\\S]*(?i:docx|process-record|paper-final|export\\.json))[\\s\\S]*\\bfind\\b[^;&|\\n]*\\s-(?:delete|exec|execdir|ok|okdir)\\b|\\b(?:python3?|perl|node|ruby)\\b(?!\\s+-[A-Za-z]*m\\s*ara\\b)[\\s\\S]*(?i:docx|process-record|paper-final|export\\.json)",
+      "what": "Shell write, copy or conversion of an exported paper or the process record blocked",
+      "why": "Only python3 -m ara export writes paper.docx, paper-final.md, process-record.md and export.json. Any writer (redirect, tee, cp, mv, rm, ln, install, rsync, ditto, sed -i, git checkout and the like, or pandoc, textutil, soffice or libreoffice) in a command naming one of those files is blocked, whatever the destination: a copy out of the run is blocked too (ruling R12). So are find -delete/-exec when the command names docx, process-record, paper-final or export.json, and an inline interpreter (python, perl, node, ruby; not python3 -m ara) naming them.",
+      "fix": "Run python3 -m ara export <slug>; open or read the files where they are (open, cat, less, jq, the Read tool), and ask the user to copy them elsewhere."
+    },
+    {
       "id": "academic-screening-write",
       "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
       "match": "(?i)(?:^|/)runs/[^/]+/screening\\.csv$",
