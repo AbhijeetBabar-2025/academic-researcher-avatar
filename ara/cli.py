@@ -60,6 +60,10 @@ def _check_out(out):
     ws = os.path.realpath(paths.workspace())
     parts = os.path.relpath(real, ws).split(os.sep) if real.startswith(ws + os.sep) else []
     if (len(parts) >= 3 and parts[:2] == ["library", "raw"]) or (len(parts) >= 4 and parts[0] == "runs" and parts[2] == "raw"):
+        if os.path.lexists(real):
+            raise Problem("--out %s already exists" % out,
+                          "a raw search file is a record of what was searched, so --out never replaces one",
+                          "use --run <slug> --qid Qn (the next free file is chosen for you), or a new --out name")
         return
     raise Problem("--out %s is outside the raw search folders" % out,
                   "search results may only be saved under workspace/library/raw/ or workspace/runs/<slug>/raw/, so a "
