@@ -673,7 +673,8 @@ appended per call. Two forms, exactly one of them per call (both or neither is a
   `<CLAUDE_CONFIG_DIR, else ~/.claude>/projects/<encoded cwd>`, where every character of the cwd outside
   `[A-Za-z0-9]` becomes `-` (the cwd as given, then its realpath). Sub-agent transcripts in subfolders are not read.
   No transcript found is a Problem (exit 1). `ARA_TRANSCRIPT_DIR` replaces the folder only while `ARA_FIXTURES` is
-  set (tests); the guard denies setting it (academic-env-override).
+  set (tests); the guard denies setting it and `CLAUDE_CONFIG_DIR` (academic-env-override). A HOME override can
+  redirect `--session`; the cap is a budget aid, not a tamper-proof control.
 - `ara cost <slug> <transcript>...` measures the files given.
 
 The cap is per run, across sessions: the run total is the latest line for each distinct `sessions` list, added up

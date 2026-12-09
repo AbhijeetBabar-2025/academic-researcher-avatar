@@ -122,6 +122,22 @@ class CostTest(unittest.TestCase):
                     '{"sessions":["b"],"tokens":{"total":6}}\n')
         self.assertEqual([x["tokens"]["total"] for x in cost.read_lines("my-paper")], [5, 6])
 
+    def test_read_lines_non_utf8(self):
+        run.new("my-paper", {"topic": "t", "token_cap": 100000})
+        with open(os.path.join(paths.run_dir("my-paper"), "cost.jsonl"), "wb") as f:
+            f.write(b'{"sessions":["a"],"tokens":{"total":5}}\n\xff\xfe{"bad\n{"sessions":["b"],"tokens":{"total":6}}\n')
+        self.assertEqual([x["tokens"]["total"] for x in cost.read_lines("my-paper")], [5, 6])
+
+    def test_check_run_total_boundaries(self):
+        # run total = earlier lines (other sessions) + 3165 from FIXTURE; cap 10000: 7999 -> 0, 8000 -> 1, 10000 -> 2
+        for earlier, want in ((4834, 0), (4835, 1), (6835, 2)):
+            slug = "edge-%d" % earlier
+            run.new(slug, {"topic": "t", "token_cap": 10000})
+            with open(os.path.join(paths.run_dir(slug), "cost.jsonl"), "w", encoding="utf-8") as f:
+                f.write(json.dumps({"sessions": ["earlier"], "tokens": {"total": earlier}}) + "\n")
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(cost.check(slug, [FIXTURE]), want, earlier)
+
     def test_check_thresholds_across_sessions(self):
         run.new("my-paper", {"topic": "t", "token_cap": 5000})
         self.assertEqual(cost.check("my-paper", [FIXTURE]), 0)

@@ -53,7 +53,7 @@ def session_transcript(slug):
 def read_lines(slug):
     """The run's cost.jsonl lines whose tokens.total is an int, in file order; malformed lines are skipped."""
     try:
-        with open(os.path.join(paths.run_dir(slug), "cost.jsonl"), encoding="utf-8") as f:
+        with open(os.path.join(paths.run_dir(slug), "cost.jsonl"), encoding="utf-8", errors="replace") as f:
             raw = f.read().splitlines()
     except FileNotFoundError:
         return []

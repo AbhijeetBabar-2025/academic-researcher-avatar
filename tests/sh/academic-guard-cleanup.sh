@@ -35,4 +35,12 @@ expect "deny env ARA_TRANSCRIPT_DIR" deny "$(bash_call "env ARA_TRANSCRIPT_DIR=/
 expect "allow ara cost --session" allow "$(bash_call "$ARA cost s --session")"
 expect "allow reading \$ARA_TRANSCRIPT_DIR" allow "$(bash_call 'echo $ARA_TRANSCRIPT_DIR')"
 
+echo "  academic-env-override: CLAUDE_CONFIG_DIR"
+expect "deny CLAUDE_CONFIG_DIR prefix on ara cost" deny "$(bash_call "CLAUDE_CONFIG_DIR=/tmp/e $ARA cost s --session")"
+expect "deny export CLAUDE_CONFIG_DIR" deny "$(bash_call 'export CLAUDE_CONFIG_DIR=/tmp/e')"
+expect "deny env CLAUDE_CONFIG_DIR" deny "$(bash_call "env CLAUDE_CONFIG_DIR=/tmp/e $ARA cost s --session")"
+expect "deny \${CLAUDE_CONFIG_DIR:=...}" deny "$(bash_call 'echo ${CLAUDE_CONFIG_DIR:=/tmp/e}')"
+expect "allow reading \$CLAUDE_CONFIG_DIR" allow "$(bash_call 'echo $CLAUDE_CONFIG_DIR')"
+expect "allow reading \${CLAUDE_CONFIG_DIR}" allow "$(bash_call 'echo ${CLAUDE_CONFIG_DIR}')"
+
 echo; echo "academic guard clean-up passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]

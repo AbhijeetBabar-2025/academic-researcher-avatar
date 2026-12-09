@@ -36,7 +36,7 @@ Purpose: what we protect, from what, and how each protection is enforced and tes
 | Secrets read or committed | Any tool | Core guard denies `.env`/key files; no secrets needed in v1 |
 | Malicious or oversized PDF | pypdf | Size limit (50 MB), page limit, extraction in a subprocess with a timeout |
 | Supply chain | pypdf, Pandoc | Pinned pypdf version with hash; Pandoc is the user's system install; new packages need approval (guard ask) |
-| Runaway cost | Model use | Per-run token cap checked by the cost meter at stage ends |
+| Runaway cost | Model use | Per-run token cap checked by the cost meter at stage ends; `ara cost --session` reads this project's newest Claude Code transcript, and the guard denies setting `ARA_TRANSCRIPT_DIR` or `CLAUDE_CONFIG_DIR`, which would redirect it (academic-env-override). A HOME override can redirect `--session`; the cap is a budget aid, not a tamper-proof control. |
 | Detector-evasion misuse | Product scope | Not built; disclosure always on; README states it |
 | Local web app (milestone 8): CSRF, path traversal, remote access | Server | Bind 127.0.0.1 only, CSRF token, upload names sanitised and confined to the run folder, PDF type check |
 
