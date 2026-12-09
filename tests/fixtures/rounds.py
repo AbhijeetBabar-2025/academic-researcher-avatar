@@ -4,6 +4,7 @@ integrity report is written.
   decided(slug, decision, scores=None)   records the five fixture reviews (tests/fixtures/review/) and decides
   responded(slug)                        round 1 decided major, Introduction ¶2 reworded, response-1 recorded
   rereviewed(slug, decision)             records the five fixture reviews in the current round and decides
+  finalized(slug)                        responded, round 2 decided minor, then `ara integrity <slug> --final`
 """
 import contextlib
 import io
@@ -82,6 +83,14 @@ def responded(slug):
     with open(path, "w", encoding="utf-8") as f:
         json.dump({"round": 1, "entries": entries}, f, ensure_ascii=False)
     return revise.respond(slug, path)
+
+
+def finalized(slug):
+    """responded, then round 2 decided minor, then integrity gate 2 (`ara integrity <slug> --final`): gate revise
+    passes, with review-2, response-1 and delta-1 and no response-2."""
+    responded(slug)
+    rereviewed(slug, "minor")
+    _quiet("integrity", slug, "--final")
 
 
 def _stored_review(slug, role):

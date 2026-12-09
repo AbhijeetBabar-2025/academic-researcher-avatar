@@ -25,7 +25,7 @@ Your role is reviewer r1, the methods reviewer: how the evidence was found, how 
      method could find the evidence the paper needs;
    - `evidence_use`: each claim rests on the matrix rows and quotes it cites, with no stronger wording than they carry;
    - `limitations`: the paper names the limits of its evidence (abstract-only sources, small or narrow samples, gaps).
-3. Write a summary of your judgement (at most 1500 characters) and 0 to 30 comments. Each comment has:
+3. Write a summary of your judgement, at most 1,400 characters (ara refuses over 1,500), and 0 to 30 comments. Each comment has:
    - `location`: a `location` copied exactly from the packet's `paper` list, a name from `sections`, `Title`,
      `References`, `AI Use Disclosure` or `General`;
    - `severity`: `major` (the paper's conclusions or its use of evidence cannot stand without the change) or `minor`;

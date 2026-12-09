@@ -91,9 +91,9 @@ def write_snapshot(slug, n):
 
 def keep_snapshot(slug, n, want, backfill=False):
     """(path, restored) of review-n/paper.md once its sha256 is want (the round-n decision's); restored is None,
-    "missing" or "replaced". With backfill (revise start), a missing or differing copy is written from paper.md while
-    paper.md is still the decided paper: a round decided before decide kept the copy (milestone 5) needs no new
-    review. Otherwise a Problem names the copy."""
+    "missing" or "replaced". With backfill (revise start, or ara integrity --final for a round-1 accept), a missing
+    or differing copy is written from paper.md while paper.md is still the decided paper: a round decided before
+    decide kept the copy (milestone 5) needs no new review. Otherwise a Problem names the copy."""
     path = snapshot_path(slug, n)
     have = integrity._sha_file(path)
     if have == want:

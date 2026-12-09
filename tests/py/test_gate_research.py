@@ -37,10 +37,12 @@ def _sha(path):
 
 
 def approve(d, name, by="human", **over):
-    """Write approvals/<name>.json the way stage.sh does, with every hash right (tests forge it directly)."""
+    """Write approvals/<name>.json the way stage.sh does, with every hash right (tests forge it directly); a missing
+    input is recorded as "", as stage.sh records it."""
     data = {"stage": name, "approved_by": by, "ts": "2026-01-01T00:00:00Z", "note": "",
             "run_sha256": _sha(os.path.join(d, "run.json")),
-            "inputs": {n: _sha(os.path.join(d, n)) for n in run.APPROVAL_INPUTS[name]}}
+            "inputs": {n: _sha(os.path.join(d, n)) if os.path.isfile(os.path.join(d, n)) else ""
+                       for n in run.APPROVAL_INPUTS[name]}}
     data.update(over)
     with open(os.path.join(d, "approvals", name + ".json"), "w", encoding="utf-8") as f:
         json.dump(data, f)

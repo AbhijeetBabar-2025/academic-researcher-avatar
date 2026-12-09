@@ -6,7 +6,9 @@ can carry numbers (1,200 and 47%), an inline quotation across a line break, a na
 
   make_golden()   builds it in the current ARA_WORKSPACE (its draft gate passes) and returns the run folder
   golden_text()   paper.md text (with References when refs is given)
+  write_raw()     a raw/<name>.json search file; method.facts needs one per screened query id
 """
+import json
 import os
 
 from ara import library, paths
@@ -14,6 +16,7 @@ from tests.fixtures.draft import SECTIONS, draft_text, record_all, refs_paper, w
 from tests.py.test_gate_plan import OUTLINE
 from tests.py.test_gate_research import ABS_A, ABS_B, approve, make_run, write_csv
 
+WINDOW = ["from_publication_date:2015-01-01", "to_publication_date:2024-12-31"]
 NUMBERS = "In a sample of 1,200 employees, 47% preferred hybrid work"
 GAP_CLAIM = "- Long-term effects are unknown [MATERIAL GAP: no longitudinal studies of remote newcomers]\n"
 GOLDEN_OUTLINE = OUTLINE.replace(GAP_CLAIM, "").replace(
@@ -37,6 +40,14 @@ QUOTES = [
 
 def golden_text(refs=""):
     return draft_text(refs=refs, sections=GOLDEN_SECTIONS)
+
+
+def write_raw(d, name, query, window=WINDOW, source="OpenAlex"):
+    """A raw search file as `ara search --run` writes it (cli.cmd_search, openalex.search filters)."""
+    filters = ["type:article", "has_doi:true", "title_and_abstract.search:" + query] + list(window)
+    with open(os.path.join(d, "raw", name + ".json"), "w", encoding="utf-8") as f:
+        json.dump({"source": source, "query": query, "filters": filters, "retrieved": "2026-01-01",
+                   "total_matches": 3, "results": []}, f)
 
 
 def make_golden(slug="my-paper"):

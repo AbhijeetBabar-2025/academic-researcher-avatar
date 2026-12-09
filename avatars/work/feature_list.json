@@ -247,11 +247,27 @@
     },
     {
       "id": "ara-7",
-      "behavior": "Step 7: Finalize: Pandoc DOCX (APA reference doc), disclosure, process record; examples/ from an open-access run. Done when: Golden DOCX checks; examples published locally.",
+      "behavior": "Step 7: Finalize: Pandoc DOCX (APA reference doc), disclosure, process record. Done when: Golden DOCX checks; real run exported.",
       "depends_on": "6",
       "verification": "bash tests/steps/ara-7.sh && make check",
-      "state": "not_started",
-      "evidence": []
+      "state": "passing",
+      "evidence": [
+        {
+          "at": "2026-12-09T06:14:14Z",
+          "commit": "0af0890+uncommitted",
+          "command": "bash tests/steps/ara-7.sh && make check",
+          "output": "COST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 100,000 tokens (3%).\nCOST: 3,165 / 3,500 tokens (90%). Finish the current step or checkpoint progress.\nCOST: 3,165 / 3,000 tokens (105%). Cap reached: checkpoint progress and stop.\n1MB check: 0.11s"
+        }
+      ]
+    },
+    {
+      "id": "ara-7e",
+      "behavior": "Step 7.E: examples/ from an open-access run (topic chosen by the user; CC BY sources only; live run with token use). Done when: Examples published locally.",
+      "depends_on": "7",
+      "verification": "bash tests/steps/ara-7e.sh && make check",
+      "state": "blocked",
+      "evidence": [],
+      "blocked_reason": "Needs the user: choose the open-access topic and approve the token use"
     },
     {
       "id": "ara-7r",

@@ -23,7 +23,7 @@ round-1 comment.
    - otherwise `accept`.
 3. Choose the decision. You may choose the floor or anything stricter, never anything lighter. `reject` is allowed only
    when the floor is `major`: choose it only when the reviews show the paper cannot be revised into a sound one.
-4. Write the rationale (at most 3000 characters): the decision, the floor and why, and the comments the decision rests
+4. Write the rationale, at most 2,800 characters (ara refuses over 3,000): the decision, the floor and why, and the comments the decision rests
    on. When the decision is not `accept`, name at least one comment id exactly as it appears in this round's reviews
    (for example `r1-2`); name every major comment the revision must answer.
 

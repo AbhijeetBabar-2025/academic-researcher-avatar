@@ -16,7 +16,8 @@
   screen <slug> import <file.csv> [--override]   batch decisions (id or doi, decision, reason, note); all or nothing
   screen <slug> list [--undecided|--include|--exclude] [--json]
   quotes check <slug>
-  gate <name> <slug>
+  gate <name> <slug>      gate finalize <slug> --exported   (after ara export: export.json matches the outputs)
+  export <slug>           after the user's finalize approval: paper-final.md, paper.docx, process-record.md, export.json
   integrity <slug>        the nine integrity checks of paper.md; writes integrity-1.json/.md (exit 1 on FAIL)
   integrity <slug> --final   integrity gate 2 after the final decision: integrity-2.json/.md with regressions
   integrity pairs <slug>  JSON of each linked paragraph and its quotes (what the integrity-checker reads)
@@ -39,7 +40,7 @@ import re
 import shlex
 import sys
 
-from ara import apa, citecheck, cli_revise, corpus, cost, decision, evidence, gate2, gates, integrity, library, method, outline, paper, paths, provenance, review, run, screening, verify_live
+from ara import apa, citecheck, cli_export, cli_revise, corpus, cost, decision, evidence, finalize, gate2, gates, integrity, library, method, outline, paper, paths, provenance, review, run, screening, verify_live
 from ara.adapters import http, openalex
 from ara.util import Problem, report
 
@@ -124,16 +125,17 @@ def cmd_refs(args):
     if not dois:
         raise Problem("run %s has no included papers" % args.slug, "references are generated from the included rows of screening.csv",
                       "screen the papers, then run: python3 -m ara prisma %s" % args.slug)
-    sfx = _suffixes(args.slug)
     if args.paper:
-        cited = paper.cited_dois(args.slug)
-        if not cited:
+        records = paper.reference_records(args.slug)
+        if not records:
             raise Problem("paper.md of %s cites no included paper" % args.slug,
                           "--paper lists the papers cited in the prose of paper.md, and found none",
                           "cite included papers as (Author, Year) in paper.md, then run this again")
-        dois = cited
-    for r in library.lookup(library.load(), dois):
-        print(apa.reference(r, sfx.get(r["doi"], "")))
+    else:
+        sfx = _suffixes(args.slug)
+        records = [(r, sfx.get(r["doi"], "")) for r in library.lookup(library.load(), dois)]
+    for r, suffix in records:
+        print(apa.reference(r, suffix))
     return 0
 
 
@@ -310,10 +312,12 @@ def cmd_gate(args):
     if args.name not in gates.gate_names():
         print("unknown gate %r; valid gates: %s" % (args.name, ", ".join(gates.gate_names())), file=sys.stderr)
         return 2
+    if args.exported:
+        return cli_export.cmd_gate_exported(args)
     problems = gates.run_gate(args.name, args.slug)
     for p in problems:
         report(p)
-    warnings = {"plan": gates.plan_warnings, "draft": gates.draft_warnings}.get(args.name)
+    warnings = {"plan": gates.plan_warnings, "draft": gates.draft_warnings, "finalize": finalize.warnings}.get(args.name)
     if warnings:
         for line in warnings(args.slug):
             print(line, file=sys.stderr)
@@ -517,6 +521,7 @@ def main(argv=None):
     g = sub.add_parser("gate")
     g.add_argument("name")
     g.add_argument("slug")
+    g.add_argument("--exported", action="store_true")
     it = sub.add_parser("integrity", usage="ara integrity <slug> [--final] | pairs <slug> | notes <slug> <file>")
     it.add_argument("words", nargs="+", metavar="args")
     it.add_argument("--final", action="store_true")
@@ -536,6 +541,7 @@ def main(argv=None):
     rd.add_argument("slug")
     rd.add_argument("file")
     cli_revise.add_parsers(sub)
+    cli_export.add_parsers(sub)
     sub.add_parser("recheck").add_argument("slug")
     sub.add_parser("method").add_argument("slug")
     c = sub.add_parser("cost")
@@ -558,7 +564,7 @@ def main(argv=None):
     try:
         return {"search": cmd_search, "prisma": cmd_prisma, "refs": cmd_refs, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
                 "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "template": cmd_template, "draft": cmd_draft, "corpus": cmd_corpus, "screen": cmd_screen, "quotes": cmd_quotes, "gate": cmd_gate,
-                "integrity": cmd_integrity, "review": cmd_review, "revise": cli_revise.cmd_revise, "recheck": cmd_recheck, "cost": cmd_cost,
+                "integrity": cmd_integrity, "review": cmd_review, "revise": cli_revise.cmd_revise, "export": cli_export.cmd_export, "recheck": cmd_recheck, "cost": cmd_cost,
                 "method": lambda a: method.print_paragraph(a.slug)}[args.cmd](args)
     except Problem as p:
         report(p)

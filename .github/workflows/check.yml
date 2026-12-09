@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   check:
-    timeout-minutes: 10
+    timeout-minutes: 15
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -40,11 +40,22 @@ jobs:
             fi
           fi
           command -v python3 >/dev/null 2>&1 || { echo "python3 is missing on this runner" >&2; exit 1; }
+      - name: Install Pandoc (the DOCX checks need it)
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            sudo apt-get update && sudo apt-get install -y pandoc
+          else
+            brew install pandoc
+          fi
+          pandoc --version | head -1
       - name: Install pinned Python dependencies
         run: |
           python3 -m venv .venv
           .venv/bin/pip install --require-hashes -r requirements.txt
       - name: Run lint and tests
-        # A step timeout fails the step and keeps its log; a job timeout cancels the job and the log is lost.
-        timeout-minutes: 8
+        # A step timeout fails the step and keeps its log; a job timeout cancels the job and the log is lost. The step
+        # limit sits just under the job's 15 minutes, so a slow make check (Pandoc, the golden run) still keeps its log.
+        timeout-minutes: 14
+        env:
+          ARA_REQUIRE_PANDOC: "1"
         run: make check

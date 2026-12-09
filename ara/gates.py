@@ -157,7 +157,8 @@ def reject_fixtures():
     return strict() or not http.fixture_mode()
 
 
-_LABEL = {"research-plan": "research plan", "research": "research stage", "plan": "plan stage"}
+_LABEL = {"research-plan": "research plan", "research": "research stage", "plan": "plan stage",
+          "finalize": "finalize stage"}
 
 
 def _approval_problem(slug, d, name="research-plan"):
@@ -842,8 +843,15 @@ def gate_revise(slug):
     return gate2.gate_revise(slug)
 
 
+def gate_finalize(slug):
+    """gate revise, no visible gap tag and a valid title page (the body is in ara/finalize.py)."""
+    from ara import finalize  # finalize imports this module
+    return finalize.gate_finalize(slug)
+
+
 _BUILT = {"intake": gate_intake, "research-plan": gate_research_plan, "research": gate_research, "plan": gate_plan,
-          "draft": gate_draft, "integrity": gate_integrity, "review": gate_review, "revise": gate_revise}
+          "draft": gate_draft, "integrity": gate_integrity, "review": gate_review, "revise": gate_revise,
+          "finalize": gate_finalize}
 
 
 def run_gate(stage, slug):

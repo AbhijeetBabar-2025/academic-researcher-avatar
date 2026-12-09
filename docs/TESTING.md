@@ -8,11 +8,12 @@ Purpose: how we prove the harness works, the exact commands, and what must pass 
 | Unit | `ara/` modules: APA formatting, screening counts, quote matching, integrity checks, schemas | `python3 -m unittest` | `make test-py` | 0 / none (fixtures) |
 | Behaviour | Guard rules (must-block and must-allow), stage gates, `stage.sh`, verify-feature, Stop gate | bash runners | `make test-sh` | 0 / none |
 | Harness core | Template's own suite | `tests/run.sh` | `make test-core` | 0 / none |
-| Golden run | A complete fixture run passes every gate; each mutation fails the right gate | bash + python | `make golden` | 0 / none |
+| Golden run | A complete fixture run, intake to export, passes every gate; each mutation fails the right check | `python3 -m unittest` | `make golden` | 0 / none |
 | Live smoke | One headless session per milestone: guard blocks a forbidden action; a stage completes | `claude -p` (Haiku) | `make live-check` (opt-in) | small / yes |
 | Evals | Quality vs plain Claude (and ARS for the benchmark) | `claude plugin eval` + benchmark protocol | `make eval` (opt-in, cost cap) | yes / yes |
 
-`make check` = lint + test-py + test-sh + test-core + golden. CI runs `make check` on ubuntu and macos.
+`make check` = lint + validate + test-core + test-sh + test-py; test-py runs the golden run, so it runs once.
+CI runs `make check` on ubuntu and macos.
 
 ## Critical flows (from PRD acceptance criteria)
 | # | Flow | Test |
@@ -38,6 +39,16 @@ Purpose: how we prove the harness works, the exact commands, and what must pass 
   editor agents have exactly `tools: Read` and read the packet at the path they are given (`tests/steps/ara-5.sh`),
   and in round 2 the reviewers judge the packet's `previous` and the editor reads `response-1.md` (`tests/steps/ara-6.sh`).
 
+## Golden path
+`tests/fixtures/golden_run.py` `make_exported` builds a run on the fixture topic with `ARA_FIXTURES` set and no tokens:
+intake, research and plan with their approvals, the draft, `ara cost` on `tests/fixtures/transcript.jsonl`, integrity
+gate 1, round 1 decided major and response-1, the round-2 packet, round 2 decided minor, one wording-only pass (F2),
+`ara integrity --final`, gate revise, `title-page.json`, the finalize approval and `ara export`. Each stage feature is
+marked passing through `scripts/verify-feature.sh`, as a real run marks it. `tests/py/test_golden_run.py` checks every
+ARCHITECTURE §8 artifact, that every gate and `ara gate finalize --exported` pass, the process record and the DOCX
+(Pandoc only), and that each mutation fails the right check: a word in a quote, a typed reference line, an edited
+process record. `urllib.request.urlopen` fails the test if it is called. `make golden` runs it alone.
+
 ## Mutation checks
 For every gate and guard rule: a scripted mutation (remove the rule, break the check) must make at least one
 test fail. `make mutate` runs them in a temporary copy; required before each release.
@@ -56,7 +67,7 @@ percentage target.
 `make check` on ubuntu-latest and macos-latest; workflow permissions read-only; no secrets.
 
 ## Test data and environments
-- `tests/fixtures/` (API responses, text PDFs with known content), `tests/golden-run/` (complete run).
+- `tests/fixtures/` (API responses, text PDFs with known content) and `tests/fixtures/golden_run.py` (complete run).
 - Live checks use a throwaway copy of the repo and a temporary workspace; never the user's workspace.
 
 ## Decisions & rationale

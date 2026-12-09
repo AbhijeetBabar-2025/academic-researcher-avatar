@@ -28,7 +28,7 @@ evidence that the paper does not consider. Be hard but honest: argue from the pa
      more than the evidence carries);
    - `alternative_explanations`: it considers other explanations for the findings (confounds, selection, reverse
      causation, publication bias) and says why its reading still holds.
-3. Write a summary of your judgement (at most 1500 characters) and 0 to 30 comments. Each comment has:
+3. Write a summary of your judgement, at most 1,400 characters (ara refuses over 1,500), and 0 to 30 comments. Each comment has:
    - `location`: a `location` copied exactly from the packet's `paper` list, a name from `sections`, `Title`,
      `References`, `AI Use Disclosure` or `General`;
    - `severity`: `major` (the paper's conclusions or its use of evidence cannot stand without the change) or `minor`;
