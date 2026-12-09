@@ -254,9 +254,16 @@ for C in 'tar -cf /tmp/b.tar workspace/runs/x' \
   expect "allow $C" allow "$(bash_call "$C")"
 done
 echo "  academic-run-dir-shell: boundary and mv into a run (G2)"
-for C in 'rm -r /tmp/test-runs' 'rm -r /tmp/my-workspace' 'mv notes.txt old-runs' 'mv notes.txt workspace/runs/x/' \
-  'mv notes.txt workspace/runs/x' 'mv a.md b.md workspace/runs/x/'; do
+for C in 'rm -r /tmp/test-runs' 'rm -r /tmp/my-workspace' 'mv notes.txt old-runs' 'rm -r myruns/x' \
+  'mv notes.txt myruns/x' 'cp notes.txt workspace/runs/x/'; do
   expect "allow $C" allow "$(bash_call "$C")"
+done
+echo "  academic-run-dir-shell: fix round 1, mv naming a run folder in any position (F4)"
+for C in 'gmv --target /tmp workspace/runs/x' 'mv --t=/tmp workspace/runs/x' 'mv --target-dir=/tmp workspace' \
+  'mv --no-t -b /tmp/fake workspace/runs/x' 'mv -b /tmp/x workspace/runs/' 'mv /tmp/forged workspace/runs/' \
+  'mv /tmp/d workspace/runs' 'mv /tmp/x workspace' 'mv /tmp/new.json workspace/runs/x/' \
+  'mv notes.txt workspace/runs/x/' 'mv notes.txt workspace/runs/x' 'mv a.md b.md workspace/runs/x/'; do
+  expect "deny $C" deny "$(bash_call "$C")"
 done
 for C in 'mv -t /tmp workspace/runs/x' 'mv --target-directory=/tmp workspace/runs/x' 'mv -ft /tmp workspace/runs/x' \
   'mv workspace/runs/x/ ..' 'mv workspace/runs/x workspace/runs/y/' 'gmv workspace/runs/x /tmp' \
