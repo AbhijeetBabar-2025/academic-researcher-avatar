@@ -155,4 +155,23 @@ expect "allow /bin/ls of a run folder" allow "$(bash_call '/bin/ls workspace/run
 expect "allow grep -c ex run.json" allow "$(bash_call "grep -c ex $RJ")"
 expect "allow /usr/bin/grep -c ex run.json" allow "$(bash_call "/usr/bin/grep -c ex $RJ")"
 
+echo "  academic-cost-write/-shell: cost.jsonl (final review Important 1)"
+CJ="workspace/runs/x/cost.jsonl"
+expect "deny Write cost.jsonl" deny "$(file_call Write "$W/runs/x/cost.jsonl")"
+expect "deny Edit cost.jsonl" deny "$(file_call Edit "$W/runs/x/cost.jsonl")"
+expect "deny Write runs/x/cost.jsonl (relative)" deny "$(file_call Write "$CJ")"
+expect "deny rm cost.jsonl" deny "$(bash_call "rm $CJ")"
+expect "deny truncate -s0 cost.jsonl" deny "$(bash_call "truncate -s0 $CJ")"
+expect "deny : > cost.jsonl" deny "$(bash_call ": > $CJ")"
+expect "deny echo {} >> cost.jsonl" deny "$(bash_call "echo {} >> $CJ")"
+expect "deny sed -i cost.jsonl" deny "$(bash_call "sed -i '' '\$d' $CJ")"
+expect "deny cp over cost.jsonl" deny "$(bash_call "cp /tmp/c $CJ")"
+expect "deny /bin/rm cost.jsonl" deny "$(bash_call "/bin/rm $CJ")"
+expect "deny 'vim' -c wq cost.jsonl" deny "$(bash_call "'vim' -c wq $CJ")"
+expect "allow ara cost --session" allow "$(bash_call "$ARA cost x --session")"
+expect "allow ara cost with a fixture transcript" allow "$(bash_call "$ARA cost x tests/fixtures/transcript.jsonl")"
+expect "allow cat cost.jsonl" allow "$(bash_call "cat $CJ")"
+expect "allow jq . cost.jsonl" allow "$(bash_call "jq . $CJ")"
+expect "allow wc -l cost.jsonl" allow "$(bash_call "wc -l $CJ")"
+
 echo; echo "academic guard clean-up passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]

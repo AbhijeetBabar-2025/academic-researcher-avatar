@@ -733,6 +733,12 @@ prints `COST: <run total> / <token_cap> tokens (<pct>%). This session: <this lin
 `token_cap`, 1 from 80%, 2 at the cap. Explicit transcript lists that overlap a session are counted twice: the total
 overcounts, so the meter stops early, never late.
 
+The file is write-protected: the guard denies Write/Edit of `runs/*/cost.jsonl` (academic-cost-write) and shell writes,
+truncation and deletes of it (academic-cost-shell); only a single bare `python3 -m ara` command appends. Residuals: a
+HOME override can redirect `--session`, and `ara cost <slug> <transcript>` with an explicit path accepts any file the
+agent names, so a fabricated transcript (for example one reusing the real session id, whose line then becomes that
+session's latest) can lower the run total. The run total is a budget aid, not a tamper-proof control.
+
 ## 2. Conventions
 - IDs: DOI for sources (lowercase), `Qn` for quotes, slug for runs. Timestamps ISO 8601 UTC.
 - JSON with 2-space indent and a trailing newline; CSV with a header row, UTF-8, RFC 4180 quoting.

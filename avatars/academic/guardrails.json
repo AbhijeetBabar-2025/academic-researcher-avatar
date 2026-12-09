@@ -223,6 +223,23 @@
       "fix": "Create runs with: python3 -m ara run new <slug> --topic <topic>. Reading with cat or jq is fine; ask the user to change settings."
     },
     {
+      "id": "academic-cost-write",
+      "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
+      "match": "(?i)(?:^|/)runs/[^/]+/cost\\.jsonl",
+      "what": "Editing cost.jsonl by hand blocked",
+      "why": "cost.jsonl is the run's token record: the cap and the process record's Model use add up its history, so a hand edit could lower both.",
+      "fix": "Measure with: python3 -m ara cost <slug> --session. Reading with cat or jq is fine."
+    },
+    {
+      "id": "academic-cost-shell",
+      "tool": "^Bash$",
+      "field": "plain",
+      "match": "^(?!\\s*python3?\\s+-m\\s*ara\\s[^;&|\\n\\r`$<>()]*(?:\\s2>&1)?\\s*\\z)(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|(?:^|[\\n;&|(]|\\$\\(|\\b(?:xargs|env|command|exec|nohup|time)\\s)\\s*(?:[^\\s;&|<>()]*/)?(?:(?:sponge|ex)(?![\\w./-])|n?vim?(?![\\w./-])[^;&|\\n]*\\s(?:-[A-Za-z]*[cesES]|--cmd\\b|\\+))|\\bgit\\s+(?:checkout|restore)\\b|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\bpython3?\\b|\\bperl\\b|\\bnode\\b|\\bruby\\b))(?=[\\s\\S]*(?i:runs\\b|workspace))[\\s\\S]*(?<![\\w.-])(?i:cost\\.jsonl)",
+      "what": "Shell write to cost.jsonl blocked",
+      "why": "Only a single bare python3 -m ara command may write cost.jsonl; a shell edit, truncation or delete could lower the run total the token cap and the process record rely on. Editors that write in place (sponge, ex, and vi, vim or nvim run with a command option) and git checkout or restore count as writers too.",
+      "fix": "Measure with: python3 -m ara cost <slug> --session. Reading with cat, jq or wc is fine."
+    },
+    {
       "id": "academic-run-dir-shell",
       "tool": "^Bash$",
       "field": "plain",
