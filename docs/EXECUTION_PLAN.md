@@ -27,7 +27,8 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
 | 4 | Integrity gate 1: deterministic checks + integrity-checker sub-agent + report | ENG | 3 | Golden run passes; all mutations fail |
 | 5 | Review: 5 reviewer sub-agents + editor, JSON schema, decision rules | ENG | 4 | Schema tests; real run produces review-1 |
 | 6 | Revise: response, delta, re-review, loop cap, freeze, integrity gate 2 | ENG | 5 | Loop-cap and freeze tests; real run |
-| 7 | Finalize: Pandoc DOCX (APA reference doc), disclosure, process record; examples/ from an open-access run | ENG | 6 | Golden DOCX checks; examples published locally |
+| 7 | Finalize: Pandoc DOCX (APA reference doc), disclosure, process record | ENG | 6 | Golden DOCX checks; real run exported |
+| 7.E | examples/ from an open-access run (topic chosen by the user; CC BY sources only; live run with token use) | ENG | 7 | Examples published locally |
 | 7.R | v0.1.0 release: benchmark run, README claims backed by results | PM/ENG | 7 | User approves push and publish |
 | 7.M | Multi-avatar shell: one shared runner and job model in which the academic avatar and other avatars live and run; avatar packaging and install. Own blueprint round first (scope; what moves to avatar-harness-skills, what stays here) | PM/ENG | 7 | A second avatar runs end to end in the shell; academic run unchanged; `make check` green |
 | 8 | Local web app (own DESIGN_SYSTEM pass first), built on the 7.M shell so it can drive any avatar | ENG/DESIGN | 7.R, 7.M | Smoke script on localhost |
@@ -102,6 +103,15 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
   `verify-feature.sh`. Notes: `docs/notes/real-run-6.md`. Open follow-ups: round-2 minor comments carried to
   finalize; length margins in the agent files; quote normaliser and line-break hyphens; live dispatch of the
   Read-only agent types
+- [x] Step 7 (finalize) done (2026-12-09): Pandoc adapter (2.9+) and reproducible APA reference document, `ara gate
+  finalize` (approval inputs incl. revise outputs and optional files, title-page.json), `ara export` (paper-final.md,
+  paper.docx, process-record.md, export.json written last; Markdown only without Pandoc), `ara gate finalize
+  --exported` (manifest check, pinned by `ara run repin`), process record for a supervisor, golden run intake → export
+  with three mutation checks (`make golden`), export guard rules (converters denied), /paper finalize rows, agent length
+  margins. Real run remote-work-wellbeing: one wording pass under the freeze (27 of 38 round-2 comments changed, both
+  majors), integrity gate 2 PASS, finalize approved by the user in their own terminal (references rechecked), exported
+  as DOCX with Pandoc 3.14 and placeholder title page; user checked the DOCX in Word. Examples split to Step 7.E.
+  ara-7 passed via `verify-feature.sh`. Notes: `docs/notes/real-run-7.md`
 
 ## 4. Stage gates
 | Before | Must be true |
