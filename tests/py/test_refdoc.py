@@ -7,7 +7,7 @@ import zipfile
 
 from ara import refdoc
 from ara.adapters import pandoc
-from tests.fixtures.docx import minimal_reference_docx, needs_pandoc, paragraphs, part
+from tests.fixtures.docx import minimal_reference_docx, needs_pandoc, pandoc31_reference_docx, paragraphs, part
 
 
 def committed():
@@ -31,6 +31,12 @@ class RefdocTest(unittest.TestCase):
     def test_build_on_minimal_docx(self):
         src = minimal_reference_docx()
         self.assertNotEqual(refdoc.key_values(src), refdoc.EXPECTED)
+        self.assertEqual(refdoc.key_values(refdoc.build(src)), refdoc.EXPECTED)
+
+    def test_build_on_pandoc31_shape_drops_the_title_colour(self):
+        # Pandoc 3.1's default Title is coloured 345A8A (accent1); APA titles are black
+        src = pandoc31_reference_docx()
+        self.assertEqual(refdoc.key_values(src)["title"].get("color"), "345A8A")
         self.assertEqual(refdoc.key_values(refdoc.build(src)), refdoc.EXPECTED)
 
     def test_build_keeps_parts_and_prefixes(self):

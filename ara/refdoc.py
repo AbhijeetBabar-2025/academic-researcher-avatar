@@ -145,6 +145,7 @@ def _edit_styles(root):
          after=EXPECTED["title"]["after"])
     _set(_child(_child(title, "pPr"), "jc"), val=EXPECTED["title"]["jc"])
     _turn(_child(title, "rPr"), "b", EXPECTED["title"]["b"])
+    _turn(_child(title, "rPr"), "color", False)  # Pandoc 3.1 colours the Title 345A8A; APA titles are black
 
     for sid, first in EXPECTED["first_line"].items():
         _set(_child(_child(styles[sid], "pPr"), "ind"), firstLine=first)

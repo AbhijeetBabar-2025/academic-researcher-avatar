@@ -82,10 +82,10 @@ def _style(sid, name, ppr="", rpr="", extra=""):
             '</w:style>' % (sid, name, extra, ppr, rpr))
 
 
-def minimal_reference_docx():
+def minimal_reference_docx(title_rpr=_THEME + '<w:sz w:val="56" /><w:szCs w:val="56" />', heading_color="0F4761"):
     """A small docx shaped like Pandoc's default reference.docx: its style ids, theme fonts, colours and sizes."""
-    heading = ('<w:spacing w:before="360" w:after="80" />', _THEME + '<w:color w:val="0F4761" /><w:sz w:val="32" />'
-               '<w:szCs w:val="32" />')
+    heading = ('<w:spacing w:before="360" w:after="80" />', _THEME + '<w:color w:val="%s" /><w:sz w:val="32" />'
+               '<w:szCs w:val="32" />' % heading_color)
     styles = ('<?xml version="1.0" encoding="UTF-8"?><w:styles xmlns:w="%s">'
               '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi" />'
               '<w:sz w:val="22" /><w:szCs w:val="22" /></w:rPr></w:rPrDefault>'
@@ -94,8 +94,7 @@ def minimal_reference_docx():
               + _style("BodyText", "Body Text", '<w:spacing w:before="180" w:after="180" />')
               + _style("FirstParagraph", "First Paragraph", extra='<w:basedOn w:val="BodyText" />')
               + _style("Compact", "Compact", '<w:spacing w:before="36" w:after="36" />')
-              + _style("Title", "Title", '<w:spacing w:after="80" w:line="240" w:lineRule="auto" />',
-                       _THEME + '<w:sz w:val="56" /><w:szCs w:val="56" />')
+              + _style("Title", "Title", '<w:spacing w:after="80" w:line="240" w:lineRule="auto" />', title_rpr)
               + _style("Heading1", "heading 1", *heading)
               + _style("Heading2", "heading 2", *heading)
               + _style("Heading3", "heading 3", *heading)
@@ -109,3 +108,10 @@ def minimal_reference_docx():
                            ("word/_rels/document.xml.rels", _DOC_RELS), ("word/styles.xml", styles)):
             z.writestr(name, text)
     return buf.getvalue()
+
+
+def pandoc31_reference_docx():
+    """minimal_reference_docx with the styles of Pandoc 3.1's default reference.docx: a bold, theme-coloured Title."""
+    return minimal_reference_docx(_THEME + '<w:b /><w:bCs /><w:color w:val="345A8A" w:themeColor="accent1" '
+                                  'w:themeShade="B5" /><w:sz w:val="36" /><w:szCs w:val="36" />',
+                                  heading_color='4F81BD" w:themeColor="accent1')
