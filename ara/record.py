@@ -319,7 +319,8 @@ def render(slug, exported_as):
                _text(slug), _text(m["topic"]), _text(m["paper_type"].replace("-", " ")),
                "approved for export at %s" % _when(final.get("ts")) if final else "not approved for export"), ""]
     for part in (_stages(slug, approvals), _approval_rows(approvals), _integrity(slug), _review(rounds),
-                 _revisions(slug, rounds), _answered(slug), _unanswered(slug), _who(slug), _read(slug), _cost(slug, m["token_cap"])):
+                 _revisions(slug, rounds), _answered(slug), _unanswered(slug), _who(slug), _read(slug),
+                 _cost(slug, m["token_cap"])):
         out += part + ([""] if part[-1] else [])
     out += ["## AI use disclosure", ""] + (disclosure_block(statement) if statement else [
         "No disclosure statement is recorded: AI drafting was off for this run."]) + [""]
