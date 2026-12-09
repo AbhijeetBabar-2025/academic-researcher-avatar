@@ -272,17 +272,20 @@ def status(slug):
         if not approved(slug, name):
             lines.append("  approval %-14s waiting" % name)
             continue
+        sha = None
         try:
-            with open(os.path.join(d, "approvals", name + ".json"), encoding="utf-8") as f:
-                data = json.load(f)
+            with open(os.path.join(d, "approvals", name + ".json"), "rb") as f:
+                raw = f.read()  # one read: shown, and hashed for the ledger, from the same bytes
+            sha = hashlib.sha256(raw).hexdigest()
+            data = json.loads(raw.decode("utf-8"))
             stale = stale_inputs(slug, name, data)
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             data, stale = None, None
         ts = data.get("ts") if isinstance(data, dict) else None
         when = ts if isinstance(ts, str) and _APPROVAL_TS.fullmatch(ts) else "an unknown time"
-        if stale == [] and not ledger.recorded(slug, name):
-            lines.append("  approval %-14s given at %s, not in the approval ledger: ask the user to run: bash "
-                         "scripts/stage.sh adopt %s" % (name, when, slug))
+        p = ledger.problem(slug, name, sha) if stale == [] else None
+        if p:
+            lines.append("  approval %-14s given at %s, %s; fix: %s" % (name, when, p.what, p.fix))
         elif stale == []:
             lines.append("  approval %-14s given at %s" % (name, when))
         else:

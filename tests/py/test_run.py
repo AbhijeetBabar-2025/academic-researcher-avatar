@@ -9,7 +9,7 @@ import io
 
 from ara import cli, paths, run
 from ara.util import Problem
-from tests.fixtures.ledger import record
+from tests.fixtures.ledger import record, swapped_open
 
 
 class RunTest(unittest.TestCase):
@@ -202,12 +202,33 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(d, "approvals", "research-plan.json"), "w", encoding="utf-8") as f:
             json.dump({"stage": "research-plan", "approved_by": "human", "ts": "2026-12-07T21:24:42Z",
                        "inputs": inputs}, f)
-        line = [l for l in run.status("my-paper") if "approval research-plan" in l][0]
-        self.assertEqual(line, "  approval research-plan  given at 2026-12-07T21:24:42Z, not in the approval ledger: "
-                               "ask the user to run: bash scripts/stage.sh adopt my-paper")
+        line = self.status_line("research-plan")
+        self.assertTrue(line.startswith("  approval research-plan  given at 2026-12-07T21:24:42Z, the research-plan "
+                                        "approval of my-paper is not in the approval ledger; fix: "), line)
+        self.assertIn("bash scripts/stage.sh adopt my-paper", line)
         record("my-paper", "research-plan")
-        line = [l for l in run.status("my-paper") if "approval research-plan" in l][0]
-        self.assertEqual(line, "  approval research-plan  given at 2026-12-07T21:24:42Z")
+        self.assertEqual(self.status_line("research-plan"), "  approval research-plan  given at 2026-12-07T21:24:42Z")
+        # bytes changed since the user gave it: the line says so, not only "adopt"
+        path = os.path.join(d, "approvals", "research-plan.json")
+        with open(path, "rb") as f:
+            genuine = f.read()
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        line = self.status_line("research-plan")
+        self.assertIn("the research-plan approval of my-paper differs from the one the user gave; fix: ", line)
+        self.assertNotIn("not in the approval ledger", line)
+        # one read: a forged approval seen by status, the recorded bytes on disk for the ledger's read
+        with open(path, "rb") as f:
+            forged = f.read()
+        with open(path, "wb") as f:
+            f.write(genuine)
+        with swapped_open(run, path, forged):
+            self.assertIn("differs from the one the user gave", self.status_line("research-plan"))
+
+    def status_line(self, name):
+        return [l for l in run.status("my-paper") if "approval %s " % name in l][0]
 
     def test_status_approval_without_a_time(self):
         d = run.new("my-paper", self.intake())

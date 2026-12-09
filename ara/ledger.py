@@ -79,8 +79,9 @@ def _differs(slug, name, why):
     return Problem("the %s approval of %s differs from the one the user gave" % (name, slug), why, _fix(slug, name))
 
 
-def problem(slug, name):
-    """None when approvals/<name>.json of slug matches its ledger entry (L4), else the Problem (L5)."""
+def problem(slug, name, sha=None):
+    """None when approvals/<name>.json of slug matches its ledger entry (L4), else the Problem (L5). A caller that
+    parsed the approval passes sha, the sha-256 of the very bytes it parsed, so no second read can differ."""
     try:
         entry = entry_path(slug, name)
     except Problem as p:
@@ -113,7 +114,7 @@ def problem(slug, name):
         if data.get(field) != want[field]:
             return _differs(slug, name, "the approval ledger (%s) records %s %r, not %r"
                             % (entry, field, data.get(field), want[field]))
-    now = file_sha(os.path.join(paths.run_dir(slug), "approvals", name + ".json"))
+    now = sha if sha is not None else file_sha(os.path.join(paths.run_dir(slug), "approvals", name + ".json"))
     if now is None:
         return _differs(slug, name, "approvals/%s.json cannot be read, so its sha-256 cannot be checked against the "
                                     "approval ledger (%s)" % (name, entry))
@@ -123,5 +124,5 @@ def problem(slug, name):
     return None
 
 
-def recorded(slug, name):
-    return problem(slug, name) is None
+def recorded(slug, name, sha=None):
+    return problem(slug, name, sha) is None

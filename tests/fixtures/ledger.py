@@ -21,3 +21,17 @@ def record(slug, name):
              "workspace": ledger.workspace_real()}
     util.write_atomic(path, json.dumps(entry) + "\n", "the ledger entry of %s %s" % (slug, name))
     return path
+
+
+def swapped_open(module, path, data):
+    """Patch `open` in module only: reading `path` there gives the bytes `data`, while every other reader (the
+    ledger's own read included) still finds the file on disk. Models a file swapped between a check and its use."""
+    import builtins
+    import io
+    from unittest import mock
+
+    def fake(file, mode="r", *args, **kwargs):
+        if isinstance(file, str) and os.path.abspath(file) == os.path.abspath(path):
+            return io.BytesIO(data) if "b" in mode else io.StringIO(data.decode("utf-8"))
+        return builtins.open(file, mode, *args, **kwargs)
+    return mock.patch.object(module, "open", fake, create=True)

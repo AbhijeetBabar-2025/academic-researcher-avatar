@@ -481,12 +481,13 @@ def _plan_approved_at(slug):
     """The `ts` of approvals/plan.json as a datetime, or None when the file is missing or unreadable, the approval
     ledger does not record it (a forged later ts), or its ts is not a YYYY-MM-DDTHH:MM:SSZ timestamp (then every FAIL
     counts: fail closed)."""
-    if not ledger.recorded(slug, "plan"):
-        return None
     try:
-        with open(os.path.join(paths.run_dir(slug), "approvals", "plan.json"), encoding="utf-8") as f:
-            return _timestamp(json.load(f).get("ts"))
-    except (OSError, ValueError, AttributeError):
+        with open(os.path.join(paths.run_dir(slug), "approvals", "plan.json"), "rb") as f:
+            raw = f.read()  # one read: the ts and the ledger's sha-256 come from the same bytes
+        if not ledger.recorded(slug, "plan", hashlib.sha256(raw).hexdigest()):
+            return None
+        return _timestamp(json.loads(raw.decode("utf-8")).get("ts"))
+    except (OSError, ValueError, AttributeError, RecursionError):
         return None
 
 

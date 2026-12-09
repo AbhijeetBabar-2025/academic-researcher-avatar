@@ -140,6 +140,18 @@ class FinalizeTest(ReviewCase):
         self.assertEqual(p.what, "the finalize approval of my-paper is not in the approval ledger")
         self.assertIn("stage.sh adopt my-paper", p.fix)
 
+    def test_approval_problem_without_run_json_fails_closed(self):
+        self.accepted()
+        approve(self.d, "finalize")
+        os.remove(os.path.join(self.d, "run.json"))
+        p = finalize.approval_problem(SLUG)
+        self.assertIsNotNone(p)
+        self.assertIn("run.json", "%s %s" % (p.what, p.why))
+        os.remove(ledger.entry_path(SLUG, "finalize"))
+        p = finalize.approval_problem(SLUG)
+        self.assertIsNotNone(p)
+        self.assertEqual(p.what, "the finalize approval of my-paper is not in the approval ledger")
+
     def test_approval_without_response_final_key(self):
         """A finalize approval made before response-final.json was an input (real run 7) stays current while the run
         has none (B5)."""

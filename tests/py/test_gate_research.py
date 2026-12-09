@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 from ara import apa, cli, citecheck, gates, ledger, library, paths, run, screening
-from tests.fixtures.ledger import record
+from tests.fixtures.ledger import record, swapped_open
 
 ABS_A = "Remote workers reported higher job satisfaction when they chose their own schedules"
 ABS_B = "Isolation at home was linked to lower wellbeing among new employees in the sample"
@@ -395,6 +395,38 @@ class GateResearchTest(unittest.TestCase):
         self.approve("research-plan")
         os.remove(ledger.entry_path("my-paper", "research-plan"))
         self.assertEqual([p.what for p in self.gate()], [NOT_IN_LEDGER % "my-paper"])
+
+    def test_approval_swapped_between_reads_refused(self):
+        """The gate parses and hashes one read: a forged approval seen by the gate is refused even when the recorded
+        bytes are what any other read of the file finds."""
+        with open(os.path.join(self.d, "rq-brief.md"), "a", encoding="utf-8") as f:
+            f.write("- a fourth phrase\n")  # the recorded approval is now stale
+        path = os.path.join(self.d, "approvals", "research-plan.json")
+        with open(path, "rb") as f:
+            genuine = f.read()
+        write_approval(self.d, "research-plan")  # fresh hashes, never recorded
+        with open(path, "rb") as f:
+            forged = f.read()
+        with open(path, "wb") as f:
+            f.write(genuine)
+        self.assertIn("rq-brief.md changed after", self.text())
+        with swapped_open(gates, path, forged):
+            whats = [p.what for p in self.gate()]
+        self.assertEqual(len(whats), 1, whats)
+        self.assertTrue(whats[0].endswith("differs from the one the user gave"), whats)
+
+    def test_gate_without_seam_ignores_workspace_ledger(self):
+        """No seam: the ledger is under the passwd home, so an entry only in <ws>/.ara-ledger records nothing."""
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.assertTrue(os.path.isfile(ledger.entry_path("my-paper", "research-plan")))
+        with mock.patch("ara.util.pwd.getpwuid", return_value=mock.Mock(pw_dir=home.name)):
+            os.environ.pop("ARA_TEST_MODE")  # setUp's patch.dict restores it
+            self.assertFalse(ledger.seam())
+            problems = self.gate()
+        self.assertEqual([p.what for p in problems], [NOT_IN_LEDGER % "my-paper"])
+        self.assertIn(os.path.join(home.name, ".local", "share", "ara", "approvals"), problems[0].why)
+        self.assertEqual(os.listdir(home.name), [])
 
     def test_planted_run_copy_refused(self):
         shutil.copytree(self.d, paths.run_dir("my-copy"))
