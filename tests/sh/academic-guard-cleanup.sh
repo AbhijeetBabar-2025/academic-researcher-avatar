@@ -65,4 +65,71 @@ expect "deny sed -i response-final.json" deny "$(bash_call "sed -i '' s/a/b/ wor
 expect "deny python3 -c writing response-final.json" deny \
   "$(bash_call "python3 -c \"open('workspace/runs/x/response-final.json','w')\"")"
 
+echo "  academic-revise-shell: inbox/wording.json (R12)"
+expect "deny cp inbox/wording.json onto a variable-built response-final name" deny \
+  "$(bash_call 'f=respon; cp workspace/runs/x/inbox/wording.json workspace/runs/x/${f}se-final.json')"
+expect "deny cp inbox/response-1.json out of the run (R12 baseline)" deny \
+  "$(bash_call 'cp workspace/runs/x/inbox/response-1.json /tmp/x.json')"
+expect "deny cp inbox/wording.json out of the run (as R12 for response-1)" deny \
+  "$(bash_call 'cp workspace/runs/x/inbox/wording.json /tmp/x.json')"
+expect "deny mv inbox/wording.json" deny "$(bash_call 'mv workspace/runs/x/inbox/wording.json workspace/runs/x/w.json')"
+expect "allow cat inbox/wording.json" allow "$(bash_call 'cat workspace/runs/x/inbox/wording.json')"
+expect "allow jq of inbox/wording.json" allow "$(bash_call 'jq . workspace/runs/x/inbox/wording.json')"
+
+echo "  -m ara is the CLI only"
+expect "deny python3 -m ara.refdoc paper.docx" deny "$(bash_call 'python3 -m ara.refdoc workspace/runs/x/paper.docx')"
+expect "deny python3 -mara.refdoc paper.docx" deny "$(bash_call 'python3 -mara.refdoc workspace/runs/x/paper.docx')"
+expect "deny python3 -m ara.refdoc review-1/r1.json" deny "$(bash_call 'python3 -m ara.refdoc workspace/runs/x/review-1/r1.json')"
+expect "deny python3 -m ara.refdoc response-1.json" deny "$(bash_call 'python3 -m ara.refdoc workspace/runs/x/response-1.json')"
+expect "deny python3 -m ara.refdoc feature_list.json" deny "$(bash_call 'python3 -m ara.refdoc workspace/runs/x/feature_list.json')"
+expect "deny python3 -m ara.refdoc templates/apa-reference.docx" deny \
+  "$(bash_call 'python3 -m ara.refdoc templates/apa-reference.docx')"
+expect "allow python3 -m ara export" allow "$(bash_call 'python3 -m ara export x')"
+expect "allow python3 -mara export" allow "$(bash_call 'python3 -mara export x')"
+expect "allow ara gate finalize --exported" allow "$(bash_call 'python3 -m ara gate finalize x --exported')"
+expect "allow ara revise respond" allow \
+  "$(bash_call 'python3 -m ara revise respond x workspace/runs/x/inbox/response-1.json')"
+expect "allow ara review record" allow "$(bash_call 'python3 -m ara review record x r1 workspace/runs/x/inbox/r1.json')"
+expect "allow make refdoc" allow "$(bash_call 'make refdoc')"
+check "no rule keeps the -m ara\\b exemption" python3 -c '
+import json, sys
+rules = json.load(open(sys.argv[1]))
+old = ("(?!\\s+-m\\s*ara\\b)", "(?!\\s+-[A-Za-z]*m\\s*ara\\b)")
+bad = [r["id"] for k in ("deny", "ask") for r in rules.get(k, []) if any(o in (r.get("match") or "") for o in old)]
+assert not bad, bad
+' "$A/guardrails.json"
+
+echo "  editor writers in the run-file rules"
+for pair in drafts:workspace/drafts/e.md library:workspace/library/refs.json \
+  approvals:workspace/runs/x/approvals/plan.json provenance:workspace/runs/x/provenance.jsonl \
+  integrity:workspace/runs/x/integrity-1.json review:workspace/runs/x/review-1/r1.json \
+  revise:workspace/runs/x/response-1.json export:workspace/runs/x/export.json \
+  screening:workspace/runs/x/screening.csv corpus:workspace/runs/x/sources/a.txt \
+  run-manifest:workspace/runs/x/run.json run-features:workspace/runs/x/feature_list.json; do
+  r="${pair%%:*}"; T="${pair#*:}"
+  expect "$r: deny jq | sponge" deny "$(bash_call "jq . $T | sponge $T")"
+  expect "$r: deny ex -sc" deny "$(bash_call "ex -sc '%s/a/b/|x' $T")"
+  expect "$r: deny vim -c" deny "$(bash_call "vim -c 'wq' $T")"
+  expect "$r: deny vi +wq" deny "$(bash_call "vi +wq $T")"
+  expect "$r: deny nvim --cmd" deny "$(bash_call "nvim --cmd 'w' $T")"
+  expect "$r: deny git checkout --" deny "$(bash_call "git checkout -- $T")"
+  expect "$r: deny git restore" deny "$(bash_call "git restore $T")"
+  expect "$r: allow grep -c ex" allow "$(bash_call "grep -c ex $T")"
+  expect "$r: allow git diff --" allow "$(bash_call "git diff -- $T")"
+  expect "$r: allow less" allow "$(bash_call "less $T")"
+done
+expect "allow ara screen decide exclude" allow \
+  "$(bash_call 'python3 -m ara screen x decide 4 exclude --reason WRONG_POPULATION')"
+
+echo "  academic-run-dir-shell"
+for c in 'rm -r workspace/runs/x' 'rm -R workspace/runs/x/' 'rmdir workspace/runs/x' 'mv workspace/runs/x /tmp/old' \
+  'mv workspace/runs/x workspace/runs/y' 'rm -r workspace/runs' 'rm -r "$ARA_WORKSPACE/runs/x"' 'rm -r workspace' \
+  'cd /tmp && rm -r workspace/runs/x'; do
+  expect "deny $c" deny "$(bash_call "$c")"
+done
+for c in 'rm workspace/runs/x/inbox/packet.json' 'mv workspace/runs/x/inbox/a.json workspace/runs/x/inbox/b.json' \
+  'ls workspace/runs/x' 'python3 -m ara run new my-paper --topic t' 'cat workspace/runs/x/run.json' 'rm -rf build/'; do
+  expect "allow $c" allow "$(bash_call "$c")"
+done
+
 echo; echo "academic guard clean-up passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]
