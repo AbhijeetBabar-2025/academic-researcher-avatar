@@ -192,6 +192,10 @@ bash scripts/stage.sh approve a/b research >/dev/null 2>&1; rc=$?
 check "slug with / is refused" test "$rc" -eq 1
 # The test-mode approval ledger ($WS/.ara-ledger) is skipped: a reapprove writes its entry after the approval's temp file (L6).
 check "nothing written outside approvals" test "$(find "$WS" -path "$WS/.ara-ledger" -prune -o -name '*.json' -newer "$A" -print | wc -l | tr -d ' ')" -eq 0
+LID="$(ls "$WS/.ara-ledger")"; HP='research-plan-[0-9]{8}T[0-9]{6}Z(-[0-9]+)?\.json'
+check "the ledger holds one workspace id and one run" test "$(ls "$WS/.ara-ledger" | wc -l | tr -d ' ')$(ls "$WS/.ara-ledger/$LID")" = 1my-paper
+check "the ledger holds only the research-plan entry and its two history entries" sh -c "cd '$WS/.ara-ledger/$LID/my-paper' &&
+  test \"\$(find . -mindepth 1 | sort | sed -E 's#^\\./history/$HP\$#H#' | tr '\\n' ' ')\" = './history H H ./research-plan.json '"
 bash scripts/stage.sh approve >/dev/null 2>&1; rc=$?
 check "missing arguments exit 2" test "$rc" -eq 2
 bash scripts/stage.sh bogus x y >/dev/null 2>&1; rc=$?

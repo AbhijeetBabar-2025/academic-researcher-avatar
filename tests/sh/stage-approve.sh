@@ -432,6 +432,16 @@ check "without test mode no recheck ran" sh -c "! grep -q 'rechecking the includ
 (cd "$G" && ARA_WORKSPACE="$WS4" ARA_RECHECK_FIXTURES="$FX" bash scripts/stage.sh reapprove my-paper research --yes) >"$T/out" 2>&1; rc=$?
 check "ARA_RECHECK_FIXTURES without ARA_TEST_MODE is ignored (fails closed)" test "$rc" -eq 1
 check "that refusal names the real ledger too" grep -q "/.local/share/ara/approvals/" "$T/out"
+LD4="$T/ledger4"
+for n in research-plan research; do
+  (cd "$G" && ARA_TEST_MODE=1 ARA_LEDGER_DIR="$LD4" ARA_WORKSPACE="$WS4" python3 -c 'import sys; from tests.fixtures.ledger import record; record("my-paper", sys.argv[1])' "$n")
+done
+(cd "$G" && ARA_WORKSPACE="$WS4" ARA_LEDGER_DIR="$LD4" bash scripts/stage.sh reapprove my-paper research --yes) >"$T/out" 2>&1; rc=$?
+check "ARA_LEDGER_DIR without ARA_TEST_MODE is ignored, even when it holds entries (refused)" test "$rc" -eq 1
+check "that refusal names the real ledger, not ARA_LEDGER_DIR" sh -c "grep -q '/.local/share/ara/approvals/' '$T/out' && ! grep -qF '$LD4' '$T/out'"
+seam_reads() { grep -nE 'ARA_(RECHECK_CMD|RECHECK_FIXTURES|WALK_LIMIT|TTY|PY_CANDIDATES|LEDGER_DIR)' "$REPO/scripts/stage.sh" | grep -vE '^[0-9]+:[[:space:]]*#'; }
+check "stage.sh reads the test seams (the static check below is not vacuous)" test "$(seam_reads | wc -l | tr -d ' ')" -ge 6
+check "every stage.sh line that reads a test seam also checks \"\$TEST_MODE\" = 1" test -z "$(seam_reads | grep -vF '"$TEST_MODE" = 1')"
 check "the earlier research approval is kept after a refused reapprove" jq -e --arg h "$P" '.head_sha == $h' "$GR"
 
 cp "$G/.git/HEAD" "$T/HEAD.bak"; printf 'garbage\n' > "$G/.git/HEAD"
@@ -509,6 +519,15 @@ check "the refusal says it is not in the approval ledger" grep -q "not in the ap
 check "the forged approval does not empty the commit list" sh -c "! grep -q 'since the last approval ($P5)' '$T/out'"
 check "nothing approved after the forgery" test ! -e "$WS4/runs/my-paper/approvals/finalize.json"
 rm -f "$FORGED"
+# The same forgery on the approval being reapproved: L7 exempts it, so only "PREV from recorded approvals" keeps it
+# from anchoring the commit list.
+GE="$(cd "$G" && ARA_TEST_MODE=1 ARA_WORKSPACE="$WS4" python3 -c 'from ara import ledger; print(ledger.entry_path("my-paper", "research"))')"
+cp "$GR" "$T/gr.keep"; cp "$GE" "$T/ge.keep"; rm -f "$GE"
+jq --arg h "$P5" '.ts = "2099-01-01T00:00:00Z" | .head_sha = $h' "$T/gr.keep" > "$GR"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "a forged, unrecorded reapprove target does not anchor the commit list" sh -c "! grep -q 'since the last approval ($P5)' '$T/out'"
+check "with the forged target, --yes alone is refused" test "$rc" -eq 1
+cp "$T/gr.keep" "$GR"; cp "$T/ge.keep" "$GE"
 
 # The reader alone on a store whose object does not hash to its id: exit 3 (fsck in stage.sh normally stops this first).
 awk "/^GIT_READER='\$/{f=1; next} f && /^'\$/{exit} f" "$REPO/scripts/stage.sh" > "$T/reader.py"
@@ -566,11 +585,40 @@ check "that refusal says it is not in the approval ledger" grep -q "not in the a
 check "that FIX names stage.sh adopt" grep -q "^FIX:.*stage.sh adopt my-paper" "$T/out"
 check "no approval written after the differs refusal" test ! -e "$APPROVAL"
 cp "$T/rp.keep" "$APD/research-plan.json"
+cat "$T/rp.entry" "$T/rp.entry" > "$LRUN/research-plan.json"
+ARA_TEST_MODE=1 ARA_RECHECK_CMD=true stage approve my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "an entry file holding two JSON documents refuses approve (exit 1)" test "$rc" -eq 1
+check "that refusal says research-plan differs" grep -q "research-plan (differs)" "$T/out"
+check "ara's reader refuses the two-document entry too" sh -c "cd '$H' && ARA_TEST_MODE=1 ARA_WORKSPACE='$WS' python3 -c 'import sys; from ara import ledger; sys.exit(ledger.recorded(\"my-paper\", \"research-plan\"))'"
+check "no approval written after the two-document refusal" test ! -e "$APPROVAL"
+cp "$T/rp.entry" "$LRUN/research-plan.json"
 
 mv "$T/research.keep" "$APPROVAL"
 ARA_TEST_MODE=1 ARA_RECHECK_CMD=true stage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
 check "reapprove of an approval that is itself unrecorded is allowed" test "$rc" -eq 0
 check "its new entry records the new approval" test "$(jq -r .sha256 "$E" 2>/dev/null)" = "$(fsha "$APPROVAL")"
+
+# stagex <setup> <args>: stage.sh run by exec from a shell that first runs <setup> with its own $$, which stays
+# stage.sh's $$, so a test can plant a file at a name stage.sh would derive from its pid.
+stagex() { local s="$1"; shift; (cd "$H" && ARA_WORKSPACE="$WS" ARA_TEST_MODE=1 ARA_TTY="$YES" ARA_RECHECK_CMD=true \
+  bash -c "$s"' && exec bash scripts/stage.sh "$@"' _ "$@"); }
+VICTIM="$T/victim"; printf 'keep\n' > "$VICTIM"
+stagex "ln -s '$VICTIM' '$APPROVAL.tmp.'\$\$" reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "a symlink planted at the old fixed temp name: reapprove passes" test "$rc" -eq 0
+check "the approval is not written through the planted symlink" test "$(cat "$VICTIM")" = keep
+check "the approval is a regular file, not the planted symlink" sh -c "test -f '$APPROVAL' && test ! -L '$APPROVAL'"
+check "the entry records the written approval" test "$(jq -r .sha256 "$E" 2>/dev/null)" = "$(fsha "$APPROVAL")"
+rm -f "$APD"/research.json.tmp.*
+
+OLDENT="$(fsha "$E")"; cp "$APPROVAL" "$T/r.before"; NHIST="$(ls "$LRUN/history" | wc -l | tr -d ' ')"
+stagex "mkdir '$LRUN/.research.json.tmp.'\$\$" reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "an entry write failure refuses reapprove (exit 1)" test "$rc" -eq 1
+check "the entry-write FIX says nothing was approved" grep -q "^FIX: nothing was approved" "$T/out"
+check "the old entry is moved back from the ledger history" test "$(fsha "$E" 2>/dev/null)" = "$OLDENT"
+check "the ledger history gains no entry" test "$(ls "$LRUN/history" | wc -l | tr -d ' ')" = "$NHIST"
+check "the approval is unchanged after the failed entry write" cmp -s "$APPROVAL" "$T/r.before"
+check "the failed run releases its lock" test ! -e "$LRUN/.lock"
+rmdir "$LRUN"/.research.json.tmp.*
 
 PLAN="$APD/plan.json"; mkdir -p "$LRUN"; mkdir "$LRUN/.lock"
 ARA_TEST_MODE=1 ARA_RECHECK_CMD=true stage approve my-paper plan --yes >"$T/out" 2>&1; rc=$?

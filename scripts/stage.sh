@@ -78,7 +78,7 @@ fi
 
 TMPD="${TMPDIR:-/tmp}"; TMPD="${TMPD%/}"
 SANDBOX="$(mktemp -d "$TMPD/ara-stage.XXXXXX")" || problem "mktemp failed" "stage.sh needs a temp folder" "check that $TMPD is writable"
-TMP=""; LOCK=""  # the approval's temp file, and the ledger lock once this process holds it
+TMP=""; LOCK=""; MOVED=""  # the approval's temp file, the ledger lock once held, and whether the old entry moved
 trap 'rm -rf "$SANDBOX"; [ -z "$TMP" ] || rm -f "$TMP"; [ -z "$LOCK" ] || rmdir "$LOCK"' EXIT
 mkdir "$SANDBOX/root" "$SANDBOX/pyc" || problem "could not prepare $SANDBOX" "stage.sh copies the code to a temp folder" "check that $TMPD is writable"
 ROOT_REAL="$(cd "$ROOT" && pwd -P)"
@@ -116,7 +116,7 @@ ARA_MAIN='from ara import cli; sys.exit(cli.main(sys.argv[1:]))'
 WSREAL="$(cd "$WS" && pwd -P)"; HOMEPW=""
 if [ "$TEST_MODE" = 1 ]; then
   LBASE="$WSREAL/.ara-ledger"
-  [ -n "${ARA_LEDGER_DIR:-}" ] && LBASE="$("$SYSPY" -I -S -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$ARA_LEDGER_DIR")"
+  [ "$TEST_MODE" = 1 ] && [ -n "${ARA_LEDGER_DIR:-}" ] && LBASE="$("$SYSPY" -I -S -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$ARA_LEDGER_DIR")"
 else
   HOMEPW="$("$SYSPY" -I -S -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)' 2>/dev/null)"
   case "$HOMEPW" in /*) ;; *) problem "cannot find your home folder, so nothing was approved" \
@@ -128,8 +128,9 @@ LRUN="$LBASE/$(printf '%s' "$WSREAL" | shas)/$SLUG"
 ledger_state() {  # ledger_state <name>: ok, missing or differs; the check ara/ledger.py makes (L4)
   local e="$LRUN/$1.json" a="$RUN/approvals/$1.json"
   [ -e "$e" ] || [ -L "$e" ] || { echo missing; return; }
-  if [ -f "$e" ] && [ -f "$a" ] && jq -e --arg h "$(sha "$a")" --arg s "$SLUG" --arg n "$1" --arg w "$WSREAL" \
-       'type == "object" and .sha256 == $h and .slug == $s and .name == $n and .workspace == $w' "$e" >/dev/null 2>&1
+  if [ -f "$e" ] && [ -f "$a" ] && jq -s -e --arg h "$(sha "$a")" --arg s "$SLUG" --arg n "$1" --arg w "$WSREAL" \
+       'length == 1 and (.[0] | type == "object" and .sha256 == $h and .slug == $s and .name == $n and .workspace == $w)' \
+       "$e" >/dev/null 2>&1
   then echo ok; else echo differs; fi
 }
 ledger_write() {  # ledger_write <name> <approval-file>: record the file's bytes as <name>'s entry (L1), temp then mv
@@ -431,7 +432,7 @@ case "$NAME" in
   research|finalize)
     echo "rechecking the included references of $SLUG against live Crossref and OpenAlex (fixtures refused)..."
     if [ "$TEST_MODE" = 1 ] && [ -n "${ARA_RECHECK_CMD:-}" ]; then
-      ARA_WORKSPACE="$WS" "$ARA_RECHECK_CMD" "$SLUG"
+      [ "$TEST_MODE" = 1 ] && ARA_WORKSPACE="$WS" "$ARA_RECHECK_CMD" "$SLUG"
     else
       ( unset ARA_FIXTURES; export ARA_STRICT=1 ARA_WORKSPACE="$WS"
         # test only: the real recheck answers from a fixture file (tests/sh/stage-approve.sh); never the gate
@@ -450,7 +451,7 @@ esac
 mkdir -p "$RUN/approvals" || problem "cannot create $RUN/approvals" "the folder is not writable" "check the permissions of $RUN"
 # L6: the approval goes to $TMP, then under the ledger lock the entry is written, and the approval becomes visible
 # last. A crash at any point leaves an approval that is missing or not recorded, which the gates refuse.
-TMP="$OUT.tmp.$$"
+TMP="$(mktemp "$OUT.tmp.XXXXXX")" || { TMP=""; problem "could not create a temp file in $RUN/approvals" "mktemp failed" "check the permissions of $RUN/approvals"; }
 jq -n --arg stage "$NAME" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg note "$NOTE" \
   --arg sha "$(sha "$RUN/run.json")" --argjson inputs "$BEFORE" --argjson rechecked "$RECHECKED" --arg rat "$RECHECKED_AT" \
   --arg head "$HEAD_SHA" \
@@ -471,13 +472,14 @@ else
   OLD="$RUN/approvals/history/$NAME-$(date -u +%Y%m%dT%H%M%SZ)"
   { [ -e "$OLD.json" ] || [ -e "$LRUN/history/$(basename "$OLD").json" ]; } && OLD="$OLD-$$"
   OLD="$OLD.json"; OLDE="$LRUN/history/$(basename "$OLD")"
-  { mkdir -p "$LRUN/history" && [ ! -e "$OLDE" ] && { [ ! -e "$LRUN/$NAME.json" ] || mv "$LRUN/$NAME.json" "$OLDE"; }; } ||
+  { mkdir -p "$LRUN/history" && [ ! -e "$OLDE" ] &&
+    { [ ! -e "$LRUN/$NAME.json" ] || { mv "$LRUN/$NAME.json" "$OLDE" && MOVED=1; }; }; } ||
     problem "could not move the old ledger entry of $NAME to $LRUN/history, so nothing was approved" \
       "mkdir or mv failed, or $OLDE already exists" "nothing was approved; wait a second and run this command again"
 fi
-ledger_write "$NAME" "$TMP" ||
+ledger_write "$NAME" "$TMP" || { [ -z "$MOVED" ] || mv "$OLDE" "$LRUN/$NAME.json"  # the old entry goes back
   problem "could not record the approval in the approval ledger ($LRUN/$NAME.json), so nothing was approved" \
-    "jq, mkdir or mv failed in $LRUN" "nothing was approved; check that you can write $LRUN, then run this command again"
+    "jq, mkdir or mv failed in $LRUN" "nothing was approved; check that you can write $LRUN, then run this command again"; }
 if [ "$CMD" = reapprove ]; then
   { mkdir -p "$RUN/approvals/history" && [ ! -e "$OLD" ] && mv "$OUT" "$OLD"; } ||
     problem "could not archive $OUT" "mkdir or mv failed, or $OLD already exists" "wait a second and run this command again"
