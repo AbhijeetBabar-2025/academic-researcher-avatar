@@ -200,15 +200,43 @@ Per task, at its review: Task 1 test_cost 25 tests, 873 OK; Task 2 clean-up guar
 round; Task 3 clean-up guard 297/0, then 309/0 after the fallback; Task 4 test_screening 20 tests, 876 OK; Task 5
 golden 7 tests, 879 OK. The old guard suite stayed at 676/0 throughout.
 
+### Final fix (after the final review)
+- **Run path dot segments** (Important 1). academic-run-dir-shell's run-path segment now skips `//` and `/./` before
+  the slug, a trailing `/.`, and any `..` segment after the slug, in the rm/mv and the git checkout/restore branches;
+  the inline-python branch takes `runs//x` too. `rm -r workspace/runs/./x`, `rm -r workspace/runs//x`,
+  `mv workspace/runs/./x /tmp`, `mv /tmp/forged workspace/runs/./y` and `mv /tmp/f workspace/runs/x/../y` are denied;
+  `/tmp/test-runs`, `/tmp/my-workspace`, `old-runs`, `myruns/x`, `rm workspace/runs/./x/notes.md` and
+  `cp notes.txt workspace/runs/x/` stay allowed. Clean-up guard 309/0 before; RED 322/13 with the new pins,
+  and 335/3 with three trailing-`/.` pins; GREEN 338/0. The old guard suite stays 676/0.
+- **Inline-code planting** (Important 2) is documented, not ruled: see the limits below and the SECURITY approvals
+  and run-folder rows.
+
 ### Deferred and known limits
 - **Residuals** (SECURITY rows): the user's own `CLAUDE_CONFIG_DIR` and `ARA_FIXTURES`; a long cwd; string-spliced
   paths in inline code; `rm -r \` followed by a newline and then the run path (R11); `curl -O` after a `cd` into the
-  transcript folder; globs in `.claude` paths; `mv workspace/runs/x/../y /tmp`; `echo … | xargs rm -r`; git
+  transcript folder; globs in `.claude` paths; `echo … | xargs rm -r`; git
   `--git-dir`/`--work-tree`, `stash -a`, `checkout .`/`restore .` (low impact, `workspace/` is gitignored); tar
   `--remove` abbreviations (GNU only); the bare `python3 - <<EOF` line; `Path(...).replace(...)`, perl, node and ruby
   removal.
 - **Over-blocks:** `ara cost <path> | tail` (use `--session`, or no pipe); a writer naming a path inside
-  `.claude/worktrees/`; a tar backup of `cost.jsonl` with `-C`; `mv` into a run folder (use `cp`).
+  `.claude/worktrees/`; a tar backup of `cost.jsonl` with `-C`; `mv` into a run folder (use `cp`); `rm` or `mv` of
+  a file by a path with a `..` segment under a run (use the plain path).
+- **Inline-code planting (R11 class, final review Important 2).** Inline code can plant a whole tree, `approvals/`
+  included, into a run folder without naming a protected file: python `shutil.copytree`, `tarfile`/`zipfile`
+  `extractall`, `shutil.unpack_archive`; perl `dircopy`; node `fs.cpSync`; `cpio -p`. The shell bulk copies (`cp -r`,
+  `rsync`, `ditto`, `tar -x -C`) into a run are denied. An approval records only hashes the agent can compute, so a
+  forged approval with correct hashes passes `ara gate`: approvals are not signed. No rule was added.
+  - Mitigations: the audit log records every command; approvals are created only by `stage.sh` in the user's
+    terminal; the sandbox (R30) lists `./workspace/runs/*/approvals` in `denyWrite`, with `failIfUnavailable` and
+    `allowUnsandboxedCommands: false`, so a Bash command that writes a file under a run's `approvals/` should be
+    refused by the OS (read from `.claude/settings.json`, not probed).
+  - Not covered by that sandbox entry: the Write/Edit tools (the permission deny and academic-approvals-write cover
+    them), a tree built outside the repo and renamed into `workspace/runs/` whole (the guard denies the plain
+    spellings; spliced or script-file ones remain), and a workspace outside `./workspace`.
+  - **Follow-up (not this branch):** sign approvals, for example with an HMAC keyed outside the agent's reach, so a
+    forged approval fails the gate. A narrower guard rule (an interpreter plus `copytree|extractall|unpack_archive|
+    cpSync|dircopy` plus a run path, and `cpio -p` plus a run path) is possible but of bounded value while R11
+    splicing stays open.
 - **Meter:** a sessionless transcript measured again is overcounted, and an explicit path in a different letter case
   is refused (both the safe direction). The default search without `--out` still overwrites the same day's raw file
   for the same query (pre-existing).

@@ -271,4 +271,20 @@ for C in 'mv -t /tmp workspace/runs/x' 'mv --target-directory=/tmp workspace/run
   'mv notes.txt workspace/runs/x/ 2>&1' 'rm -r --dir=workspace/runs/x' $'mv workspace/runs/x \\\n /tmp'; do
   expect "deny $C" deny "$(bash_call "$C")"
 done
+echo "  academic-run-dir-shell: final fix, //, /./ and /../ around the run slug"
+for C in 'rm -r workspace/runs/./x' 'rm -r workspace/runs//x' 'rm -rf workspace/runs/.//./x' \
+  'mv workspace/runs/./x /tmp' 'mv workspace/runs//x /tmp' 'mv /tmp/forged workspace/runs/./y' \
+  'mv /tmp/forged workspace/runs//y/' 'mv /tmp/f workspace/runs/x/../y' 'mv workspace/runs/x/../y /tmp' \
+  'rm -r workspace/runs/x/..' 'rm -r workspace/runs/x/a/../..' 'mv /tmp/f workspace/runs/x/../../runs/y' \
+  'git checkout workspace/runs/./x' 'git restore workspace/runs//x/' 'mv notes.txt workspace/runs/x/.' \
+  'mv /tmp/f workspace/runs/x/./' 'mv /tmp/f workspace/runs//x//' \
+  "python3 -c \"import shutil; shutil.rmtree('runs//x')\""; do
+  expect "deny $C" deny "$(bash_call "$C")"
+done
+for C in 'rm workspace/runs/x/notes.md' 'cp notes.txt workspace/runs/x/' 'rm workspace/runs/./x/notes.md' \
+  'rm workspace/runs//x/inbox/a.json' 'mv workspace/runs/x/inbox/a.json workspace/runs/x/inbox/..a.json' \
+  'rm -r /tmp/test-runs' 'rm -r /tmp/my-workspace' 'mv notes.txt old-runs' 'rm -r myruns/x' \
+  'rm -r myruns/./x' 'rm -r /tmp/test-runs//x'; do
+  expect "allow $C" allow "$(bash_call "$C")"
+done
 echo; echo "academic guard clean-up passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]
