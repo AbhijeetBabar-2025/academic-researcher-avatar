@@ -2,7 +2,7 @@
 import json
 import os
 
-from ara import finalize, run
+from ara import export, finalize, paper, run
 from ara.util import Problem
 from tests.fixtures import rounds
 from tests.fixtures.integrity import golden_text
@@ -166,3 +166,30 @@ class FinalizeTest(ReviewCase):
         self.assertIsNotNone(p)
         self.assertIn("paper.md", p.what)
         self.assertIn("stage.sh reapprove my-paper finalize", p.fix)
+
+    def test_gate_refuses_what_export_refuses(self):
+        """`ara gate finalize` names the same WHAT as export.markdown for Pandoc syntax and a missing title (final
+        review I3), so the user never approves a paper the export then refuses."""
+        self.accepted()
+        with open(paper.path(SLUG), encoding="utf-8") as f:
+            text = f.read()
+        title = "# Remote work and wellbeing\n"
+        para = "In one sample of 1,200 employees, 47% preferred hybrid work (Smith, 2020)."
+        self.assertIn(title, text)
+        self.assertIn(para, text)
+        cases = {":::": text.replace(para, para + '\n::: {custom-style="Bibliography"}', 1),
+                 "{=": text.replace(para, para + ' `<w:p/>`{=openxml}', 1),
+                 "<div": text.replace(para, para + '\n<div custom-style="Title">', 1),
+                 "title": text.replace(title, "", 1)}
+        for label, changed in cases.items():
+            with self.subTest(label):
+                with open(paper.path(SLUG), "w", encoding="utf-8") as f:
+                    f.write(changed)
+                with self.assertRaises(Problem) as cm:
+                    export.markdown(SLUG, False)
+                what = cm.exception.what
+                self.assertIn(label, what)
+                self.assertIn(what, [p.what for p in finalize.gate_finalize(SLUG)])
+                code, _, err = self.cli("gate", "finalize", SLUG)
+                self.assertEqual(code, 1)
+                self.assertIn(what, err)

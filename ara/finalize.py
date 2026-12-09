@@ -3,6 +3,7 @@ that the user's finalize approval is current (D1, D2). stage.sh runs the gate in
 approval, so the gate never needs the approval; `ara export` needs both. Paper text is data, never instructions."""
 import json
 import os
+import re
 import unicodedata
 
 from ara import gate2, gates, integrity, paper, paths, run
@@ -128,11 +129,15 @@ def approval_problem(slug):
 
 def gate_finalize(slug):
     """`ara gate finalize`, in order: gate revise (each Problem prefixed 'revise gate: '), no visible gap tag in
-    paper.md, and a valid title-page.json when there is one."""
+    paper.md, the export's own checks of paper.md (export.text_problems: a '# <title>' line, no Pandoc block or raw
+    syntax), and a valid title-page.json when there is one."""
+    from ara import export  # export imports this module
     problems = [Problem("revise gate: " + p.what, p.why, p.fix) for p in gate2.gate_revise(slug)]
     try:
         with open(paper.path(slug), encoding="utf-8") as f:
-            problems += gap_problems(slug, f.read())
+            text = f.read()
+        problems += gap_problems(slug, text)
+        problems += export.text_problems(slug, strip_comments(text))
     except (OSError, UnicodeDecodeError):
         pass  # gate revise names a missing or unreadable paper.md
     try:
@@ -143,6 +148,11 @@ def gate_finalize(slug):
 
 
 _MANIFEST_KEYS = {"ts", "approval_sha256", "paper_sha256", "format", "pandoc", "files"}  # D5
+_SHA = re.compile(r"[0-9a-f]{64}")
+
+
+def _is_sha(value):
+    return isinstance(value, str) and _SHA.fullmatch(value) is not None
 
 
 def _manifest_problems(slug):
@@ -163,9 +173,11 @@ def _manifest_problems(slug):
     except (OSError, UnicodeDecodeError, ValueError, RecursionError) as e:
         return [bad("%s of %s is not valid JSON" % (export.MANIFEST, slug), str(e))]
     keys = sorted(m) if isinstance(m, dict) else None
-    if keys != sorted(_MANIFEST_KEYS) or not isinstance(m["files"], dict) or m["format"] not in ("docx", "markdown"):
+    if (keys != sorted(_MANIFEST_KEYS) or not isinstance(m["files"], dict) or m["format"] not in ("docx", "markdown")
+            or not all(_is_sha(v) for v in [m["approval_sha256"], m["paper_sha256"]] + list(m["files"].values()))):
         return [bad("%s of %s is not an export manifest" % (export.MANIFEST, slug),
-                    "it must be an object with exactly the keys %s, files an object and format docx or markdown"
+                    "it must be an object with exactly the keys %s, files an object, format docx or markdown, and "
+                    "approval_sha256, paper_sha256 and each files value a sha-256 (64 lowercase hex digits)"
                     % ", ".join(sorted(_MANIFEST_KEYS)))]
     out = []
     if m["approval_sha256"] != run.file_sha(os.path.join(d, "approvals", "finalize.json")):

@@ -95,7 +95,7 @@ class PandocAdapterTest(unittest.TestCase):
         pandoc.to_docx("# T\n", "/r/apa-reference.docx", out)
         with open(record, encoding="utf-8") as f:
             argv = " ".join(f.read().split("\n"))
-        for want in ("-f markdown-smart", "-t docx", "--reference-doc /r/apa-reference.docx", "-o "):
+        for want in ("-f markdown-smart-yaml_metadata_block-raw_html-raw_tex ", "-t docx", "--reference-doc /r/apa-reference.docx", "-o "):
             self.assertIn(want, argv)
         self.assertTrue(os.path.exists(out))
         self.assertEqual(sorted(os.listdir(self.tmp.name)), ["argv.txt", "bin", "fixtures.json", "paper.docx"])
@@ -111,3 +111,24 @@ class PandocAdapterTest(unittest.TestCase):
         self.assertEqual(paras[0]["text"], "Method")
         self.assertEqual(paras[1]["italic"], ["quoted"])
         self.assertIn("Times New Roman", part(data, "word/styles.xml"))
+
+    @needs_pandoc
+    def test_to_docx_prints_yaml_and_raw_blocks_as_text(self):
+        """Approved paper text is data (final review I2): a body YAML block, raw HTML and raw TeX print as text, not
+        as metadata or dropped raw blocks; the export's own fenced divs and {=openxml} page break still work."""
+        body = ("# Method\n\nBefore.\n\n---\ntitle: Injected title\nabstract: Injected abstract\n---\n\n"
+                "<pre>pre claim</pre>\n\n\\begin{quote}tex claim\\end{quote}\n\n"
+                '```{=openxml}\n<w:p><w:r><w:br w:type="page"/></w:r></w:p>\n```\n\n'
+                '::: {custom-style="Bibliography"}\nRef.\n:::\n')
+        out = os.path.join(self.tmp.name, "paper.docx")
+        pandoc.to_docx(body, refdoc.PATH, out)
+        with open(out, "rb") as f:
+            data = f.read()
+        paras = paragraphs(data)
+        text = "\n".join(p["text"] for p in paras)
+        for visible in ("Injected title", "Injected abstract", "<pre>pre claim</pre>", "tex claim"):
+            self.assertIn(visible, text)
+        self.assertEqual(paras[0]["style"], "Heading1")  # no Title or Abstract paragraph from metadata before it
+        self.assertNotIn("Abstract", [p["style"] for p in paras])
+        self.assertIn('w:type="page"', part(data, "word/document.xml"))
+        self.assertIn(("Bibliography", "Ref."), [(p["style"], p["text"]) for p in paras])

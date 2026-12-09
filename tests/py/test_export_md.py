@@ -240,6 +240,9 @@ class ExportMarkdownTest(ReviewCase):
 
     def test_fenced_div_in_body_refused(self):
         self.assert_body_refused('\n::: {custom-style="Bibliography"}', ":::")
+        with self.assertRaises(Problem) as cm:
+            export.markdown(SLUG, False)
+        self.assertIn("bash scripts/stage.sh reapprove my-paper finalize", cm.exception.fix)
         self.write(self.paper_text().replace("\n::: {", "\n   :::: {", 1))
         with self.assertRaises(Problem):
             export.markdown(SLUG, True)

@@ -16,6 +16,9 @@ MIN_VERSION = (2, 9)
 INSTALL = ("macOS: brew install pandoc; Debian/Ubuntu: sudo apt-get install pandoc; "
            "other systems: https://pandoc.org/installing.html")
 TIMEOUT = 120
+# The Markdown reader. Paper text is data: a body YAML block, raw HTML and raw TeX print as text instead of becoming
+# metadata or a dropped raw block. The export needs only fenced_divs (custom styles) and raw_attribute ({=openxml}).
+READER = "markdown-smart-yaml_metadata_block-raw_html-raw_tex"
 
 
 def find():
@@ -112,7 +115,7 @@ def to_docx(markdown, reference_doc, out_path):
         fd, md = tempfile.mkstemp(prefix=".%s." % name, suffix=".md", dir=folder)
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(markdown)
-        _run([exe, "-f", "markdown-smart", "-t", "docx", "--reference-doc", reference_doc, "-o", tmp, md],
+        _run([exe, "-f", READER, "-t", "docx", "--reference-doc", reference_doc, "-o", tmp, md],
              "Pandoc could not make %s" % name)
         try:
             os.replace(tmp, out_path)

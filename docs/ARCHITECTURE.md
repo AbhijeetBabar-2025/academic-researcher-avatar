@@ -120,7 +120,9 @@ the Problem that says it ended. Export stays blocked while gate 2 fails.
 
 The finalize stage follows a passing `ara gate revise` (decisions F1, D3). `ara gate finalize` (`ara/finalize.py`) is
 the export precondition: gate revise (its Problems prefixed `revise gate: `), no visible `[MATERIAL GAP` tag in
-paper.md (a tag inside a comment is stripped like any comment), and a valid `title-page.json` when there is one; title
+paper.md (a tag inside a comment is stripped like any comment), the export's own paper.md checks
+(`export.text_problems`: a `# <title>` line and no Pandoc `:::`, `{=` or `<div` syntax, so the user never approves a
+paper the export refuses), and a valid `title-page.json` when there is one; title
 fields the user left out print a placeholder and a `WARNING` line, not a Problem. The user then runs
 `stage.sh approve <slug> finalize`, which runs this gate in strict mode and the live recheck, and records the sha-256 of
 the paper and the review and revise record (D1); a missing optional input is recorded `""` and stays current while it
@@ -131,7 +133,8 @@ is still missing (D2). `finalize.approval_problem` refuses an approval whose inp
 unless the finalize approval is current, every stage gate in `run.STAGES` passes (a failing one prefixed
 `<stage> gate: `, so the process record never ships a FAIL) and `ara gate finalize` passes. It then removes
 `export.json`, writes `paper-final.md` (the clean Markdown), `paper.docx` through Pandoc with
-`templates/apa-reference.docx` (without a usable Pandoc it removes an earlier `paper.docx` and prints the install
+`templates/apa-reference.docx`, reading Markdown with YAML metadata, raw HTML and raw TeX off so paper text prints as
+text (without a usable Pandoc it removes an earlier `paper.docx` and prints the install
 command as a notice, exit 0), `process-record.md` (`ara/record.py`), and `export.json` last, with the sha-256 of the
 approval, paper.md and each output. A Pandoc failure exits 1 with no `export.json`, and paper.md changing during the
 run writes none. `ara gate finalize <slug> --exported` adds a current approval and an `export.json` that matches the

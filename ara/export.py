@@ -64,7 +64,7 @@ def _syntax_problem(slug, label, where):
         "the export reads paper.md as Markdown: a ':::' line or a <div> opens a styled block and '{=' inserts raw "
         "Word XML, any of which can restyle or hide the AI use disclosure and the references",
         "remove the ':::' line, the <div> tag or the '{=...}' attribute from paper.md (write it in words), then ask "
-        "the user to reapprove: python3 scripts/stage.sh reapprove %s finalize" % slug)
+        "the user to reapprove: bash scripts/stage.sh reapprove %s finalize" % slug)
 
 
 def _syntax_problems(slug, title, sections):
@@ -107,8 +107,8 @@ def _blocks(lines):
     return "\n".join(out)
 
 
-def _split(slug, text):
-    """(title, [(section name, its lines)]) of comment-stripped paper.md text."""
+def _split(text):
+    """(title or None, [(section name, its lines)]) of comment-stripped paper.md text."""
     title, sections = None, []
     for ln in text.split("\n"):
         if ln.startswith("## "):
@@ -117,11 +117,19 @@ def _split(slug, text):
             sections[-1][1].append(ln)
         elif title is None and ln.startswith("# "):
             title = ln[2:].strip()
-    if not title:
-        raise Problem("paper.md of %s has no '# <title>' line" % slug,
-                      "the exported paper's title page prints the title from that line",
-                      "put the title on the first line of paper.md as: # <title>")
     return title, sections
+
+
+def text_problems(slug, text):
+    """Every Problem the export finds in comment-stripped paper.md text besides a gap: a missing '# <title>' line, or
+    else the Pandoc block or raw syntax of _syntax_problems. `ara gate finalize` calls this too (decision D3), so the
+    gate the user approves on refuses what the export refuses."""
+    title, sections = _split(text)
+    if not title:
+        return [Problem("paper.md of %s has no '# <title>' line" % slug,
+                        "the exported paper's title page prints the title from that line",
+                        "put the title on the first line of paper.md as: # <title>")]
+    return _syntax_problems(slug, title, sections)
 
 
 def markdown(slug, for_docx):
@@ -132,10 +140,10 @@ def markdown(slug, for_docx):
     gaps = finalize.gap_problems(slug, text)
     if gaps:
         raise gaps[0]
-    title, sections = _split(slug, text)
-    syntax = _syntax_problems(slug, title, sections)
-    if syntax:
-        raise syntax[0]
+    problems = text_problems(slug, text)
+    if problems:
+        raise problems[0]
+    title, sections = _split(text)
     page = finalize.title_page(slug)
     manifest = runs.load(slug)
     statement = ((manifest.get("disclosure") or {}).get("statement") or "").strip()

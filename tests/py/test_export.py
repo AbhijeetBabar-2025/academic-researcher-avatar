@@ -256,6 +256,23 @@ class ExportTest(ReviewCase):
                 self.assertIn("export.json", problems[0].what)
                 with open(self.path("export.json"), "wb") as f:
                     f.write(before)
+        for label, change in (("docx with paper.docx null and no file",
+                               lambda m: (m.update(format="docx"), m["files"].update({"paper.docx": None}))),
+                              ("a null approval sha", lambda m: m.update(approval_sha256=None)),
+                              ("an uppercase paper sha", lambda m: m.update(paper_sha256=m["paper_sha256"].upper())),
+                              ("a short file sha", lambda m: m["files"].update({"paper-final.md": "ab12"}))):
+            with self.subTest(label):  # final review M2: every sha must be 64 lowercase hex digits
+                m = self.manifest()
+                change(m)
+                with open(self.path("export.json"), "w", encoding="utf-8") as f:
+                    json.dump(m, f)
+                problems = finalize.gate_exported(SLUG)
+                self.assertTrue(problems)
+                self.assertIn("export.json of my-paper is not an export manifest", problems[0].what)
+                self.assertIn("64", problems[0].why)
+                self.assertEqual(self.gate_exported()[0], 1)
+                with open(self.path("export.json"), "wb") as f:
+                    f.write(before)
         self.assertEqual(finalize.gate_exported(SLUG), [])
         with self.subTest("a reapproval after a wording edit, with no re-export"):
             self.reword()
