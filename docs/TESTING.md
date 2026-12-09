@@ -41,6 +41,19 @@ CI runs `make check` on ubuntu and macos.
   removed, `HOME` pointed at one temp folder and `pwd.getpwuid` mocked to another: the home ignores `HOME`, no
   password entry is a Problem, and only `.jsonl` files directly in this project's folder are accepted (macOS
   `/var` realpaths, unusual cwd characters; a symlink out, a subfolder or a file elsewhere refused).
+- Approval ledger ↔ real home: no test writes under the real home. `tests/py/test_ledger.py` mocks `pwd.getpwuid`
+  for the production base (HOME and `ARA_LEDGER_DIR` ignored outside a seam, no password entry a Problem) and covers
+  the ws-id through a symlink, not recorded, differs (bytes, each field, not JSON, a directory), a copied run, unsafe
+  links into the workspace or `ARA_ROOT` (a dotfiles-style link elsewhere honoured), unknown names and the helper
+  refusing without a seam (`tests/fixtures/ledger.py`). The gate tests refuse a forged approval with correct hashes,
+  a removed entry, a planted run copy, changed bytes and a swapped read (test_gate_research, test_gate_plan,
+  test_gate_draft, test_finalize, test_export, test_run, test_integrity). `tests/sh/stage-approve.sh` has the
+  "stage.sh approval ledger" section (entry fields, history, the lock, L7, clock forgery, rollback, mktemp, a
+  production-path run that ignores `ARA_LEDGER_DIR`) and the "stage.sh adopt" section (no terminal, y, n, nothing to
+  adopt, differs, set-aside, listing forgery with newlines, bidi marks and capped fields). The guard side is pinned
+  both ways in `tests/sh/stage-guard.sh` (approve, reapprove and adopt with `--yes`, wrappers, list forms, terminal
+  proxies) and in the "approval ledger (L9)" block of `tests/sh/academic-guard-cleanup.sh`. `tests/steps/ara-7s.sh`
+  runs them all.
 - `ara` ↔ adapters: fixture responses taken from real API calls (trimmed), including 404 and type mismatches.
 - Gate ↔ verify-feature ↔ Stop hook: a failing gate keeps the feature not passing and blocks "done".
 - Sub-agent output ↔ schema: review JSON from fixtures validated; malformed output fails the stage.
