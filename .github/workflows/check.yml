@@ -53,8 +53,9 @@ jobs:
           python3 -m venv .venv
           .venv/bin/pip install --require-hashes -r requirements.txt
       - name: Run lint and tests
-        # A step timeout fails the step and keeps its log; a job timeout cancels the job and the log is lost.
-        timeout-minutes: 8
+        # A step timeout fails the step and keeps its log; a job timeout cancels the job and the log is lost. The step
+        # limit sits just under the job's 15 minutes, so a slow make check (Pandoc, the golden run) still keeps its log.
+        timeout-minutes: 14
         env:
           ARA_REQUIRE_PANDOC: "1"
         run: make check

@@ -15,8 +15,9 @@ WORDING_PASS = ("After the final decision, one wording-only pass may follow; it 
 
 
 def _text(value):
-    """One line of file-sourced text: control characters removed, and no HTML comment can open."""
-    return review._one_line(str(value)).replace("<!--", "<\\!--")
+    """One line of file-sourced text: control characters removed, and '[', ']' and '!' escaped, so no Markdown link or
+    image renders and no HTML comment can open."""
+    return re.sub(r"([\[\]!])", r"\\\1", review._one_line(str(value)))
 
 
 def _cell(value):

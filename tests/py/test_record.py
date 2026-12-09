@@ -191,9 +191,11 @@ class RecordTest(ReviseCase):
         self.assertNotIn("No token measure was recorded.", text)
 
     def test_reader_safe(self):
-        self.finalized(note="a|b\x1b[2J")
+        self.finalized(note="a|b\x1b[2J ![x](https://e.test/i.png) <!-- c")
         text = self.render()
-        self.assertIn("a\\|b[2J", text)
+        self.assertIn("a\\|b\\[2J", text)
+        self.assertIn("\\!\\[x\\](https://e.test/i.png) <\\!-- c", text)  # no image or link renders
+        self.assertNotIn("![", text)
         self.assertNotIn("\x1b", text)
         self.assertIsNone(re.search(r"[0-9a-fA-F]{64}", text))
         self.assertNotIn("<!--", text)
