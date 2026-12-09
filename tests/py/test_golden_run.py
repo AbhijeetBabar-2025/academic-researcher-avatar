@@ -83,25 +83,41 @@ class GoldenRunTest(unittest.TestCase):
                 self.assertEqual(feats["stage-" + stage]["state"], "passing")
                 self.assertEqual(feats["stage-" + stage]["evidence"][-1]["command"], run.verification(SLUG, stage))
         rows = [ln for ln in self.read("process-record.md").splitlines() if ln.startswith("| ")]
-        for stage in run.STAGES[:-1]:  # finalize is verified (--exported) only after the record is written
+        for stage in run.STAGES:  # finalize is verified (--exported) only after the record is written (C5)
+            want = "exported now" if stage == "finalize" else "passed"
             with self.subTest("record " + stage):
-                self.assertTrue(any(r.startswith("| %s | passed | PASS |" % stage) for r in rows), rows)
+                self.assertTrue(any(r.startswith("| %s | %s | PASS |" % (stage, want)) for r in rows), rows)
 
     def test_record_tells_the_story(self):
         text = self.read("process-record.md")
         lines = text.splitlines()
         self.assertTrue(any(ln.startswith("Round 1: major revision") for ln in lines), text)
         self.assertTrue(any(ln.startswith("Round 2: minor revision") for ln in lines), text)
-        ids = [c["id"] for c in record.unanswered(SLUG)]
-        self.assertTrue(ids)
         with open(os.path.join(self.d, "review-2", "decision.json"), encoding="utf-8") as f:
             reviews = json.load(f)["reviews"]
-        self.assertEqual(sorted(ids), sorted(c["id"] for r in reviews for c in r["comments"]))
+        order = {r: n for n, r in enumerate(review.ROLES)}
+        all_ids = [c["id"] for r in sorted(reviews, key=lambda r: order[r["role"]]) for c in r["comments"]]
+        self.assertEqual([c["id"] for c in record.answered_in_wording(SLUG)], all_ids[:1])
+        unanswered = record.unanswered(SLUG)
+        ids = [c["id"] for c in unanswered]
+        self.assertTrue(ids)
+        self.assertEqual(sorted(ids), sorted(all_ids[1:]))
+        self.assertEqual({c["reason"] for c in unanswered}, {golden_run.NOT_ANSWERED})
         tail = text[text.index("## Comments not answered (known limits)"):]
         tail = tail[:tail.index("\n## ", 1)] if "\n## " in tail[1:] else tail
         for i in ids:
             self.assertIn("**%s**" % i, tail)
+        self.assertIn("Changed in wording at", text)
+        self.assertIn("Reason: Needs a new citation", text)
         self.assertNotIn("A. Student", text)
+
+    def test_record_model_use(self):
+        text = self.read("process-record.md")
+        part = text[text.index("## Model use"):]
+        part = part[:part.index("\n## ", 1)] if "\n## " in part[1:] else part
+        rows = [ln for ln in part.splitlines() if ln.startswith("| ") and not ln.startswith("| Measured at")]
+        self.assertEqual(len(rows), 2, part)
+        self.assertIn("Run total: 3,165 tokens", part)
 
     @needs_pandoc
     def test_golden_docx(self):
@@ -135,6 +151,7 @@ class GoldenMutationTest(unittest.TestCase):
             ("a word changed in a quotes.csv quote", "quotes.csv", "higher job satisfaction", "higher work satisfaction"),
             ("a typed reference line changed in paper.md References", "paper.md", None, None),
             ("process-record.md edited", "process-record.md", "## Stages\n", "## Stages (edited)\n"),
+            ("a note changed in response-final.json", "response-final.json", golden_run.WORDING_NOTE, "Changed it."),
         ]
         for label, name, old, new in mutations:
             with self.subTest(label), tempfile.TemporaryDirectory() as ws, \
