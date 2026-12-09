@@ -5,7 +5,7 @@ import json
 import os
 import re
 
-from ara import apa, citecheck, evidence, library, outline, paper, paths, provenance, run, screening
+from ara import apa, citecheck, evidence, ledger, library, outline, paper, paths, provenance, run, screening
 from ara.adapters import http
 from ara.util import Problem, strict
 
@@ -163,7 +163,7 @@ _LABEL = {"research-plan": "research plan", "research": "research stage", "plan"
 
 def _approval_problem(slug, d, name="research-plan"):
     """A Problem unless approvals/<name>.json is a human approval of stage `name` whose recorded input hashes
-    (run.APPROVAL_INPUTS[name]) still match the files (R28), else None."""
+    (run.APPROVAL_INPUTS[name]) still match the files (R28) and that the approval ledger records (L4), else None."""
     approval = os.path.join(d, "approvals", name + ".json")
     label = _LABEL[name]
     line = "bash scripts/stage.sh approve %s %s" % (slug, name)
@@ -198,7 +198,7 @@ def _approval_problem(slug, d, name="research-plan"):
         return Problem("%s changed after the %s was approved for %s" % (", ".join(stale), label, slug),
                        "the approval records the sha-256 of each %sinput; the current files differ"
                        % ("" if name == "research-plan" else name + " "), again)
-    return None
+    return ledger.problem(slug, name)
 
 
 def gate_research(slug):

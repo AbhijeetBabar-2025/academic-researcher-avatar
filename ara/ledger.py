@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 
-from ara import paths, util
+from ara import paths, run, util
 from ara.util import Problem
 
 FIELDS = ("slug", "name", "workspace")
@@ -43,6 +43,10 @@ def run_folder(slug):
 
 
 def entry_path(slug, name):
+    """<run_folder>/<name>.json; a name that is not one of run.APPROVALS is a Problem (it could leave the folder)."""
+    if name not in run.APPROVALS:
+        raise Problem("unknown approval %r" % name, "approvals are: %s" % ", ".join(sorted(run.APPROVALS)),
+                      "use one of those names")
     return os.path.join(run_folder(slug), name + ".json")
 
 
@@ -110,9 +114,12 @@ def problem(slug, name):
             return _differs(slug, name, "the approval ledger (%s) records %s %r, not %r"
                             % (entry, field, data.get(field), want[field]))
     now = file_sha(os.path.join(paths.run_dir(slug), "approvals", name + ".json"))
-    if now is None or data.get("sha256") != now:
+    if now is None:
+        return _differs(slug, name, "approvals/%s.json cannot be read, so its sha-256 cannot be checked against the "
+                                    "approval ledger (%s)" % (name, entry))
+    if data.get("sha256") != now:
         return _differs(slug, name, "approvals/%s.json has sha-256 %s but the approval ledger (%s) records %s"
-                        % (name, now or "(unreadable)", entry, data.get("sha256")))
+                        % (name, now, entry, data.get("sha256")))
     return None
 
 

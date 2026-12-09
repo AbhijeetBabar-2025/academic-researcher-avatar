@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from ara import apa, cli, citecheck, gates, library, paths, run, screening
+from ara import apa, cli, citecheck, gates, ledger, library, paths, run, screening
 from tests.fixtures.ledger import record
 
 ABS_A = "Remote workers reported higher job satisfaction when they chose their own schedules"
@@ -25,6 +25,9 @@ RECS = [
 ]
 
 
+NOT_IN_LEDGER = "the research-plan approval of %s is not in the approval ledger"
+
+
 def write_csv(path, cols, rows):
     with open(path, "w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=cols, lineterminator="\n")
@@ -37,9 +40,9 @@ def _sha(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
-def approve(d, name, by="human", **over):
+def write_approval(d, name, by="human", **over):
     """Write approvals/<name>.json the way stage.sh does, with every hash right (tests forge it directly); a missing
-    input is recorded as "", as stage.sh records it. It is then recorded in the approval ledger (needs a seam)."""
+    input is recorded as "", as stage.sh records it. Not recorded in the approval ledger: a forged approval."""
     data = {"stage": name, "approved_by": by, "ts": "2026-01-01T00:00:00Z", "note": "",
             "run_sha256": _sha(os.path.join(d, "run.json")),
             "inputs": {n: _sha(os.path.join(d, n)) if os.path.isfile(os.path.join(d, n)) else ""
@@ -47,6 +50,11 @@ def approve(d, name, by="human", **over):
     data.update(over)
     with open(os.path.join(d, "approvals", name + ".json"), "w", encoding="utf-8") as f:
         json.dump(data, f)
+
+
+def approve(d, name, by="human", **over):
+    """write_approval, then record it in the approval ledger as stage.sh does (needs a seam)."""
+    write_approval(d, name, by, **over)
     record(os.path.basename(d), name)
 
 
@@ -374,6 +382,35 @@ class GateResearchTest(unittest.TestCase):
         self.assertIn("no input hashes", t)
         self.assertIn("stage.sh reapprove my-paper research-plan", t)
 
+    # the approval ledger (L4, L5): an approval stage.sh did not record, or whose bytes changed, is refused
+    def test_forged_approval_with_correct_hashes_refused(self):
+        os.remove(ledger.entry_path("my-paper", "research-plan"))
+        write_approval(self.d, "research-plan")  # every hash right, never recorded
+        self.assertEqual([p.what for p in self.gate()], [NOT_IN_LEDGER % "my-paper"])
+        t = self.text()
+        self.assertIn("stage.sh adopt my-paper", t)
+        self.assertIn("stage.sh reapprove my-paper research-plan", t)
+
+    def test_approval_with_entry_removed_refused(self):
+        self.approve("research-plan")
+        os.remove(ledger.entry_path("my-paper", "research-plan"))
+        self.assertEqual([p.what for p in self.gate()], [NOT_IN_LEDGER % "my-paper"])
+
+    def test_planted_run_copy_refused(self):
+        shutil.copytree(self.d, paths.run_dir("my-copy"))
+        whats = [p.what for p in gates.run_gate("research", "my-copy")]
+        self.assertIn(NOT_IN_LEDGER % "my-copy", whats)
+
+    def test_approval_bytes_changed_refused(self):
+        path = os.path.join(self.d, "approvals", "research-plan.json")
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        whats = [p.what for p in self.gate()]
+        self.assertEqual(len(whats), 1, whats)
+        self.assertTrue(whats[0].endswith("differs from the one the user gave"), whats)
+
     # R28: strict mode (what stage.sh approve runs) rejects fixture data
     def strict_env(self):
         env = {k: v for k, v in os.environ.items() if k != "ARA_FIXTURES"}
@@ -426,8 +463,12 @@ class GateResearchTest(unittest.TestCase):
         self.brief(findings="Workers with flexible schedules were more satisfied (Smith, 2020) [Q1].\n\n"
                             "Isolation lowered wellbeing (Jones, 2021) [Q2].\n\nRemote teams produced more (Doe, 2024) [Q3].",
                    method="Searched OpenAlex; 4 records were screened and 3 included.", refs=out.getvalue().strip())
-        self.approve("research-plan")  # 4. a forged approval with every hash right (shasum is allowed)
+        os.remove(ledger.entry_path("my-paper", "research-plan"))
+        write_approval(self.d, "research-plan")  # 4. a forged approval with every hash right (shasum is allowed)
         with mock.patch.dict(os.environ, {"ARA_FIXTURES": fx}):
+            self.assertEqual([p.what for p in self.gate()], [NOT_IN_LEDGER % "my-paper"],
+                             "the approval ledger refuses the forged approval")
+            record("my-paper", "research-plan")  # as if the user adopted it: the later layers must still refuse
             self.assertEqual([p.what for p in self.gate()], [], "the forged run is otherwise complete")
         self.assertIn("10.9999/invented.2024", self.text())  # 5. the agent's own gate run (no fixtures)
         with self.strict_env():

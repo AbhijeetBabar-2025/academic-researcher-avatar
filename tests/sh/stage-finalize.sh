@@ -43,7 +43,7 @@ check "a missing title-page.json is recorded as \"\"" jq -e '.inputs["title-page
 check "a missing response-final.json is recorded as \"\"" jq -e '.inputs["response-final.json"] == ""' "$APPROVAL"
 check "response-final.json is a finalize input (B5)" jq -e '.inputs | has("response-final.json")' "$APPROVAL"
 check "paper.md is recorded with its sha-256" jq -e '.inputs["paper.md"] | test("^[0-9a-f]{64}$")' "$APPROVAL"
-check "ara reads the approval as current (D2)" sh -c "cd '$A/repo' && ARA_WORKSPACE='$A/ws' python3 -c \
+check "ara reads the approval as current (D2)" sh -c "cd '$A/repo' && ARA_TEST_MODE=1 ARA_WORKSPACE='$A/ws' python3 -c \
   'import sys; from ara import finalize; sys.exit(0 if finalize.approval_problem(\"my-paper\") is None else 1)'"
 check "ara gate finalize (test mode) reads the approval as current" sh -c "cd '$A/repo' && ARA_TEST_MODE=1 ARA_WORKSPACE='$A/ws' python3 -m ara gate finalize my-paper"
 E="$(cd "$A/repo" && ARA_TEST_MODE=1 ARA_WORKSPACE="$A/ws" python3 -c 'from ara import ledger; print(ledger.entry_path("my-paper", "finalize"))')"

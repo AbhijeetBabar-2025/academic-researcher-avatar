@@ -2,10 +2,11 @@
 import json
 import os
 
-from ara import export, finalize, paper, revise, run, wording
+from ara import export, finalize, ledger, paper, revise, run, wording
 from ara.util import Problem
 from tests.fixtures import rounds
 from tests.fixtures.integrity import golden_text
+from tests.fixtures.ledger import record
 from tests.py.test_gate_research import approve
 from tests.py.test_review import SLUG, ReviewCase
 
@@ -129,6 +130,16 @@ class FinalizeTest(ReviewCase):
         self.assertIn("title-page.json", p.what)
         self.assertIn("stage.sh reapprove my-paper finalize", p.fix)
 
+    def test_approval_not_in_ledger(self):
+        self.accepted()
+        approve(self.d, "finalize")
+        self.assertIsNone(finalize.approval_problem(SLUG))
+        os.remove(ledger.entry_path(SLUG, "finalize"))
+        p = finalize.approval_problem(SLUG)
+        self.assertIsNotNone(p)
+        self.assertEqual(p.what, "the finalize approval of my-paper is not in the approval ledger")
+        self.assertIn("stage.sh adopt my-paper", p.fix)
+
     def test_approval_without_response_final_key(self):
         """A finalize approval made before response-final.json was an input (real run 7) stays current while the run
         has none (B5)."""
@@ -138,6 +149,7 @@ class FinalizeTest(ReviewCase):
         self.assertEqual(data["inputs"].pop("response-final.json"), "")
         with open(os.path.join(self.d, "approvals", "finalize.json"), "w", encoding="utf-8") as f:
             json.dump(data, f)
+        record(SLUG, "finalize")  # the user's approval as it was then (stage.sh recorded it)
         self.assertIsNone(finalize.approval_problem(SLUG))
         ids = [c["id"] for c in revise._comments(SLUG, 2, revise._decision(SLUG, 2))]
         path = wording.inbox_path(SLUG)

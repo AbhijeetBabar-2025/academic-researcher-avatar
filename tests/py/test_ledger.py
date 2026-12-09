@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from ara import cost, ledger, paths
+from ara.util import Problem
 from tests.fixtures.ledger import record
 from tests.py.test_gate_research import make_run
 
@@ -153,6 +154,22 @@ class LedgerTest(unittest.TestCase):
         os.remove(path)
         os.makedirs(path)
         self.assertDiffers()
+
+    def test_unknown_name_refused(self):
+        for name in ("../../x", "draft", "a/b", ""):
+            with self.assertRaises(Problem, msg=name):
+                ledger.entry_path("my-paper", name)
+            p = ledger.problem("my-paper", name)
+            self.assertIsNotNone(p, name)
+            self.assertIn("unknown approval", p.what)
+            self.assertFalse(ledger.recorded("my-paper", name))
+
+    def test_unreadable_approval_names_it(self):
+        record("my-paper", "research-plan")
+        os.remove(self.approval())
+        os.makedirs(self.approval())
+        p = self.assertDiffers()
+        self.assertTrue(p.why.startswith("approvals/research-plan.json cannot be read"), p.why)
 
     def test_copied_run_refused(self):
         shutil.copytree(paths.run_dir("my-paper"), paths.run_dir("my-copy"))

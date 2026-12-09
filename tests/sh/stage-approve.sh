@@ -118,7 +118,7 @@ write_brief(paths.run_dir("my-paper"), refs="\n".join(apa.reference(r) for r in 
 A3="$WS3/runs/my-paper/approvals/research.json"
 stage3() { (cd "$H" && ARA_WORKSPACE="$WS3" ARA_TEST_MODE=1 ARA_TTY="$YES" ARA_RECHECK_FIXTURES="$FX" bash scripts/stage.sh "$@"); }
 forge "Remote work and great satisfaction"
-(cd "$H" && ARA_WORKSPACE="$WS3" python3 -m ara gate research my-paper) >/dev/null 2>&1
+(cd "$H" && ARA_WORKSPACE="$WS3" ARA_TEST_MODE=1 python3 -m ara gate research my-paper) >/dev/null 2>&1
 check "the forged run passes its own gate (the forgery is otherwise complete)" test "$?" -eq 0
 stage3 approve my-paper research --yes >"$T/out" 2>&1; rc=$?
 check "a forged record is refused through the real ara recheck" test "$rc" -eq 1

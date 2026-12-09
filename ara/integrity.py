@@ -13,7 +13,7 @@ import json
 import os
 import re
 
-from ara import apa, citecheck, evidence, gates, library, method, outline, paper, paths, run, screening
+from ara import apa, citecheck, evidence, gates, ledger, library, method, outline, paper, paths, run, screening
 from ara.util import Problem, write_atomic
 
 CHECKS = [
@@ -478,8 +478,11 @@ def store_notes(slug, notes):
 
 
 def _plan_approved_at(slug):
-    """The `ts` of approvals/plan.json as a datetime, or None when the file is missing or unreadable, or its ts is not a
-    YYYY-MM-DDTHH:MM:SSZ timestamp (then every FAIL counts: fail closed)."""
+    """The `ts` of approvals/plan.json as a datetime, or None when the file is missing or unreadable, the approval
+    ledger does not record it (a forged later ts), or its ts is not a YYYY-MM-DDTHH:MM:SSZ timestamp (then every FAIL
+    counts: fail closed)."""
+    if not ledger.recorded(slug, "plan"):
+        return None
     try:
         with open(os.path.join(paths.run_dir(slug), "approvals", "plan.json"), encoding="utf-8") as f:
             return _timestamp(json.load(f).get("ts"))

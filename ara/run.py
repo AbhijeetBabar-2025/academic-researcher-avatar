@@ -267,6 +267,7 @@ def status(slug):
             lines.append("  WARNING %s verification is %r, not the pinned gate command %r: a stage marked passing "
                          "with it proves nothing; fix: python3 -m ara run repin %s"
                          % (x["id"], x.get("verification"), verification(slug, stage), slug))
+    from ara import ledger  # ledger imports this module
     for name in APPROVALS:
         if not approved(slug, name):
             lines.append("  approval %-14s waiting" % name)
@@ -279,7 +280,10 @@ def status(slug):
             data, stale = None, None
         ts = data.get("ts") if isinstance(data, dict) else None
         when = ts if isinstance(ts, str) and _APPROVAL_TS.fullmatch(ts) else "an unknown time"
-        if stale == []:
+        if stale == [] and not ledger.recorded(slug, name):
+            lines.append("  approval %-14s given at %s, not in the approval ledger: ask the user to run: bash "
+                         "scripts/stage.sh adopt %s" % (name, when, slug))
+        elif stale == []:
             lines.append("  approval %-14s given at %s" % (name, when))
         else:
             lines.append("  approval %-14s given at %s, stale (%s): ask the user to run: bash scripts/stage.sh "

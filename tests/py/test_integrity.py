@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from ara import apa, cli, gates, integrity, library, paper
+from ara import apa, cli, gates, integrity, ledger, library, paper
 from tests.fixtures.draft import record_all, write_paper
 from tests.fixtures.integrity import make_golden
 from ara.util import Problem
@@ -427,6 +427,14 @@ class IntegrityTest(unittest.TestCase):
         approve(self.d, "plan", ts="2026-02-02T10:00:00Z")
         self.history(*self.THREE_FAILS)
         self.assertEqual(integrity.failures_in_a_row(SLUG), 2)
+
+    def test_plan_ts_ignored_when_unrecorded(self):
+        """A plan approval the ledger does not record cannot reset the count (a forged later ts): fail closed."""
+        approve(self.d, "plan", ts="2026-02-02T10:00:00Z")
+        self.history(*self.THREE_FAILS)
+        self.assertEqual(integrity.failures_in_a_row(SLUG), 2)
+        os.remove(ledger.entry_path(SLUG, "plan"))
+        self.assertEqual(integrity.failures_in_a_row(SLUG), 3)
 
     def test_missing_or_unreadable_plan_approval_counts_all(self):
         self.history(*self.THREE_FAILS)

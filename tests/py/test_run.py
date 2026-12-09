@@ -9,12 +9,14 @@ import io
 
 from ara import cli, paths, run
 from ara.util import Problem
+from tests.fixtures.ledger import record
 
 
 class RunTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        patcher = mock.patch.dict(os.environ, {"ARA_WORKSPACE": self.tmp.name})
+        # ARA_TEST_MODE=1: the approval ledger is read from the workspace, never the real home
+        patcher = mock.patch.dict(os.environ, {"ARA_WORKSPACE": self.tmp.name, "ARA_TEST_MODE": "1"})
         patcher.start()
         self.addCleanup(patcher.stop)
         self.addCleanup(self.tmp.cleanup)
@@ -159,6 +161,7 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(d, "approvals", "research-plan.json"), "w", encoding="utf-8") as f:
             json.dump({"stage": "research-plan", "approved_by": "human", "ts": "2026-12-07T21:24:42Z",
                        "inputs": inputs}, f)
+        record("my-paper", "research-plan")
         out = run.status("my-paper")
         self.assertIn("  approval research-plan  given at 2026-12-07T21:24:42Z", out)
         self.assertIn("  approval research       waiting", out)
@@ -183,12 +186,28 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(d, "approvals", "research-plan.json"), "w", encoding="utf-8") as f:
             json.dump({"stage": "research-plan", "approved_by": "human", "ts": "2026-12-07T21:24:42Z",
                        "inputs": inputs}, f)
+        record("my-paper", "research-plan")
         given = [l for l in run.status("my-paper") if "approval research-plan" in l]
         self.assertRegex(given[0], r"^\s+approval research-plan\s+given at 2026-12-07T21:24:42Z$")
         with open(os.path.join(d, "rq-brief.md"), "w", encoding="utf-8") as f:
             f.write("changed\n")
         stale = [l for l in run.status("my-paper") if "approval research-plan" in l]
         self.assertRegex(stale[0], r"^\s+approval research-plan\s+given at 2026-12-07T21:24:42Z, stale \(")
+
+    def test_status_unrecorded_approval(self):
+        d = run.new("my-paper", self.intake())
+        with open(os.path.join(d, "rq-brief.md"), "w", encoding="utf-8") as f:
+            f.write("x\n")
+        inputs = {n: run.file_sha(os.path.join(d, n)) for n in run.APPROVAL_INPUTS["research-plan"]}
+        with open(os.path.join(d, "approvals", "research-plan.json"), "w", encoding="utf-8") as f:
+            json.dump({"stage": "research-plan", "approved_by": "human", "ts": "2026-12-07T21:24:42Z",
+                       "inputs": inputs}, f)
+        line = [l for l in run.status("my-paper") if "approval research-plan" in l][0]
+        self.assertEqual(line, "  approval research-plan  given at 2026-12-07T21:24:42Z, not in the approval ledger: "
+                               "ask the user to run: bash scripts/stage.sh adopt my-paper")
+        record("my-paper", "research-plan")
+        line = [l for l in run.status("my-paper") if "approval research-plan" in l][0]
+        self.assertEqual(line, "  approval research-plan  given at 2026-12-07T21:24:42Z")
 
     def test_status_approval_without_a_time(self):
         d = run.new("my-paper", self.intake())

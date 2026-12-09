@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from ara import apa, cli, gates, library, paper, paths, provenance, run, screening
+from ara import apa, cli, gates, ledger, library, paper, paths, provenance, run, screening
 from tests.fixtures.draft import (BUDGETS, SECTIONS, draft_text, make_draft, record_all, refs_paper, write_paper)
 from tests.py.test_gate_plan import OUTLINE
 from tests.py.test_gate_research import ABS_A, RECS, approve, write_brief, write_csv
@@ -443,6 +443,10 @@ class GateDraftTest(unittest.TestCase):
     def test_rule13_missing_plan_approval_fails(self):
         os.remove(self.path("approvals/plan.json"))
         self.assertIn("no human approval", self.one())
+
+    def test_rule13_plan_approval_not_in_ledger_fails(self):
+        os.remove(ledger.entry_path("my-paper", "plan"))
+        self.assertIn("the plan approval of my-paper is not in the approval ledger", self.one())
 
     def test_rule13_plan_gate_problems_are_prefixed(self):
         os.remove(self.path("approvals/research.json"))
