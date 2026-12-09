@@ -42,12 +42,19 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WS="${ARA_WORKSPACE:-$ROOT/workspace}"
 
-clean() { LC_ALL=C tr -d '\000-\010\013-\037\177'; }  # drop control characters (keep tab and newline) from shown text
-# jq defs for one shown field: `safe` turns C0/C1 controls, DEL (newline and tab too) and the bidi and isolate marks
-# (U+200E, U+200F, U+202A-U+202E, U+2066-U+2069) into "?", so a field cannot fake a line or reorder one; `cap` cuts
-# at 200 characters. explode/implode only (jq 1.5+), no regex.
-SAFE='def safe: tostring | explode | map(if . < 32 or (. >= 127 and . < 160) or . == 8206 or . == 8207
-  or (. >= 8234 and . <= 8238) or (. >= 8294 and . <= 8297) then 63 else . end) | implode;
+# clean: every line of shown text (commit subjects, paths, problems) through `safe`; before jq is known to exist,
+# only the control characters are dropped (keeping tab and newline).
+clean() {
+  if command -v jq >/dev/null 2>&1; then LC_ALL=C tr -d '\000-\010\013-\037\177' | jq -R -r "$SAFE"'safe'
+  else LC_ALL=C tr -d '\000-\010\013-\037\177'; fi
+}
+# jq defs for one shown field: `safe` turns C0/C1 controls, DEL (newline and tab too), the bidi and isolate marks
+# (U+061C, U+200E, U+200F, U+202A-U+202E, U+2066-U+2069), the line and paragraph separators (U+2028, U+2029) and the
+# zero-width space (U+200B) into "?", so a field cannot fake a line, hide text or reorder one; `cap` cuts at 200
+# characters. explode/implode only (jq 1.5+), no regex.
+SAFE='def safe: tostring | explode | map(if . < 32 or (. >= 127 and . < 160) or . == 1564 or . == 8203 or . == 8206
+  or . == 8207 or . == 8232 or . == 8233 or (. >= 8234 and . <= 8238) or (. >= 8294 and . <= 8297) then 63
+  else . end) | implode;
 def cap: if length > 200 then .[0:200] + "..." else . end; '
 shown() { jq -rn --arg s "$1" "$SAFE"'$s | safe'; }  # shown <text>: the text as one safe line
 problem() { printf 'WHAT: %s\nWHY: %s\nFIX: %s\n' "$1" "$2" "$3" | clean >&2; exit 1; }
@@ -180,7 +187,7 @@ EARLIER=""; PREV=""; PREV_HEAD=""; UNREC=""
 for f in "$RUN"/approvals/*.json; do
   [ -f "$f" ] || continue
   b="$(basename "$f" .json)"
-  line="$(jq -s -r --arg n "$b" "$SAFE"'if length != 1 then error("not one document") else .[0] end | "  \($n | safe)  \(.ts // "no time" | safe)  \(.note // "" | safe | cap)  (approved_by: \(.approved_by // "missing" | safe), rechecked: \(if .rechecked == true then "true" else "false" end) \(.rechecked_at // "" | safe))"' "$f" 2>/dev/null)" ||
+  line="$(jq -s -r --arg n "$b" "$SAFE"'if length != 1 then error("not one document") else .[0] end | "  \($n | safe)  \(.ts // "no time" | safe | cap)  \(.note // "" | safe | cap)  (approved_by: \(.approved_by // "missing" | safe | cap), rechecked: \(if .rechecked == true then "true" else "false" end) \(.rechecked_at // "" | safe | cap))"' "$f" 2>/dev/null)" ||
     line="  $(shown "$b")  (unreadable)"
   EARLIER="$EARLIER$line
 "
@@ -231,7 +238,7 @@ if [ "$CMD" = adopt ]; then
          fi
          ;;
     esac
-    LIST="$LIST$(jq -r --arg n "$b" --arg m "$m" --arg s "$s" "$SAFE"'"\($m) \($n)  stage: \(.stage // "missing" | safe)  \(.ts // "no time" | safe)  note: \(.note // "" | safe | cap)  approved_by: \(.approved_by // "missing" | safe)  rechecked: \(.rechecked // "missing" | safe)  [\($s)]"' "$c")
+    LIST="$LIST$(jq -r --arg n "$b" --arg m "$m" --arg s "$s" "$SAFE"'"\($m) \($n)  stage: \(.stage // "missing" | safe | cap)  \(.ts // "no time" | safe | cap)  note: \(.note // "" | safe | cap)  approved_by: \(.approved_by // "missing" | safe | cap)  rechecked: \(if has("rechecked") then .rechecked else "missing" end | safe | cap)  [\($s)]"' "$c")
 "
   done
   [ "$FOUND" = 1 ] || problem "no approvals of $SLUG to adopt" \
@@ -246,7 +253,7 @@ if [ "$CMD" = adopt ]; then
 "
     else
       DIFFS="$DIFFS  unless you made the change to $b yourself, do not adopt it: answer n, set it aside with
-    mkdir -p '$RUN/approvals/history' && mv '$RUN/approvals/$b.json' '$RUN/approvals/history/$b-set-aside.json'
+    mkdir -p '$RUN/approvals/history' && mv -n '$RUN/approvals/$b.json' '$RUN/approvals/history/$b-set-aside-$(date -u +%Y%m%dT%H%M%SZ)-$$.json'
   then run bash scripts/stage.sh adopt $SLUG again for the others, and then bash scripts/stage.sh approve $SLUG $b
   (reapprove would be refused while the others are not in the ledger)
 "

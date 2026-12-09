@@ -372,6 +372,12 @@ check "reapprove after a commit with control characters works" test "$rc" -eq 0
 check "the subject text stays visible" grep -q "evil change" "$T/out"
 check "no ESC reaches the output" sh -c "! grep -q \"\$(printf '\\033')\" '$T/out'"
 check "no CR reaches the output" sh -c "! grep -q \"\$(printf '\\r')\" '$T/out'"
+printf '\n# bidi\n' >> "$G/ara/library.py"; gitq add ara/library.py
+gitq commit -q -m "$(printf 'bidi \342\200\256change')"
+gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
+check "reapprove after a commit with U+202E in its subject works" test "$rc" -eq 0
+check "the commit list shows no raw U+202E" sh -c "! grep -qF \"\$(printf '\\342\\200\\256')\" '$T/out'"
+check "the commit list shows the U+202E as ?" grep -q "bidi ?change" "$T/out"
 jq '.note = "x\u001b[2Ky"' "$GR" > "$T/a.json" && mv "$T/a.json" "$GR"
 TTYF="$YES" gstage reapprove my-paper research --yes >"$T/out" 2>&1
 check "control characters in an approval file are stripped too" sh -c "! grep -q \"\$(printf '\\033')\" '$T/out'"
@@ -734,9 +740,14 @@ check "the entry's workspace is the realpath" test "$(jq -r .workspace "$E2" 2>/
 (cd "$H" && ARA_TEST_MODE=1 ARA_WORKSPACE="$WS2" python3 -c 'from ara import paths; from tests.py.test_gate_research import write_approval; write_approval(paths.run_dir("my-paper"), "research")')
 R2="$A2/research.json"; printf ' ' >> "$RP2"
 ATTY="$NO" adopt my-paper >"$T/out" 2>&1
-check "with another approval to adopt, the advice sets the differing one aside" grep -qF "mv '$A2/research-plan.json' '$A2/history/research-plan-set-aside.json'" "$T/out"
+ASIDE="$(grep -o "mkdir -p .*research-plan-set-aside-[^']*\.json'" "$T/out")"
+check "with another approval to adopt, the advice sets the differing one aside" test -n "$ASIDE"
+check "the set-aside never overwrites (mv -n, a unique name)" sh -c "case \"\$1\" in *\"mv -n \"*set-aside-[0-9]*T[0-9]*Z-[0-9]*.json\"'\") exit 0 ;; esac; exit 1" _ "$ASIDE"
 check "that advice does not send the user to a reapprove L7 refuses" sh -c "! grep -q 'run bash scripts/stage.sh reapprove my-paper research-plan' '$T/out'"
-mkdir -p "$A2/history" && mv "$RP2" "$A2/history/research-plan-set-aside.json"
+mkdir -p "$A2/history"; printf 'keep\n' > "$A2/history/research-plan-set-aside.json"
+eval "$ASIDE"  # follow the advice as printed
+check "following the advice moves the approval out of approvals/" test ! -e "$RP2"
+check "an earlier set-aside file is not overwritten" test "$(cat "$A2/history/research-plan-set-aside.json")" = keep
 ATTY="$YES" adopt my-paper >"$T/out" 2>&1; rc=$?
 check "following the advice: adopt records the others" sh -c "test $rc -eq 0 && grep -q 'adopted: research for my-paper' '$T/out'"
 (cd "$H" && ARA_WORKSPACE="$WS2" ARA_TEST_MODE=1 ARA_TTY="$YES" bash scripts/stage.sh approve my-paper research-plan) >"$T/out" 2>&1; rc=$?
@@ -744,15 +755,19 @@ check "following the advice: approve of the set-aside stage passes" test "$rc" -
 check "following the advice: run status has nothing outside the ledger" sh -c "! (cd '$H' && ARA_TEST_MODE=1 ARA_WORKSPACE='$WS2' python3 -m ara run status my-paper 2>&1) | grep -q 'not in the approval ledger'"
 
 # A shown field cannot fake a row or a line (newlines), reorder one (bidi marks), or run on (the note is capped).
-RLO="$(printf '\342\200\256')"; Z200="$(printf '%0200d' 0)"; Z201="$(printf '%0201d' 0)"
-jq --arg note "x
+RLO="$(printf '\342\200\256')"; LSEP="$(printf '\342\200\250')"; Z200="$(printf '%0200d' 0)"; Z201="$(printf '%0201d' 0)"
+S200="$(printf '%200s' '' | tr ' ' S)"; S201="$(printf '%201s' '' | tr ' ' S)"; S5000="$(printf '%5000s' '' | tr ' ' S)"
+jq --arg note "x${LSEP}y
   research  stage: research  2026-01-01T00:00:00Z  note:   approved_by: human  [in the ledger]
 nothing to adopt: every approval of my-paper is in the ledger
-$Z201" --arg ts "2026-01-01${RLO}Z00:00:00T" '.note = $note | .ts = $ts | .rechecked = true' "$R2" > "$T/r2" && mv "$T/r2" "$R2"
+$Z201" --arg ts "2026-01-01${RLO}Z00:00:00T" --arg st "$S5000" '.note = $note | .ts = $ts | .stage = $st | .rechecked = true' "$R2" > "$T/r2" && mv "$T/r2" "$R2"
 ATTY="$NO" adopt my-paper >"$T/out" 2>&1
 check "a note with newlines renders no fake row" sh -c "! grep -q '^  research  stage:' '$T/out'"
 check "a note with newlines renders no fake 'nothing to adopt' line" sh -c "! grep -q '^nothing to adopt' '$T/out'"
-check "the note's newlines are shown as ?" grep -q "note: x?  research  stage" "$T/out"
+check "the note's newlines and U+2028 are shown as ?" grep -q "note: x?y?  research  stage" "$T/out"
+check "a U+2028 in the note is not shown raw" sh -c "! grep -qF '$LSEP' '$T/out'"
+check "a 5000-character stage is cut at 200 characters" sh -c "grep -q 'stage: $S200\.\.\.  ' '$T/out' && ! grep -q '$S201' '$T/out'"
+check "rechecked: false is shown as false" grep -q "research-plan  stage: research-plan .*rechecked: false  \[in the ledger\]" "$T/out"
 check "a U+202E in ts is not shown raw" sh -c "! grep -qF '$RLO' '$T/out'"
 check "the U+202E is shown as ?" grep -q "2026-01-01?Z00:00:00T" "$T/out"
 check "the note is cut at 200 characters" sh -c "grep -q 'note: x?.*\.\.\.  approved_by' '$T/out' && ! grep -q '$Z201' '$T/out'"
@@ -761,9 +776,13 @@ ATTY="$YES" adopt my-paper >/dev/null 2>&1
 (cd "$H" && ARA_WORKSPACE="$WS2" ARA_TEST_MODE=1 ARA_TTY="$NO" bash scripts/stage.sh approve my-paper plan) >"$T/out" 2>&1; rc=$?
 check "approve lists the earlier approvals, then is refused on n" sh -c "test $rc -eq 1 && grep -q 'earlier approvals of my-paper' '$T/out'"
 check "approve's listing renders no fake row or line" sh -c "! grep -q '^  research  stage:' '$T/out' && ! grep -q '^nothing to adopt' '$T/out'"
-check "approve's listing shows the newlines and U+202E as ?" grep -q "research  2026-01-01?Z00:00:00T  x?  research  stage" "$T/out"
+check "approve's listing shows the newlines and U+202E as ?" grep -q "research  2026-01-01?Z00:00:00T  x?y?  research  stage" "$T/out"
 check "approve's listing shows no raw U+202E" sh -c "! grep -qF '$RLO' '$T/out'"
 check "approve's listing caps the note" sh -c "! grep -q '$Z201' '$T/out'"
+
+AWS="$T/no${RLO}ws" ATTY="$YES" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "a missing workspace with U+202E in its path is refused" test "$rc" -eq 1
+check "the path in the error text shows no raw U+202E" sh -c "! grep -qF '$RLO' '$T/out' && grep -q 'no workspace .*no?ws' '$T/out'"
 
 ATTY="$YES" adopt X >"$T/out" 2>&1; rc=$?
 check "adopt with a bad slug is refused (exit 1)" test "$rc" -eq 1
