@@ -46,10 +46,11 @@
     {
       "id": "academic-approval-shell",
       "tool": "^Bash$",
-      "match": "stage\\.sh[\\\"']?\\s+[\\\"']?(?:re)?approve\\b",
-      "what": "Running stage.sh approve or reapprove blocked",
+      "field": "plain",
+      "match": "stage\\.sh[\\\"']?\\s+[\\\"']?(?:(?:re)?approve|adopt)\\b",
+      "what": "Running stage.sh approve, reapprove or adopt blocked",
       "why": "Approvals are the human's decision; an agent that approves its own stage removes the checkpoint.",
-      "fix": "Ask the user to run it themselves: bash scripts/stage.sh approve <slug> <name> [note]"
+      "fix": "Ask the user to run it themselves: bash scripts/stage.sh approve <slug> <name> [note], or bash scripts/stage.sh adopt <slug>"
     },
     {
       "id": "academic-approvals-write",
@@ -242,19 +243,19 @@
     {
       "id": "academic-transcripts-write",
       "tool": "^(Edit|Write|MultiEdit|NotebookEdit)$",
-      "match": "(?i)(?:^|/)\\.claude/projects/",
-      "what": "Writing into Claude Code's transcript folder blocked",
-      "why": "~/.claude/projects/ holds the session transcripts ara cost measures; a file written there could stand in for the run's real token use.",
-      "fix": "Measure with: python3 -m ara cost <slug> --session."
+      "match": "(?i)(?:^|/)(?:\\.claude/projects/|\\.local/share/ara(?:/|$))",
+      "what": "Writing into Claude Code's transcript folder or the approval ledger blocked",
+      "why": "~/.claude/projects/ holds the session transcripts ara cost measures; a file written there could stand in for the run's real token use. ~/.local/share/ara/ holds the approval ledger, the record of the user's approvals that the gates check.",
+      "fix": "Measure with: python3 -m ara cost <slug> --session. Only bash scripts/stage.sh, run by the user, writes the approval ledger."
     },
     {
       "id": "academic-transcripts-shell",
       "tool": "^Bash$",
       "field": "plain",
-      "match": "^(?!\\s*python3?\\s+-m\\s*ara\\s[^;&|\\n\\r`$<>()]*(?:\\s2>&1)?\\s*\\z)(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|(?:^|[\\n;&|(]|\\$\\(|\\b(?:xargs|env|command|exec|nohup|time)\\s)\\s*(?:[^\\s;&|<>()]*/)?(?:(?:sponge|ex)(?![\\w./-])|n?vim?(?![\\w./-])[^;&|\\n]*\\s(?:-[A-Za-z]*[cesES]|--cmd\\b|\\+))|\\bgit\\s+(?:checkout|restore)\\b|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\b(?:bsd|g)?tar\\b[^;&|\\n]*\\s(?:-[A-Za-z]*[xC]|--extract\\b|--directory\\b)|\\bunzip\\b|\\bcurl\\b[^;&|\\n]*\\s(?:-[A-Za-z]*o(?![\\w-])|--output\\b)|\\bwget\\b[^;&|\\n]*\\s(?:-[A-Za-z]*O|--output-document\\b)|\\bpython3?\\b|\\bperl\\b|\\bnode\\b|\\bruby\\b))[\\s\\S]*(?<![\\w.-])(?i:\\.claude)(?:/|(?=[\\s;&|<>)]|\\z))",
-      "what": "Shell write to Claude Code's folder blocked",
-      "why": "~/.claude/projects/ holds the session transcripts ara cost measures; a file written there could stand in for the run's real token use.",
-      "fix": "Measure with: python3 -m ara cost <slug> --session, or pass a transcript path spelled out or with ~ (not $HOME). Reading with cat, jq or wc is fine."
+      "match": "^(?!\\s*python3?\\s+-m\\s*ara\\s[^;&|\\n\\r`$<>()]*(?:\\s2>&1)?\\s*\\z)(?=[\\s\\S]*(?:(?<![0-9&])>|\\b1>(?!&)|&>|(?:^|[\\n;&|(]|\\$\\(|\\b(?:xargs|env|command|exec|nohup|time)\\s)\\s*(?:[^\\s;&|<>()]*/)?(?:(?:sponge|ex)(?![\\w./-])|n?vim?(?![\\w./-])[^;&|\\n]*\\s(?:-[A-Za-z]*[cesES]|--cmd\\b|\\+))|\\bgit\\s+(?:checkout|restore)\\b|\\btee\\b|\\bmv\\b|\\bcp\\b|\\brm\\b|\\btouch\\b|\\bln\\b|\\bdd\\b|\\bunlink\\b|\\btruncate\\b|\\binstall\\b|\\brsync\\b|\\bditto\\b|\\bpatch\\b|-delete\\b|\\bsed\\b[\\s\\S]*\\s-i|\\b(?:bsd|g)?tar\\b[^;&|\\n]*\\s(?:-[A-Za-z]*[xC]|--extract\\b|--directory\\b)|\\bunzip\\b|\\bcurl\\b[^;&|\\n]*\\s(?:-[A-Za-z]*o(?![\\w-])|--output\\b)|\\bwget\\b[^;&|\\n]*\\s(?:-[A-Za-z]*O|--output-document\\b)|\\bpython3?\\b|\\bperl\\b|\\bnode\\b|\\bruby\\b))[\\s\\S]*(?<![\\w.-])(?i:\\.claude|\\.local)(?:/|(?=[\\s;&|<>)]|\\z))",
+      "what": "Shell write to Claude Code's folder or the approval ledger blocked",
+      "why": "~/.claude/projects/ holds the session transcripts ara cost measures; a file written there could stand in for the run's real token use. ~/.local/share/ara/ holds the approval ledger, the record of the user's approvals that the gates check.",
+      "fix": "Measure with: python3 -m ara cost <slug> --session, or pass a transcript path spelled out or with ~ (not $HOME). Reading with cat, jq or wc is fine. Only bash scripts/stage.sh, run by the user, writes the approval ledger."
     },
     {
       "id": "academic-run-dir-shell",
@@ -284,10 +285,10 @@
     {
       "id": "academic-env-override",
       "tool": "^Bash$",
-      "match": "(?<![$\\w{])(?:ARA_(?:FIXTURES|WORKSPACE|TRANSCRIPT_DIR|TEST_MODE|RECHECK_CMD|RECHECK_FIXTURES|TTY|ROOT|PY_CANDIDATES|WALK_LIMIT)|CLAUDE_CONFIG_DIR)\\b|\\$\\{(?:ARA_(?:FIXTURES|WORKSPACE|TRANSCRIPT_DIR|TEST_MODE|RECHECK_CMD|RECHECK_FIXTURES|TTY|ROOT|PY_CANDIDATES|WALK_LIMIT)|CLAUDE_CONFIG_DIR)(?!\\})",
-      "what": "Setting ARA_FIXTURES, ARA_WORKSPACE, ARA_TRANSCRIPT_DIR, CLAUDE_CONFIG_DIR or a stage.sh test variable blocked",
-      "why": "ARA_FIXTURES makes ara answer from a local file instead of Crossref, and ARA_WORKSPACE points ara and verify-feature at another folder; either lets invented data pass a gate. ARA_TRANSCRIPT_DIR and CLAUDE_CONFIG_DIR point the token meter (ara cost --session) at another folder, such as an empty one, so a run could pass its token cap unmeasured. ARA_TEST_MODE, ARA_RECHECK_CMD, ARA_RECHECK_FIXTURES, ARA_TTY and ARA_PY_CANDIDATES are test-only seams in scripts/stage.sh that replace the live Crossref recheck, the human's confirmation and the python3 search; ARA_ROOT tells the approval's copy of ara where the repo is.",
-      "fix": "Run python3 -m ara <command> as it is; it uses the real APIs, the repo's workspace/ and this project's own Claude Code transcripts. Reading \"$ARA_WORKSPACE\", \"$ARA_TRANSCRIPT_DIR\" or \"$CLAUDE_CONFIG_DIR\" is fine."
+      "match": "(?<![$\\w{])(?:ARA_(?:FIXTURES|WORKSPACE|TRANSCRIPT_DIR|LEDGER_DIR|TEST_MODE|RECHECK_CMD|RECHECK_FIXTURES|TTY|ROOT|PY_CANDIDATES|WALK_LIMIT)|CLAUDE_CONFIG_DIR)\\b|\\$\\{(?:ARA_(?:FIXTURES|WORKSPACE|TRANSCRIPT_DIR|LEDGER_DIR|TEST_MODE|RECHECK_CMD|RECHECK_FIXTURES|TTY|ROOT|PY_CANDIDATES|WALK_LIMIT)|CLAUDE_CONFIG_DIR)(?!\\})",
+      "what": "Setting ARA_FIXTURES, ARA_WORKSPACE, ARA_TRANSCRIPT_DIR, ARA_LEDGER_DIR, CLAUDE_CONFIG_DIR or a stage.sh test variable blocked",
+      "why": "ARA_FIXTURES makes ara answer from a local file instead of Crossref, and ARA_WORKSPACE points ara and verify-feature at another folder; either lets invented data pass a gate. ARA_TRANSCRIPT_DIR and CLAUDE_CONFIG_DIR point the token meter (ara cost --session) at another folder, such as an empty one, so a run could pass its token cap unmeasured. ARA_TEST_MODE, ARA_RECHECK_CMD, ARA_RECHECK_FIXTURES, ARA_TTY and ARA_PY_CANDIDATES are test-only seams in scripts/stage.sh that replace the live Crossref recheck, the human's confirmation and the python3 search; ARA_ROOT tells the approval's copy of ara where the repo is. ARA_LEDGER_DIR points ara and stage.sh at another approval ledger, such as one the agent wrote.",
+      "fix": "Run python3 -m ara <command> as it is; it uses the real APIs, the repo's workspace/ and this project's own Claude Code transcripts. Reading \"$ARA_WORKSPACE\", \"$ARA_TRANSCRIPT_DIR\", \"$ARA_LEDGER_DIR\" or \"$CLAUDE_CONFIG_DIR\" is fine."
     },
     {
       "id": "academic-path-normalise",

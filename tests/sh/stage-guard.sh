@@ -32,6 +32,23 @@ expect "denies approve with a note and path prefix" deny "$(bash_call "./scripts
 expect "denies approve chained after another command" deny "$(bash_call "cd $H && bash scripts/stage.sh approve x finalize")"
 expect "allows stage.sh with no approve" allow "$(bash_call "bash scripts/stage.sh --help")"
 expect "allows reading stage.sh" allow "$(bash_call "cat scripts/stage.sh")"
+expect "denies the agent running stage.sh adopt" deny "$(bash_call "bash scripts/stage.sh adopt my-paper")"
+expect "denies adopt with a quoted subcommand" deny "$(bash_call "bash scripts/stage.sh 'adopt' my-paper")"
+expect "denies adopt with a quoted script name" deny "$(bash_call "bash \"scripts/stage.sh\" adopt my-paper")"
+# adopt anywhere in a command: a pseudo-terminal can answer adopt's confirmation, so wrappers are denied too
+for C in './scripts/stage.sh adopt x' '/bin/bash scripts/stage.sh adopt x' 'script -q /dev/null bash scripts/stage.sh adopt x' \
+  "expect -c 'spawn bash scripts/stage.sh adopt x; send y\\r; expect eof'" 'bash -c "bash scripts/stage.sh adopt x"' \
+  'env bash scripts/stage.sh adopt x' 'nohup bash scripts/stage.sh adopt x' 'printf "y\n" | bash scripts/stage.sh adopt x' \
+  "python3 -c \"import pty; pty.spawn(['bash','scripts/stage.sh','adopt','x'])\"" \
+  "python3 -c \"import pty,os; pid,fd=pty.fork(); pid or os.execvp('bash',['bash','-c','scripts/stage.sh adopt x'])\"" \
+  "cd $H && bash 'scripts/stage.sh' \"adopt\" x" $'bash scripts/stage.sh \\\n adopt x' $'bash scripts/stage.sh \\\n approve x plan'; do
+  expect "denies $C" deny "$(bash_call "$C")"
+done
+# over-block (as for approve): any command that spells "stage.sh adopt", such as grep -n "stage.sh adopt" README.md
+for C in 'grep adopt scripts/stage.sh' 'git diff scripts/stage.sh' 'ls ~/.local/share' 'bash tests/sh/stage-approve.sh' \
+  'grep -n adopt README.md'; do
+  expect "allows $C" allow "$(bash_call "$C")"
+done
 echo "  academic-approvals-write"
 expect "denies Write to an approval file" deny "$(file_call Write "$W/runs/x/approvals/a.json")"
 expect "denies Edit to an approval file" deny "$(file_call Edit "$W/runs/x/approvals/research.json")"

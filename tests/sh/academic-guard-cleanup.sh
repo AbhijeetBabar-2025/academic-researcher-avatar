@@ -287,4 +287,26 @@ for C in 'rm workspace/runs/x/notes.md' 'cp notes.txt workspace/runs/x/' 'rm wor
   'rm -r myruns/./x' 'rm -r /tmp/test-runs//x'; do
   expect "allow $C" allow "$(bash_call "$C")"
 done
+echo "  approval ledger (L9)"
+L=/Users/a/.local/share/ara/approvals/0abc/my-paper
+expect "deny Write a ledger entry" deny "$(file_call Write "$L/plan.json")"
+expect "deny Write a ledger entry whose path has workspace/" deny \
+  "$(file_call Write /Users/a/.local/share/ara/approvals/0abc/workspace/plan.json)"
+expect "deny Edit a ledger entry" deny "$(file_call Edit "$L/plan.json")"
+expect "deny MultiEdit a ledger entry" deny "$(file_call MultiEdit "$L/plan.json")"
+for C in 'echo {} > ~/.local/share/ara/approvals/0abc/my-paper/plan.json' \
+  "cp /tmp/e.json ~/.lo''cal/share/ara/approvals/0abc/my-paper/plan.json" \
+  'ln -s /Users/a/repo/workspace ~/.local/share/ara' 'cd ~/.local/share && ln -s /tmp/x ara' \
+  "python3 -c \"open('/Users/a/.local/share/ara/approvals/x/y/plan.json','w').write('{}')\"" \
+  'rm -r ~/.local/share/ara' 'mkdir -p /tmp/l && tee ~/.local/share/ara/approvals/x/y/plan.json < /tmp/e' \
+  'ARA_LEDGER_DIR=/tmp/l python3 -m ara gate plan my-paper' 'export ARA_LEDGER_DIR=/tmp/l' \
+  'env ARA_LEDGER_DIR=/tmp/l bash scripts/stage.sh approve x plan' 'echo ${ARA_LEDGER_DIR:=/tmp/l}'; do
+  expect "deny $C" deny "$(bash_call "$C")"
+done
+for C in 'cat ~/.local/share/ara/approvals/0abc/my-paper/plan.json' 'ls -la ~/.local/share/ara' \
+  'jq . ~/.local/share/ara/approvals/0abc/my-paper/plan.json' 'python3 -m ara gate plan my-paper' \
+  'echo "$ARA_LEDGER_DIR"' 'find ~/.local/share/ara -name "*.json"' 'wc -c ~/.local/share/ara/approvals/0abc/my-paper/plan.json'; do
+  expect "allow $C" allow "$(bash_call "$C")"
+done
+expect "allow Write a run note (not the ledger)" allow "$(file_call Write "$W/runs/x/notes.md")"
 echo; echo "academic guard clean-up passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]
