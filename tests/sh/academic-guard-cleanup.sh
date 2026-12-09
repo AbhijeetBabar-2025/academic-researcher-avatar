@@ -193,7 +193,20 @@ expect "allow ara cost --session (F3)" allow "$(bash_call "$ARA cost x --session
 expect "allow ls ~/.claude/projects" allow "$(bash_call 'ls ~/.claude/projects')"
 expect "allow wc -l a transcript" allow "$(bash_call 'wc -l ~/.claude/projects/-a/s.jsonl')"
 expect "allow jq -c .sessionId a transcript" allow "$(bash_call 'jq -c .sessionId ~/.claude/projects/-a/s.jsonl')"
-expect "allow cat .claude/commands/paper.md" allow "$(bash_call 'cat .claude/commands/paper.md')"
+expect "allow git add .claude/commands/paper.md" allow "$(bash_call 'git add .claude/commands/paper.md')"
+expect "allow git diff .claude/" allow "$(bash_call 'git diff .claude/')"
+expect "allow Write a note in a run (not the transcript folder)" allow "$(file_call Write "$W/runs/x/notes.md")"
+expect "deny ara cost with a \$HOME transcript (by design: the exemption refuses \$)" deny \
+  "$(bash_call "$ARA cost x \$HOME/.claude/projects/-a/s.jsonl")"
+expect "deny tar -x into the transcript folder" deny "$(bash_call 'tar -xf a.tar -C ~/.claude/projects/x')"
+expect "deny unzip into the transcript folder" deny "$(bash_call 'unzip a.zip -d ~/.claude/projects/x')"
+expect "deny curl -o into the transcript folder" deny \
+  "$(bash_call 'curl -o ~/.claude/projects/x/s.jsonl https://example.org/s.jsonl')"
+expect "deny wget -O into the transcript folder" deny \
+  "$(bash_call 'wget -O ~/.claude/projects/x/s.jsonl https://example.org/s.jsonl')"
+expect "deny curl --output over cost.jsonl" deny \
+  "$(bash_call 'curl --output workspace/runs/x/cost.jsonl https://example.org/c')"
+expect "deny unzip -o over cost.jsonl" deny "$(bash_call 'unzip -o a.zip -d workspace/runs/x cost.jsonl')"
 
 echo "  academic-run-dir-shell: python, tar, git (G1)"
 for P in "import shutil; shutil.rmtree('workspace/runs/x')" \
@@ -203,7 +216,10 @@ for P in "import shutil; shutil.rmtree('workspace/runs/x')" \
   "import os; os.rmdir('workspace/runs/x')" \
   "from shutil import rmtree; rmtree('runs/x')" \
   "import pathlib; pathlib.Path('workspace/runs/x/notes.md').unlink()" \
-  "import pathlib; pathlib.Path('workspace/runs/x').rmdir()"; do
+  "import pathlib; pathlib.Path('workspace/runs/x').rmdir()" \
+  "import shutil; shutil.rmtree('workspace')" \
+  "import shutil; shutil.rmtree('runs')" \
+  "import shutil; shutil.rmtree('workspace/runs/')"; do
   expect "deny python3 -c \"$P\"" deny "$(bash_call "python3 -c \"$P\"")"
 done
 for C in 'tar -cf /tmp/x.tar --remove-files workspace/runs/x' \
@@ -214,17 +230,25 @@ for C in 'tar -cf /tmp/x.tar --remove-files workspace/runs/x' \
   'git restore workspace/runs' \
   'git -C workspace restore runs/x' \
   'git -C workspace/runs/x restore .' \
-  'git -C workspace/runs restore x'; do
+  'git -C workspace/runs restore x' \
+  "cd workspace && python3 -c \"import shutil; shutil.rmtree('runs')\""; do
   expect "deny $C" deny "$(bash_call "$C")"
 done
 for P in "import os; print(os.listdir('workspace/runs/x'))" \
   "print(open('workspace/runs/x/paper.md').read().replace('a','b'))" \
-  "import os; os.remove('/tmp/test-runs/a')"; do
+  "import os; os.remove('/tmp/test-runs/a')" \
+  "import shutil; shutil.rmtree('/tmp/test-runs')" \
+  "import shutil; shutil.rmtree('/tmp/my-workspace')" \
+  "import os; os.remove('workspace-notes.txt')"; do
   expect "allow python3 -c \"$P\"" allow "$(bash_call "python3 -c \"$P\"")"
 done
 for C in 'tar -cf /tmp/b.tar workspace/runs/x' \
   'git status workspace/runs/x' \
   'git checkout -b runs-fix' \
+  'git checkout -b fix/runs' \
+  'git checkout -b feature/workspace' \
+  'git checkout -B fix/runs' \
+  'git checkout --orphan fix/runs' \
   'git restore --staged docs/notes/x.md' \
   'git log -- workspace/runs'; do
   expect "allow $C" allow "$(bash_call "$C")"
