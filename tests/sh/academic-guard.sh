@@ -764,6 +764,15 @@ expect "allows open of process-record.md for slug python-ruby-perl" allow "$(bas
 expect "denies python3.11 -c naming paper.docx" deny "$(bash_call "python3.11 -c \"open('$X/paper.docx','w')\"")"
 expect "denies /usr/bin/python3 -c naming paper.docx" deny "$(bash_call "/usr/bin/python3 -c \"open('$X/paper.docx','w')\"")"
 expect "denies node -e naming process-record.md" deny "$(bash_call "node -e \"require('fs').writeFileSync('$X/process-record.md','')\"")"
+echo "  academic-export-shell: single-dash and continued converter forms (fix round 2)"
+expect "denies soffice -convert-to (single dash) -outdir the run" deny "$(bash_call "soffice --headless -convert-to docx /tmp/paper.html -outdir $X")"
+expect "denies libreoffice -convert-to (single dash)" deny "$(bash_call "libreoffice -convert-to docx /tmp/paper.odt")"
+expect "denies soffice with --convert-to on a continued line" deny "$(bash_call "soffice --headless \\
+ --convert-to docx /tmp/paper.html --outdir $X")"
+expect "denies textutil with -convert on a continued line" deny "$(bash_call "textutil \\
+ -convert docx $X/paper.html")"
+expect "denies libreoffice with -convert-to on a continued line" deny "$(bash_call "libreoffice \\
+ -convert-to docx /tmp/paper.odt")"
 
 echo "instructions"
 I="$A/INSTRUCTIONS.md"
