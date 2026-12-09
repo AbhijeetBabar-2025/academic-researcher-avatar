@@ -59,7 +59,7 @@ def _wording_record(slug, d):
     with open(os.path.join(d, "review-2", "decision.json"), encoding="utf-8") as f:
         reviews = {r["role"]: r for r in json.load(f)["reviews"]}
     ids = [c["id"] for role in review.ROLES if role in reviews for c in reviews[role]["comments"]]
-    changed = [c["after"] for c in wording._delta(slug, 2)[0] if c["kind"] == "changed"]
+    changed = [c["after"] for c in wording.paper_delta(slug, 2)[0] if c["kind"] == "changed"]
     if len(changed) != 1 or not ids:
         raise AssertionError("the wording pass of %s changed %r against review-2/paper.md, not one paragraph, or "
                              "round 2 has no comments (%r)" % (slug, changed, ids))

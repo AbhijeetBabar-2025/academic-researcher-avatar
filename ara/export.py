@@ -215,7 +215,7 @@ def run(slug):
     """`ara export`: refuse (Refused, nothing written) unless preconditions() is empty; else remove export.json, write
     paper-final.md, paper.docx through Pandoc (or remove an earlier one when there is no usable Pandoc, decision
     F3/D6) and process-record.md, then export.json last (D5), unless paper.md or the finalize approval changed
-    meanwhile (C6). Returns the manifest written."""
+    meanwhile (C6: re-checked after the manifest's last read, just before export.json). Returns the manifest written."""
     d = paths.run_dir(slug)
     paper_sha = runs.file_sha(paper.path(slug))  # before the checks, so the text checked is the text exported
     approval_sha = runs.file_sha(os.path.join(d, "approvals", "finalize.json"))
@@ -236,6 +236,10 @@ def run(slug):
     else:
         _remove(docx)  # it would be stale
     write_atomic(os.path.join(d, "process-record.md"), text, "process-record.md of %s" % slug)
+    manifest = {"ts": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "approval_sha256": approval_sha,
+                "paper_sha256": paper_sha, "format": "docx" if tool else "markdown",
+                "pandoc": tool[1] if tool else None,
+                "files": {n: runs.file_sha(os.path.join(d, n)) for n in OUTPUTS if tool or n != "paper.docx"}}
     if runs.file_sha(paper.path(slug)) != paper_sha:
         raise Problem("paper.md changed while ara export ran",
                       "the outputs must all come from the approved paper.md, so no export.json was written",
@@ -244,10 +248,6 @@ def run(slug):
         raise Problem("approvals/finalize.json changed while ara export ran",
                       "the outputs must all come from one finalize approval, so no export.json was written",
                       "check python3 -m ara run status %s, then run: python3 -m ara export %s" % (slug, slug))
-    manifest = {"ts": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "approval_sha256": approval_sha,
-                "paper_sha256": paper_sha, "format": "docx" if tool else "markdown",
-                "pandoc": tool[1] if tool else None,
-                "files": {n: runs.file_sha(os.path.join(d, n)) for n in OUTPUTS if tool or n != "paper.docx"}}
     write_atomic(os.path.join(d, MANIFEST), json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
                  "%s of %s" % (MANIFEST, slug))
     return manifest

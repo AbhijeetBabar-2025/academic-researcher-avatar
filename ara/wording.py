@@ -157,7 +157,7 @@ def stored(k, entries, comments, ts, before, after):
     return {"round": k, "ts": ts, "paper_before_sha256": before, "paper_after_sha256": after, "entries": out}
 
 
-def _delta(slug, k):
+def paper_delta(slug, k):
     """(changes of paper.md against review-K/paper.md, the locations of paper.md, paper.md's sha256)."""
     before = revise._text(revise.final_copy(slug), "review-%d/paper.md of %s" % (k, slug))
     after_text, after = revise._paper_text(paper.path(slug), "paper.md of %s" % slug)
@@ -173,13 +173,12 @@ def record(slug, path):
     revise._raise_all(gate2._freeze(slug, {"round": k}), "")
     comments = revise._comments(slug, k, data)
     try:
-        raw = response.read(path)
+        raw = response.read(path, "wording record for %s" % NAME)
     except Problem as p:
-        raise Problem("the wording record for %s in %s: %s" % (NAME, path, p.what),
-                      "the file must hold only the wording record JSON object, so nothing else is read as part of it",
+        raise Problem(p.what, p.why,
                       "save only the wording record ({\"round\": %d, \"entries\": [...]}) to %s with the Write tool, "
                       "then run %s" % (k, inbox_path(slug), _command(slug)))
-    changes, where, after = _delta(slug, k)
+    changes, where, after = paper_delta(slug, k)
     entries = validate(k, raw, comments, where, changes, "the wording record for %s in %s" % (NAME, path), slug)
     if integrity._sha_file(paper.path(slug)) != after:
         raise Problem("paper.md of %s changed while ara revise wording ran, so %s was not written" % (slug, NAME),
@@ -222,7 +221,7 @@ def check(slug):
     except (OSError, UnicodeDecodeError, ValueError, RecursionError, AttributeError, TypeError) as e:
         return [Problem("%s is not valid: %s" % (name, str(e) or type(e).__name__), why, fix)]
     try:
-        changes, where, after = _delta(slug, k)
+        changes, where, after = paper_delta(slug, k)
     except Problem as p:
         return [Problem("%s cannot be checked: %s" % (name, p.what), p.why, "%s; then %s" % (p.fix, fix))]
     if st.get("paper_after_sha256") != after:

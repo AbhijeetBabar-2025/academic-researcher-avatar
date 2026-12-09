@@ -133,12 +133,22 @@ class WordingTest(ReviseCase):
     def test_read_refusals_name_the_wording_record(self):
         rounds.finalized(SLUG)
         path = wording.inbox_path(SLUG)
-        for raw, part in (("not json", "not valid JSON"), ('{"round": 2, "entries": []} thanks', "text after the JSON")):
+        for raw, part in (("not json", "is not valid JSON"),
+                          ('{"round": 2, "entries": []} thanks', "has text after the JSON")):
             p = self.refused(None, raw)
-            self.assertTrue(p.what.startswith("the wording record for response-final.json in %s: " % path), p.what)
-            self.assertIn(part, p.what)
+            self.assertTrue(p.what.startswith("the wording record for response-final.json in %s %s" % (path, part)),
+                            p.what)
             self.assertNotIn("response JSON", p.fix)
             self.assertIn("python3 -m ara revise wording my-paper %s" % path, p.fix)
+
+    def test_read_refusal_keeps_position(self):
+        rounds.finalized(SLUG)
+        path = wording.inbox_path(SLUG)
+        p = self.refused(None, raw='{"round": 2,, "entries": []}')
+        self.assertEqual(p.what, "the wording record for response-final.json in %s is not valid JSON" % path)
+        self.assertEqual(p.what.count(path), 1)
+        self.assertIn("line 1 column", p.why)
+        self.assertIn("python3 -m ara revise wording", p.fix)
 
     def test_freeze_holds(self):
         rounds.finalized(SLUG)
