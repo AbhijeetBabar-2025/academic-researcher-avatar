@@ -23,6 +23,20 @@ def record(slug, name):
     return path
 
 
+def archive(slug, name, basename):
+    """Move approvals/<name>.json of slug to approvals/history/<basename> and its ledger entry to
+    <run ledger folder>/history/<basename>, as scripts/stage.sh reapprove does. Returns the ledger history path."""
+    if not ledger.seam():
+        raise RuntimeError("ledger entries are moved in tests only under ARA_FIXTURES or ARA_TEST_MODE=1")
+    d = os.path.join(paths.run_dir(slug), "approvals")
+    os.makedirs(os.path.join(d, "history"), exist_ok=True)
+    os.rename(os.path.join(d, name + ".json"), os.path.join(d, "history", basename))
+    entry = os.path.join(ledger.run_folder(slug), "history", basename)
+    os.makedirs(os.path.dirname(entry), exist_ok=True)
+    os.rename(ledger.entry_path(slug, name), entry)
+    return entry
+
+
 def swapped_open(module, path, data):
     """Patch `open` in module only: reading `path` there gives the bytes `data`, while every other reader (the
     ledger's own read included) still finds the file on disk. Models a file swapped between a check and its use."""

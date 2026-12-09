@@ -7,6 +7,7 @@ from unittest import mock
 
 from ara import citecheck, integrity, provenance, record, run, wording
 from tests.fixtures import rounds
+from tests.fixtures.ledger import archive, swapped_open
 from tests.py.test_gate_research import RECS, approve, write_csv
 from tests.py.test_review import SLUG, fixture
 from tests.py.test_revise import CONCL_2, CONCL_2_NEW, ReviseCase, entries
@@ -17,6 +18,7 @@ HEADINGS = ["# Process record: Remote work and wellbeing", "## Stages", "## Appr
             "## Comments not answered (known limits)", "## Who wrote what",
             "## What was read", "## Model use", "## AI use disclosure", "## Export"]
 EXPORTED = "Markdown only (Pandoc not installed): paper-final.md"
+OMITTED = "%d replaced approval(s) omitted: not confirmed by the approval ledger."
 TRANSCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fixtures", "transcript.jsonl")
 
 
@@ -73,11 +75,18 @@ class RecordTest(ReviseCase):
         self.assertIn("finalize at 2026-01-01T00:00:00Z", next(r for r in rows if r.startswith("| finalize |")))
         self.assertNotIn("gate", " ".join(rows).lower())  # plain words for the Reader: "check"
 
+    def history(self, name="research", stamp="20260102T000000Z"):
+        return os.path.join(self.d, "approvals", "history", "%s-%s.json" % (name, stamp))
+
+    def approval_rows(self):
+        return section(self.render(), "## Approvals")
+
+    def omitted(self):
+        return [r for r in self.approval_rows() if "omitted" in r]
+
     def test_approval_history_listed(self):
         self.finalized()
-        os.makedirs(os.path.join(self.d, "approvals", "history"))
-        shutil.move(os.path.join(self.d, "approvals", "research.json"),
-                    os.path.join(self.d, "approvals", "history", "research-20260102T000000Z.json"))
+        archive(SLUG, "research", "research-20260102T000000Z.json")
         approve(self.d, "research", ts="2026-01-03T00:00:00Z", note="second look")
         rows = [r for r in section(self.render(), "## Approvals") if r.startswith(("| research |", "| research (replaced) |"))]
         self.assertEqual(len(rows), 2, rows)
@@ -87,10 +96,9 @@ class RecordTest(ReviseCase):
         self.assertIn("2026-01-03T00:00:00Z", rows[1])
         self.assertIn("second look", rows[1])
         # a second archive in the same second gets stage.sh's -<pid> suffix and still sorts after the first
-        hist = os.path.join(self.d, "approvals", "history", "plan-20260102T000000Z")
-        shutil.move(os.path.join(self.d, "approvals", "plan.json"), hist + ".json")
+        archive(SLUG, "plan", "plan-20260102T000000Z.json")
         approve(self.d, "plan", ts="2026-01-02T00:00:00Z")
-        shutil.move(os.path.join(self.d, "approvals", "plan.json"), hist + "-4242.json")
+        archive(SLUG, "plan", "plan-20260102T000000Z-4242.json")
         approve(self.d, "plan", ts="2026-01-04T00:00:00Z")
         plans = [r for r in section(self.render(), "## Approvals") if r.startswith("| plan")]
         self.assertEqual([r.split(" | ")[:2] for r in plans], [["| plan (replaced)", "2026-01-01T00:00:00Z"],
@@ -98,6 +106,72 @@ class RecordTest(ReviseCase):
                                                                ["| plan", "2026-01-04T00:00:00Z"]])
         stages = section(self.render(), "## Stages")
         self.assertIn("second look", next(r for r in stages if r.startswith("| research |")))
+        self.assertEqual(self.omitted(), [])
+
+    def test_history_without_ledger_entry_omitted(self):
+        self.finalized()
+        os.makedirs(os.path.dirname(self.history()))
+        shutil.copy(os.path.join(self.d, "approvals", "research.json"), self.history())  # planted by the assistant
+        rows = self.approval_rows()
+        self.assertEqual([r for r in rows if "(replaced)" in r], [])
+        self.assertEqual(self.omitted(), [OMITTED % 1])
+
+    def test_history_with_other_sha_omitted(self):
+        self.finalized()
+        archive(SLUG, "research", os.path.basename(self.history()))
+        approve(self.d, "research", ts="2026-01-03T00:00:00Z")
+        with open(self.history(), "r+", encoding="utf-8") as f:
+            data = json.load(f)
+            data["note"] = "approved twice"
+            f.seek(0)
+            f.truncate()
+            json.dump(data, f)
+        self.assertEqual([r for r in self.approval_rows() if "(replaced)" in r], [])
+        self.assertEqual(self.omitted(), [OMITTED % 1])
+
+    def test_history_entry_of_another_run_omitted(self):
+        self.finalized()
+        entry = archive(SLUG, "research", os.path.basename(self.history()))
+        approve(self.d, "research", ts="2026-01-03T00:00:00Z")
+        with open(entry, encoding="utf-8") as f:
+            good = json.load(f)
+        for field, value in (("slug", "other-paper"), ("workspace", "/elsewhere"), ("name", "plan")):
+            with self.subTest(field):
+                with open(entry, "w", encoding="utf-8") as f:
+                    json.dump(dict(good, **{field: value}), f)
+                self.assertEqual([r for r in self.approval_rows() if "(replaced)" in r], [])
+                self.assertEqual(self.omitted(), [OMITTED % 1])
+        with open(entry, "w", encoding="utf-8") as f:
+            json.dump(good, f)
+        self.assertEqual(len([r for r in self.approval_rows() if "(replaced)" in r]), 1)
+
+    def test_history_read_once(self):
+        """The bytes hashed for the ledger are the bytes listed: a file swapped after the check cannot be shown."""
+        self.finalized()
+        archive(SLUG, "research", os.path.basename(self.history()))
+        approve(self.d, "research", ts="2026-01-03T00:00:00Z")
+        with open(self.history(), "rb") as f:
+            raw = f.read()
+        forged = raw.replace(b'"note": ""', b'"note": "forged"')
+        self.assertNotEqual(raw, forged)
+        with swapped_open(record, self.history(), forged):
+            text = self.render()
+        self.assertNotIn("forged", text)
+        self.assertEqual(self.omitted(), [])  # outside the patch the real bytes are confirmed
+
+    def test_set_aside_never_listed(self):
+        self.finalized()
+        os.makedirs(os.path.dirname(self.history()))
+        aside = os.path.join(self.d, "approvals", "history", "research-set-aside-20260102T000000Z.json")
+        shutil.copy(os.path.join(self.d, "approvals", "research.json"), aside)
+        rows = self.approval_rows()
+        self.assertEqual([r for r in rows if "(replaced)" in r], [])
+        self.assertEqual(self.omitted(), [])
+
+    def test_no_history_no_omitted_line(self):
+        self.finalized()
+        self.assertFalse(os.path.exists(os.path.dirname(self.history())))
+        self.assertEqual(self.omitted(), [])
 
     def test_integrity_verdicts(self):
         self.finalized()

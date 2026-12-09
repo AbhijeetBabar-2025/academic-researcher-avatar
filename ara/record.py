@@ -2,12 +2,13 @@
 only (no clock, no model). Text taken from files has its control characters removed and `|` escaped in table cells;
 no sha256 is shown. `ara export` writes it (render); unanswered lists the final-round comments no response and no
 wording pass answered, and answered_in_wording those response-final.json answered in wording (B7)."""
+import hashlib
 import json
 import os
 import re
 
-from ara import (cost, decided, decision, gates, integrity, method, paper, paths, provenance, review, revise, run,
-                 wording)
+from ara import (cost, decided, decision, gates, integrity, ledger, method, paper, paths, provenance, review,
+                 revise, run, wording)
 
 _TS = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 _STATES = {"not_started": "not started", "active": "in progress", "blocked": "blocked", "passing": "passed"}
@@ -53,25 +54,44 @@ def _approval_stage(name):
     return name.split("-")[0]
 
 
+def _history(path):
+    """(sha-256, JSON object or {}) of the bytes at path, read once, so the bytes checked against the approval
+    ledger are the bytes listed; None when it cannot be read."""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except OSError:
+        return None
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        data = None
+    return hashlib.sha256(raw).hexdigest(), data if isinstance(data, dict) else {}
+
+
 def _approvals(slug):
-    """[(name, data, replaced)] per approval name in run.APPROVALS order: the replaced ones from approvals/history/
-    (oldest first), then the current one."""
+    """([(name, data, replaced)] per approval name in run.APPROVALS order: the replaced ones from approvals/history/
+    (oldest first) that the approval ledger confirms, then the current one; the number of replaced ones left out)."""
     d = os.path.join(paths.run_dir(slug), "approvals")
     try:
         history = os.listdir(os.path.join(d, "history"))
     except OSError:
         history = []
-    out = []
+    out, omitted = [], 0
     for name in run.APPROVALS:
         # stage.sh names them <name>-<UTC time>.json, or <name>-<UTC time>-<pid>.json when that name was taken
         found = [(m.group(1), int(m.group(2) or 0), h) for h in history
                  for m in [re.fullmatch(re.escape(name) + r"-(\d{8}T\d{6}Z)(?:-(\d+))?\.json", h)] if m]
         for _, _, h in sorted(found):
-            out.append((name, _json(os.path.join(d, "history", h)) or {}, True))
+            read = _history(os.path.join(d, "history", h))
+            if read is None or ledger.history_problem(slug, h, read[0]) is not None:
+                omitted += 1  # it may have been planted in the workspace: the user's ledger does not record it
+                continue
+            out.append((name, read[1], True))
         data = _json(os.path.join(d, name + ".json"))
         if data is not None:
             out.append((name, data, False))
-    return out
+    return out, omitted
 
 
 def _given(name, data):
@@ -96,16 +116,17 @@ def _stages(slug, approvals):
     return ["## Stages", ""] + _table(["Stage", "Result", "Check now", "Approval"], rows)
 
 
-def _approval_rows(approvals):
+def _approval_rows(approvals, omitted):
     rows = []
     for name, data, replaced in approvals:
         note = data.get("note")
         rechecked = "yes, at %s" % _when(data.get("rechecked_at")) if data.get("rechecked") is True else "no"
         rows.append([name + (" (replaced)" if replaced else ""), _when(data.get("ts")),
                      _cell(note) if isinstance(note, str) and note.strip() else "none", rechecked])
+    note = ["", "%d replaced approval(s) omitted: not confirmed by the approval ledger." % omitted] if omitted else []
     if not rows:
-        return ["## Approvals", "", "No approval was recorded."]
-    return ["## Approvals", ""] + _table(["Approval", "Given at", "Note", "Rechecked against Crossref"], rows)
+        return ["## Approvals", "", "No approval was recorded."] + note
+    return ["## Approvals", ""] + _table(["Approval", "Given at", "Note", "Rechecked against Crossref"], rows) + note
 
 
 def _integrity(slug):
@@ -301,7 +322,7 @@ def render(slug, exported_as):
     """process-record.md text for run slug; exported_as is the Export section's format line."""
     m = run.load(slug)
     titles = paper.read(slug).titles
-    approvals = _approvals(slug)
+    approvals, omitted = _approvals(slug)
     final = next((data for name, data, replaced in approvals if name == "finalize" and not replaced), None)
     rounds = _rounds(slug)
     statement = str((m.get("disclosure") or {}).get("statement") or "").strip()
@@ -309,7 +330,7 @@ def render(slug, exported_as):
            "Run %s · topic: %s · paper type: %s · %s" % (
                _text(slug), _text(m["topic"]), _text(m["paper_type"].replace("-", " ")),
                "approved for export at %s" % _when(final.get("ts")) if final else "not approved for export"), ""]
-    for part in (_stages(slug, approvals), _approval_rows(approvals), _integrity(slug), _review(rounds),
+    for part in (_stages(slug, approvals), _approval_rows(approvals, omitted), _integrity(slug), _review(rounds),
                  _revisions(slug, rounds), _answered(slug), _unanswered(slug), _who(slug), _read(slug),
                  _cost(slug, m["token_cap"])):
         out += part + ([""] if part[-1] else [])
