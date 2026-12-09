@@ -190,7 +190,8 @@ bash scripts/stage.sh approve my-paper ../run >/dev/null 2>&1; rc=$?
 check "name with .. is refused" test "$rc" -eq 1
 bash scripts/stage.sh approve a/b research >/dev/null 2>&1; rc=$?
 check "slug with / is refused" test "$rc" -eq 1
-check "nothing written outside approvals" test "$(find "$WS" -name '*.json' -newer "$A" | wc -l | tr -d ' ')" -eq 0
+# The test-mode approval ledger ($WS/.ara-ledger) is skipped: a reapprove writes its entry after the approval's temp file (L6).
+check "nothing written outside approvals" test "$(find "$WS" -path "$WS/.ara-ledger" -prune -o -name '*.json' -newer "$A" -print | wc -l | tr -d ' ')" -eq 0
 bash scripts/stage.sh approve >/dev/null 2>&1; rc=$?
 check "missing arguments exit 2" test "$rc" -eq 2
 bash scripts/stage.sh bogus x y >/dev/null 2>&1; rc=$?
