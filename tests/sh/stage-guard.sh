@@ -53,6 +53,13 @@ for C in 'bash scripts/stage.sh --yes approve my-paper plan' 'bash scripts/stage
   "node -e \"require('child_process').spawnSync('bash',['stage.sh','reapprove','x','plan'],{cwd:'scripts'})\""; do
   expect "denies $C" deny "$(bash_call "$C")"
 done
+# fix round 2: a path prefix before a terminal proxy
+for C in '/usr/bin/script -q /dev/null bash scripts/stage.sh adopt x' "/usr/bin/expect -c 'spawn bash scripts/stage.sh adopt x'" \
+  "/usr/local/bin/tmux send-keys -t a 'bash scripts/stage.sh' Space 'adopt x' Enter" "/usr/bin/screen -S a -X stuff 'y\\n'" \
+  "cd /tmp && /usr/local/bin/tmux send-keys -t a 'y' Enter" './bin/screen -dmS a bash' \
+  '/usr/bin/script -q /dev/null bash' "/usr/bin/expect -c 'spawn bash; send y'"; do
+  expect "denies $C" deny "$(bash_call "$C")"
+done
 # over-block (as for approve): any command that spells "stage.sh adopt", such as grep -n "stage.sh adopt" README.md
 for C in 'grep adopt scripts/stage.sh' 'git diff scripts/stage.sh' 'ls ~/.local/share' 'bash tests/sh/stage-approve.sh' \
   'grep -n adopt README.md'; do

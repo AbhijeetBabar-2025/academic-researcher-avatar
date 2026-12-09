@@ -315,7 +315,7 @@ for C in "tmux send-keys -t a 'bash scripts/stage.sh' Space 'adopt x' Enter" "sc
   "python3 -c \"import pexpect; c=pexpect.spawn('bash'); c.sendline('y')\"" \
   "python3 -c \"from ptyprocess import PtyProcessUnicode as P; P.spawn(['bash'])\"" \
   'git clone /tmp/r ~/.local/share/ara' 'git init ~/.local/share/ara' 'mkdir -p ~/.local/share/ara/x' \
-  'chmod 777 ~/.local/share/ara' 'mkfifo ~/.local/share/ara/approvals/x/y/plan.json' 'mktemp -d ~/.local/share/ara.XXXX'; do
+  'chmod 777 ~/.local/share/ara' 'git -C ~/.local/share init ara' 'git -C /tmp -c core.x=1 clone /tmp/r ~/.local/share/ara' 'git -c a.b=c init ~/.local/share/ara' 'mkfifo ~/.local/share/ara/approvals/x/y/plan.json' 'mktemp -d ~/.local/share/ara.XXXX'; do
   expect "deny $C" deny "$(bash_call "$C")"
 done
 for C in 'mkdir -p workspace/runs/x/inbox' 'python3 -m ara screen my-paper list --undecided' \
