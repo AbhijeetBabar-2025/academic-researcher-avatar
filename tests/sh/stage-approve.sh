@@ -429,22 +429,41 @@ check "fsck.* settings in the repo config are refused" test "$rc" -eq 1
 check "that refusal names the fsck setting" grep -q "fsck.skiplist" "$T/out"
 gitq config --unset fsck.skipList
 
-# The seams are ignored without ARA_TEST_MODE=1. The real ledger (in the passwd home, only read here) has no entry
-# for this workspace, so stage.sh fails closed at L7 before any recheck; the test ledger seam is ignored too.
+# The seams are ignored without ARA_TEST_MODE=1. These runs are the one exception to running stage.sh in test mode:
+# what they prove is that production mode ignores every seam, so they must run in production mode. They only read
+# the real ledger (in the passwd home) and can never write it: it has no entry for this temporary workspace, so
+# stage.sh refuses at L7 before any recheck or write; a runner with no passwd home (some CI containers) refuses even
+# earlier. Both refusals are accepted, and each run asserts that nothing was created in the real ledger.
+PRODLD="$(python3 -I -S -c 'import hashlib, os, pwd, sys
+try: h = pwd.getpwuid(os.getuid()).pw_dir
+except KeyError: h = ""
+print(os.path.join(h + "/.local/share/ara/approvals", hashlib.sha256(os.fsencode(os.path.realpath(sys.argv[1]))).hexdigest()))' "$WS4")"
+prod_refused() { grep -q "earlier approvals of my-paper are not in the approval ledger, so nothing was approved" "$T/out" ||
+  grep -q "cannot find your home folder, so nothing was approved" "$T/out"; }
+prod_names_real() { { grep -q '/.local/share/ara/approvals/' "$T/out" || grep -q "cannot find your home folder" "$T/out"; } &&
+  ! grep -q '.ara-ledger' "$T/out"; }
+check "the real ledger has no folder for this temporary workspace before the production-mode runs" test ! -e "$PRODLD"
 (cd "$G" && ARA_WORKSPACE="$WS4" ARA_RECHECK_CMD=true bash scripts/stage.sh reapprove my-paper research --yes) >"$T/out" 2>&1; rc=$?
 check "ARA_RECHECK_CMD without ARA_TEST_MODE is ignored (fails closed)" test "$rc" -eq 1
-check "without test mode the refusal names the real ledger, not the test one" sh -c "grep -q '/.local/share/ara/approvals/' '$T/out' && ! grep -q '.ara-ledger' '$T/out'"
+check "without test mode it refuses at L7 (or for a missing passwd home), before any write" prod_refused
+check "without test mode the refusal names the real ledger, not the test one" prod_names_real
 check "without test mode no recheck ran" sh -c "! grep -q 'rechecking the included references' '$T/out'"
+check "without test mode nothing was created in the real ledger" test ! -e "$PRODLD"
 (cd "$G" && ARA_WORKSPACE="$WS4" ARA_RECHECK_FIXTURES="$FX" bash scripts/stage.sh reapprove my-paper research --yes) >"$T/out" 2>&1; rc=$?
 check "ARA_RECHECK_FIXTURES without ARA_TEST_MODE is ignored (fails closed)" test "$rc" -eq 1
-check "that refusal names the real ledger too" grep -q "/.local/share/ara/approvals/" "$T/out"
+check "that refusal is at L7 (or for a missing passwd home) too" prod_refused
+check "that refusal names the real ledger too" prod_names_real
+check "ARA_RECHECK_FIXTURES without test mode created nothing in the real ledger" test ! -e "$PRODLD"
 LD4="$T/ledger4"
 for n in research-plan research; do
   (cd "$G" && ARA_TEST_MODE=1 ARA_LEDGER_DIR="$LD4" ARA_WORKSPACE="$WS4" python3 -c 'import sys; from tests.fixtures.ledger import record; record("my-paper", sys.argv[1])' "$n")
 done
 (cd "$G" && ARA_WORKSPACE="$WS4" ARA_LEDGER_DIR="$LD4" bash scripts/stage.sh reapprove my-paper research --yes) >"$T/out" 2>&1; rc=$?
 check "ARA_LEDGER_DIR without ARA_TEST_MODE is ignored, even when it holds entries (refused)" test "$rc" -eq 1
-check "that refusal names the real ledger, not ARA_LEDGER_DIR" sh -c "grep -q '/.local/share/ara/approvals/' '$T/out' && ! grep -qF '$LD4' '$T/out'"
+check "that refusal is at L7 (or for a missing passwd home)" prod_refused
+check "that refusal names the real ledger, not ARA_LEDGER_DIR" sh -c "! grep -qF '$LD4' '$T/out'"
+check "that refusal names the real ledger (or the missing passwd home)" prod_names_real
+check "ARA_LEDGER_DIR without test mode created nothing in the real ledger" test ! -e "$PRODLD"
 seam_reads() { grep -nE 'ARA_(RECHECK_CMD|RECHECK_FIXTURES|WALK_LIMIT|TTY|PY_CANDIDATES|LEDGER_DIR)' "$REPO/scripts/stage.sh" | grep -vE '^[0-9]+:[[:space:]]*#'; }
 check "stage.sh reads the test seams (the static check below is not vacuous)" test "$(seam_reads | wc -l | tr -d ' ')" -ge 6
 check "every stage.sh line that reads a test seam also checks \"\$TEST_MODE\" = 1" test -z "$(seam_reads | grep -vF '"$TEST_MODE" = 1')"
@@ -474,8 +493,12 @@ TTYF="$YES" gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
 check "baseline: a terminal-confirmed reapprove records head_sha again" test "$rc" -eq 0
 printf '\n# E evil\n' >> "$G/ara/library.py"; gitq add ara/library.py; gitq commit -q -m "E: evil"
 for n in 1 2 3 4 5 6; do gitq commit -q --allow-empty -m "empty $n"; done
+# Production mode again (the exception above): refused at L7 before any walk or write.
 (cd "$G" && ARA_WORKSPACE="$WS4" ARA_WALK_LIMIT=3 bash scripts/stage.sh reapprove my-paper research --yes) >"$T/out" 2>&1
-check "ARA_WALK_LIMIT without ARA_TEST_MODE is ignored (real ledger, refused before any walk)" sh -c "grep -q '/.local/share/ara/approvals/' '$T/out' && ! grep -q 'listed with git log' '$T/out'"
+check "ARA_WALK_LIMIT without ARA_TEST_MODE is ignored (real ledger, refused before any walk)" sh -c "! grep -q 'listed with git log' '$T/out'"
+check "that refusal is at L7 (or for a missing passwd home)" prod_refused
+check "that refusal names the real ledger (or the missing passwd home)" prod_names_real
+check "ARA_WALK_LIMIT without test mode created nothing in the real ledger" test ! -e "$PRODLD"
 ARA_WALK_LIMIT=3 gstage reapprove my-paper research --yes >"$T/out" 2>&1; rc=$?
 check "past the walk limit --yes is not enough (no terminal: refused)" test "$rc" -eq 1
 check "past the walk limit it does not claim history was rewritten" sh -c "! grep -q 'history was rewritten' '$T/out'"

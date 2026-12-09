@@ -138,8 +138,8 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
   existing approvals after terminal confirmation, every shown field sanitised and capped; approvals written 0600 via
   mktemp; guard: approval-shell `field: plain` with options and list forms (`--yes` gap closed), terminal proxies
   tmux/screen/pexpect/ptyprocess, ledger folder writers, `ARA_LEDGER_DIR` (guardrails.json 401 lines). The L10 sandbox
-  probe and the real run's adopt are left to the user. `make check` = 194 core + 37 project + 911 Python + shell
-  suites (academic guard 676/0, clean-up guard 386/0, stage approve 311/0, stage-finalize 16/0, stage guard 168/0,
+  probe and the real run's adopt are left to the user. `make check` = 194 core + 39 project + 912 Python + shell
+  suites (academic guard 676/0, clean-up guard 386/0, stage approve 322/0, stage-finalize 16/0, stage guard 168/0,
   verify 17/0, scholar 73/0); ara-7s 8 ok. Notes: `docs/notes/approval-ledger.md`
 
 ## 4. Stage gates

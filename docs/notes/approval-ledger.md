@@ -81,8 +81,9 @@ none was made (`~/.local/share/ara` does not exist). The user's check, in a Clau
 - A shell with `ARA_FIXTURES` set fails closed: ara reads the test ledger, which stage.sh never writes.
 
 ## Verified
-- `ARA_REQUIRE_PANDOC=1 make check`: exit 0. Core 194/0, project 37/0, academic guard clean-up 386/0, academic guard
-  676/0, verify 17/0, scholar 73/0, stage approve 311/0, stage-finalize 16/0, stage guard 168/0, Python Ran 911, OK.
+- `ARA_REQUIRE_PANDOC=1 make check`: exit 0. Core 194/0, project 39/0, academic guard clean-up 386/0, academic guard
+  676/0, verify 17/0, scholar 73/0, stage approve 322/0, stage-finalize 16/0, stage guard 168/0, Python Ran 912, OK (after the
+  final-review fix wave).
 - `bash tests/steps/ara-7s.sh`: 8 ok, 0 FAIL.
 - `bash scripts/verify-feature.sh avatars/work/feature_list.json ara-7s`: ara-7s passing.
 - `wc -l avatars/academic/guardrails.json`: 401. `awk 'length > 120'` on DATABASE.md prints no non-table line.
@@ -92,13 +93,15 @@ none was made (`~/.local/share/ara` does not exist). The user's check, in a Clau
 The real run's approvals were given before the ledger existed, so every gate now refuses them until they are adopted.
 In your own terminal (not as `!`), from the repo:
 ```
-ARA_WORKSPACE=/var/folders/5j/06sr102s58l3qdg2wy4p_51r0000gn/T/tmp.7xLLcYZNtJ bash scripts/stage.sh adopt remote-work-wellbeing
-ARA_WORKSPACE=/var/folders/5j/06sr102s58l3qdg2wy4p_51r0000gn/T/tmp.7xLLcYZNtJ python3 -m ara run status remote-work-wellbeing
+ARA_WORKSPACE=<your workspace path> bash scripts/stage.sh adopt remote-work-wellbeing
+ARA_WORKSPACE=<your workspace path> python3 -m ara run status remote-work-wellbeing
 ```
-Answer `y` only if you gave each listed approval yourself. The status must show no `not in the approval ledger`. That
-workspace still existed on 2026-12-09 (checked with `ls`); it is under the macOS temp folder, so if it is gone, use
-the run's current workspace path instead. This also confirms the production ledger path in bash, which no test can
-reach without writing the real home (Review Focus 7).
+Today `<your workspace path>` is `/var/folders/5j/06sr102s58l3qdg2wy4p_51r0000gn/T/tmp.7xLLcYZNtJ` (it still existed
+on 2026-12-09, checked with `ls`). That is a macOS temp folder, which the system may clear, so use the run's current
+workspace path if it has moved; a moved workspace needs this adopt again anyway (L2).
+Answer `y` only if you gave each listed approval yourself. The status must show no `not in the approval ledger` and
+no `differs`. This also confirms the production ledger path in bash, which no test can reach without writing the real
+home (Review Focus 7).
 
 ## Deferred
 - Signing approvals with a key (HMAC): unnecessary while the sandbox holds.

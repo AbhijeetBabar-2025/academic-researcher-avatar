@@ -95,10 +95,11 @@ def problem(slug, name, sha=None):
                                "remove the link that points it there (ls -l ~/.local/share/ara), then run bash "
                                "scripts/stage.sh adopt %s in your own terminal" % slug)
     if not os.path.lexists(entry):
+        where = ("the test ledger (ARA_TEST_MODE or ARA_FIXTURES is set)" if seam()
+                 else "outside the repository where the assistant cannot write")
         return Problem("the %s approval of %s is not in the approval ledger" % (name, slug),
-                       "stage.sh records every approval it writes, by its sha-256, in %s, outside the repository "
-                       "where the assistant cannot write; an approval without that record may not be the user's"
-                       % entry, _fix(slug, name))
+                       "stage.sh records every approval it writes, by its sha-256, in %s, %s; an approval without "
+                       "that record may not be the user's" % (entry, where), _fix(slug, name))
     try:
         if not os.path.isfile(entry):
             raise ValueError("not a regular file")

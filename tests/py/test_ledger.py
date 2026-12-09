@@ -125,6 +125,18 @@ class LedgerTest(unittest.TestCase):
         self.assertIn(entry, p.why)
         self.assertIn(FIX_ADOPT, p.fix)
         self.assertIn(FIX_REAPPROVE, p.fix)
+        # Under a seam the ledger is in the workspace, so the WHY must not claim the assistant cannot write it.
+        self.assertNotIn("outside the repository", p.why)
+        self.assertNotIn("cannot write", p.why)
+        self.assertIn("test ledger", p.why)
+
+    def test_not_recorded_production_why(self):
+        with self.production():
+            p = ledger.problem("my-paper", "research-plan")
+            entry = ledger.entry_path("my-paper", "research-plan")
+        self.assertEqual(p.what, "the research-plan approval of my-paper is not in the approval ledger")
+        self.assertIn(entry, p.why)
+        self.assertIn("outside the repository where the assistant cannot write", p.why)
 
     def test_differs_bytes(self):
         record("my-paper", "research-plan")
