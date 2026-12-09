@@ -11,9 +11,10 @@ or `reapprove` when a gate says an approved input changed. Then wait.
 When the user says they have approved, run `python3 -m ara run status <slug>` and continue only if that approval line reads `given at <ts>`
 (a time after your request) with no `stale`, not `waiting` or `stale`. If it does not, tell the user in one plain line that
 nothing was written, and to look for the `WHAT:` line in their terminal and answer `y` when they run the line again.
-Before every STOP row and before step 15, run `python3 -m ara cost <slug> --session` (the token meter). Exit 1: tell the
-user 80% of the token cap is used, and finish the current step. Exit 2: tell the user the cap is reached, and stop until
-they say how to go on. A Problem (no transcript found): report it once and go on; the meter never blocks a run.
+Before every STOP row and before step 15, run `python3 -m ara cost <slug> --session` (the token meter). Exit 1 with a
+`COST:` line: tell the user 80% of the token cap is used, and finish the current step. Exit 2 with a `COST:` line: tell
+the user the cap is reached, and stop until they say how to go on. Exit 1 with `WHAT/WHY/FIX` instead is a Problem (such
+as no transcript found): report it once and go on; the meter never blocks a run.
 Never edit a run's `feature_list.json`, and never set ARA_FIXTURES or ARA_WORKSPACE (the guard denies both). For a run
 in another workspace, the user exports ARA_WORKSPACE before starting the session; then every approval line you print
 starts with `ARA_WORKSPACE=<that path>`.

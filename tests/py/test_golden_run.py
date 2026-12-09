@@ -107,7 +107,7 @@ class GoldenRunTest(unittest.TestCase):
         tail = tail[:tail.index("\n## ", 1)] if "\n## " in tail[1:] else tail
         for i in ids:
             self.assertIn("**%s**" % i, tail)
-        self.assertIn("Changed in wording at", text)
+        self.assertIn("  - Changed in wording at Conclusion ¶2: %s\n" % golden_run.WORDING_NOTE, text)
         self.assertIn("Reason: Needs a new citation", text)
         self.assertNotIn("A. Student", text)
 

@@ -24,4 +24,6 @@ STEP="paper.md mentions ara revise wording <slug>"; step grep -q 'ara revise wor
 STEP="paper.md mentions response-final.json"; step grep -q 'response-final.json' "$P"
 STEP="paper.md stays at most 80 lines"; step sh -c '[ "$(wc -l < "$1")" -le 80 ]' _ "$P"
 STEP="ara cost with neither --session nor a transcript exits 2"; step sh -c '"$1" -m ara cost x; [ $? -eq 2 ]' _ "$PY"
+STEP="ara cost with both --session and a transcript exits 2"; step sh -c '
+  "$1" -m ara cost x --session tests/fixtures/transcript.jsonl; [ $? -eq 2 ]' _ "$PY"
 [ $fail -eq 0 ]
