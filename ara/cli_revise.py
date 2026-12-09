@@ -3,13 +3,15 @@
   revise start <slug> [--json]      check the decided round and keep review-1/paper.md; list the comment ids to answer
   revise delta <slug> [--json]      the paragraph delta of paper.md against review-1/paper.md (nothing is written)
   revise respond <slug> <file>      validate the response JSON; write response-1.md/.json and delta-1.md/.json
+  revise wording <slug> <file>      after the final decision (round 1 accept, round 2 accept or minor): validate the
+                                    wording record; write response-final.json
   revise status <slug> [--json]     the round, its decision, the loops, the next step and command, and the paths; read
                                     from files alone, so a new session can resume
 """
 import json
 import os
 
-from ara import delta, paths, review, revise
+from ara import delta, paths, review, revise, wording
 
 
 def add_parsers(sub):
@@ -19,9 +21,10 @@ def add_parsers(sub):
         p = rsub.add_parser(name)
         p.add_argument("slug")
         p.add_argument("--json", action="store_true")
-    rr = rsub.add_parser("respond")
-    rr.add_argument("slug")
-    rr.add_argument("file")
+    for name in ("respond", "wording"):
+        rr = rsub.add_parser(name)
+        rr.add_argument("slug")
+        rr.add_argument("file")
 
 
 def _command(slug, st):
@@ -80,6 +83,13 @@ def cmd_revise(args):
         d = revise.preview(args.slug)
         print(json.dumps(d, ensure_ascii=False, indent=2) if args.json else delta.markdown(d), end="\n" if args.json
               else "")
+        return 0
+    if args.revise_cmd == "wording":
+        stored = wording.record(args.slug, args.file)
+        actions = [e["action"] for e in stored["entries"]]
+        print("recorded response-final of %s: %d changed in wording, %d not answered; file: %s" % (
+            args.slug, actions.count("wording"), actions.count("not-answered"),
+            os.path.abspath(os.path.join(paths.run_dir(args.slug), wording.NAME))))
         return 0
     stored = revise.respond(args.slug, args.file)
     n = stored["round"]

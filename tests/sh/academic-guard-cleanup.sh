@@ -43,4 +43,26 @@ expect "deny \${CLAUDE_CONFIG_DIR:=...}" deny "$(bash_call 'echo ${CLAUDE_CONFIG
 expect "allow reading \$CLAUDE_CONFIG_DIR" allow "$(bash_call 'echo $CLAUDE_CONFIG_DIR')"
 expect "allow reading \${CLAUDE_CONFIG_DIR}" allow "$(bash_call 'echo ${CLAUDE_CONFIG_DIR}')"
 
+echo "  academic-revise-write/-shell: response-final"
+RS="$W/runs/x"
+expect "allow Write inbox/wording.json" allow "$(file_call Write "$RS/inbox/wording.json")"
+expect "allow heredoc to inbox/wording.json" allow "$(bash_call "cat > workspace/runs/x/inbox/wording.json <<'EOF2'
+{\"round\": 2, \"entries\": []}
+EOF2")"
+expect "allow ara revise wording" allow "$(bash_call "$ARA revise wording x workspace/runs/x/inbox/wording.json")"
+expect "allow jq of response-final.json" allow "$(bash_call 'jq . workspace/runs/x/response-final.json')"
+expect "deny Write response-final.json" deny "$(file_call Write "$RS/response-final.json")"
+expect "deny Edit response-final.json" deny "$(file_call Edit "$RS/response-final.json")"
+expect "deny Write runs/x/response-final.json (relative)" deny "$(file_call Write "workspace/runs/x/response-final.json")"
+expect "deny cp inbox/wording.json over response-final.json" deny \
+  "$(bash_call 'cp workspace/runs/x/inbox/wording.json workspace/runs/x/response-final.json')"
+expect "deny rm response-final.json" deny "$(bash_call 'rm workspace/runs/x/response-final.json')"
+expect "deny cp inbox response-final over the stored one" deny \
+  "$(bash_call 'cp workspace/runs/x/inbox/response-final.json workspace/runs/x/response-final.json')"
+expect "deny mv inbox response-final.json" deny \
+  "$(bash_call 'mv workspace/runs/x/inbox/response-final.json /tmp/r.json')"
+expect "deny sed -i response-final.json" deny "$(bash_call "sed -i '' s/a/b/ workspace/runs/x/response-final.json")"
+expect "deny python3 -c writing response-final.json" deny \
+  "$(bash_call "python3 -c \"open('workspace/runs/x/response-final.json','w')\"")"
+
 echo; echo "academic guard clean-up passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]

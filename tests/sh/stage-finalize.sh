@@ -40,6 +40,8 @@ WANT="$(cd "$A/repo" && python3 -c 'import json; from ara import run; print(json
 check "the approval records every finalize input (D1)" jq -e --argjson want "$WANT" '(.inputs | keys) == $want' "$APPROVAL"
 check "a missing response-2.json is recorded as \"\"" jq -e '.inputs["response-2.json"] == ""' "$APPROVAL"
 check "a missing title-page.json is recorded as \"\"" jq -e '.inputs["title-page.json"] == ""' "$APPROVAL"
+check "a missing response-final.json is recorded as \"\"" jq -e '.inputs["response-final.json"] == ""' "$APPROVAL"
+check "response-final.json is a finalize input (B5)" jq -e '.inputs | has("response-final.json")' "$APPROVAL"
 check "paper.md is recorded with its sha-256" jq -e '.inputs["paper.md"] | test("^[0-9a-f]{64}$")' "$APPROVAL"
 check "ara reads the approval as current (D2)" sh -c "cd '$A/repo' && ARA_WORKSPACE='$A/ws' python3 -c \
   'import sys; from ara import finalize; sys.exit(0 if finalize.approval_problem(\"my-paper\") is None else 1)'"

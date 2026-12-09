@@ -127,7 +127,7 @@ def gate_revise(slug):
     """`ara gate revise`, in order: a rejected run gives only that Problem; `ara gate review` (every round); the final
     decision exists (else one Problem naming the next command); each required response (rounds before the final one,
     and round 2 after a major) is intact and current; paper.md keeps the freeze against the final round's copy;
-    integrity gate 2 passes on paper.md, against the integrity-1.json it was computed from."""
+    response-final.json, when there is one, is current and valid (wording.check); integrity gate 2 passes on paper.md, against the integrity-1.json it was computed from."""
     ended = decided.rejected(slug)
     if ended:
         return [ended]
@@ -143,6 +143,8 @@ def gate_revise(slug):
         problems += _freeze(slug, st)
     except Problem as p:  # run.json or a paper cannot be read
         problems.append(p)
+    from ara import wording  # wording imports this module
+    problems += wording.check(slug)
     problems += [p for p in integrity.gate(slug, 2) if not p.what.startswith("draft gate: ")]  # gate 1 has them
     name, _, _ = integrity.names(2)
     try:

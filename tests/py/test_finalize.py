@@ -2,7 +2,7 @@
 import json
 import os
 
-from ara import export, finalize, paper, run
+from ara import export, finalize, paper, revise, run, wording
 from ara.util import Problem
 from tests.fixtures import rounds
 from tests.fixtures.integrity import golden_text
@@ -12,9 +12,9 @@ from tests.py.test_review import SLUG, ReviewCase
 D1 = ["run.json", "rq-brief.md", "screening.csv", "prisma.json", "matrix.csv", "quotes.csv", "brief.md", "outline.md",
       "paper.md", "provenance.jsonl", "integrity-1.json", "integrity-2.json", "review-1/decision.json",
       "review-2/decision.json", "response-1.json", "response-2.json", "delta-1.json", "delta-2.json",
-      "title-page.json"]
+      "response-final.json", "title-page.json"]
 D2 = {"review-2/decision.json", "response-1.json", "response-2.json", "delta-1.json", "delta-2.json",
-      "title-page.json"}
+      "response-final.json", "title-page.json"}
 ISO_2 = "The COVID-19 period made this isolation visible (Jones, 2021)."
 
 
@@ -128,6 +128,27 @@ class FinalizeTest(ReviewCase):
         self.assertIsNotNone(p)
         self.assertIn("title-page.json", p.what)
         self.assertIn("stage.sh reapprove my-paper finalize", p.fix)
+
+    def test_approval_without_response_final_key(self):
+        """A finalize approval made before response-final.json was an input (real run 7) stays current while the run
+        has none (B5)."""
+        rounds.finalized(SLUG)
+        approve(self.d, "finalize")
+        data = self.load_approval()
+        self.assertEqual(data["inputs"].pop("response-final.json"), "")
+        with open(os.path.join(self.d, "approvals", "finalize.json"), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        self.assertIsNone(finalize.approval_problem(SLUG))
+        ids = [c["id"] for c in revise._comments(SLUG, 2, revise._decision(SLUG, 2))]
+        path = wording.inbox_path(SLUG)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"round": 2, "entries": [{"id": i, "action": "not-answered", "text": "Out of scope."}
+                                               for i in ids]}, f)
+        wording.record(SLUG, path)
+        p = finalize.approval_problem(SLUG)
+        self.assertIsNotNone(p)
+        self.assertIn("response-final.json", p.what)
+        self.assertNotIn("paper.md", p.what)
 
     def test_required_input_recorded_empty_stays_stale(self):
         self.accepted()
