@@ -91,7 +91,7 @@ Max 12 lines, fragments not prose, no secrets. Do not edit `## Session log`; Cla
 - **Avatar**: the harness's domain role (`academic`).
 
 ## 13. Status
-2026-12-06: docs approved; step 0b.1 (plugin v0.2.0 fixes) done; see the checkpoint in docs/EXECUTION_PLAN.md.
+2026-12-09: Steps 0-7 and 7.C (M7 clean-up) done; next 7.E, 7.R and 7.M; see the checkpoints in docs/EXECUTION_PLAN.md.
 
 ## 14. Security reminders
 Guards are a floor, not a boundary: keep the sandbox on, validate every input (run.json schema, DOIs, paths),

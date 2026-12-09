@@ -19,10 +19,11 @@ APPROVAL_INPUTS = {"research-plan": ["run.json", "rq-brief.md"], "research": _RE
                    "finalize": _RESEARCH_INPUTS + ["outline.md", "paper.md", "provenance.jsonl", "integrity-1.json",
                                                    "integrity-2.json", "review-1/decision.json",
                                                    "review-2/decision.json", "response-1.json", "response-2.json",
-                                                   "delta-1.json", "delta-2.json", "title-page.json"]}
+                                                   "delta-1.json", "delta-2.json", "response-final.json",
+                                                   "title-page.json"]}
 # D2: inputs that exist only on some paths; stage.sh records "" for a missing file, which stays current only for these
 OPTIONAL_INPUTS = frozenset({"review-2/decision.json", "response-1.json", "response-2.json", "delta-1.json",
-                             "delta-2.json", "title-page.json"})
+                             "delta-2.json", "response-final.json", "title-page.json"})
 
 DEFAULT_STATEMENT = ("Parts of the text were drafted with AI assistance (Claude) under the author's direction "
                      "and checked against the cited sources.")
@@ -161,8 +162,9 @@ def file_sha(path):
 
 def stale_inputs(slug, name, data):
     """Inputs of approval `name` whose sha-256 differs from what `data` (the approval) recorded; None when the
-    approval records no input hashes at all. A recorded "" (stage.sh's mark for a missing file) is current only for
-    an OPTIONAL_INPUTS name whose file is still missing (D2); an input whose key is absent is stale."""
+    approval records no input hashes at all. A recorded "" (stage.sh's mark for a missing file) or an absent key is
+    current only for an OPTIONAL_INPUTS name whose file is still missing (D2, B5: an approval made before an optional
+    input was added stays current while that file is missing); otherwise an absent key is stale."""
     inputs = data.get("inputs") if isinstance(data, dict) else None
     if not isinstance(inputs, dict):
         return None
@@ -170,7 +172,7 @@ def stale_inputs(slug, name, data):
 
     def current(n):
         now = file_sha(os.path.join(d, n))
-        if inputs.get(n) == "" and now is None:
+        if inputs.get(n) in ("", None) and now is None:
             return n in OPTIONAL_INPUTS
         return inputs.get(n) is not None and inputs.get(n) == now
     return [n for n in APPROVAL_INPUTS[name] if not current(n)]

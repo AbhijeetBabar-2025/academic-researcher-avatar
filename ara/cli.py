@@ -27,9 +27,9 @@
   review record <slug> <role> <file>   validate a reviewer's JSON and store review-1/<role>.json/.md
   review status <slug> [--json]        which roles are recorded, the stored decision and floor, the folder and packet
   review decide <slug> <file>          check the editor's decision against the floor; write decision.json/.md
-  revise start|delta|respond|status <slug> ...   revise rounds: see ara/cli_revise.py
+  revise start|delta|respond|wording|status <slug> ...   revise rounds: see ara/cli_revise.py
   recheck <slug>          included references against live Crossref (run by stage.sh approve)
-  cost <slug> <transcript>...
+  cost <slug> --session | <transcript>...
 """
 import argparse
 import csv
@@ -54,12 +54,20 @@ def _next_raw(slug, qid):
     return os.path.join(d, "%s-%d.json" % (qid, n))
 
 
+def _exists_problem(out):
+    return Problem("--out %s already exists" % out,
+                   "a raw search file is a record of what was searched, so --out never replaces one",
+                   "use --run <slug> --qid Qn (the next free file is chosen for you), or a new --out name")
+
+
 def _check_out(out):
     """--out must resolve (symlinks and .. followed) to a place under library/raw/ or a run's raw/ folder."""
     real = os.path.realpath(out)
     ws = os.path.realpath(paths.workspace())
     parts = os.path.relpath(real, ws).split(os.sep) if real.startswith(ws + os.sep) else []
     if (len(parts) >= 3 and parts[:2] == ["library", "raw"]) or (len(parts) >= 4 and parts[0] == "runs" and parts[2] == "raw"):
+        if os.path.lexists(real):
+            raise _exists_problem(out)
         return
     raise Problem("--out %s is outside the raw search folders" % out,
                   "search results may only be saved under workspace/library/raw/ or workspace/runs/<slug>/raw/, so a "
@@ -88,7 +96,12 @@ def cmd_search(args):
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     payload = {"source": "fixture" if http.fixture_mode() else "OpenAlex", "query": args.query, "filters": filters, "retrieved": today,
                "total_matches": (data.get("meta") or {}).get("count"), "results": results}
-    with open(out, "w", encoding="utf-8") as f:
+    try:
+        # "x" fails if the file appeared (or a symlink was planted) since _check_out ran
+        f = open(out, "x" if args.out else "w", encoding="utf-8")
+    except FileExistsError:
+        raise _exists_problem(out)
+    with f:
         json.dump(payload, f, indent=2, ensure_ascii=False)
         f.write("\n")
     rel = os.path.relpath(os.path.abspath(out), paths.root())
@@ -436,7 +449,8 @@ def cmd_recheck(args):
 
 
 def cmd_cost(args):
-    return cost.check(args.slug, args.transcripts)
+    return cost.check(args.slug, [cost.accepted(t, args.slug)
+                                  for t in ([cost.session_transcript(args.slug)] if args.session else args.transcripts)])
 
 
 def main(argv=None):
@@ -544,9 +558,10 @@ def main(argv=None):
     cli_export.add_parsers(sub)
     sub.add_parser("recheck").add_argument("slug")
     sub.add_parser("method").add_argument("slug")
-    c = sub.add_parser("cost")
+    c = sub.add_parser("cost", usage="ara cost <slug> --session | ara cost <slug> <transcript>...")
     c.add_argument("slug")
-    c.add_argument("transcripts", nargs="+")
+    c.add_argument("transcripts", nargs="*")
+    c.add_argument("--session", action="store_true")
     args = ap.parse_args(argv)
     if args.cmd == "search":
         if args.run and not re.match(r"^Q\d+$", args.qid or ""):
@@ -561,6 +576,8 @@ def main(argv=None):
         ap.error("--final only applies to integrity <slug>")
     if args.cmd == "draft" and bool(args.all) == bool(args.sections):
         ap.error("give one or more section names, or --all (not both)")
+    if args.cmd == "cost" and bool(args.session) == bool(args.transcripts):
+        c.error("give --session or one or more transcript paths (not both)")
     try:
         return {"search": cmd_search, "prisma": cmd_prisma, "refs": cmd_refs, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
                 "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "template": cmd_template, "draft": cmd_draft, "corpus": cmd_corpus, "screen": cmd_screen, "quotes": cmd_quotes, "gate": cmd_gate,

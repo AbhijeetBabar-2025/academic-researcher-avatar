@@ -29,6 +29,7 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
 | 6 | Revise: response, delta, re-review, loop cap, freeze, integrity gate 2 | ENG | 5 | Loop-cap and freeze tests; real run |
 | 7 | Finalize: Pandoc DOCX (APA reference doc), disclosure, process record | ENG | 6 | Golden DOCX checks; real run exported |
 | 7.E | examples/ from an open-access run (topic chosen by the user; CC BY sources only; live run with token use) | ENG | 7 | Examples published locally |
+| 7.C | M7 clean-up: token meter in the run, per-comment wording record, guard and record hardening | ENG | 7 | Golden run records both; guard tests both ways |
 | 7.R | v0.1.0 release: benchmark run, README claims backed by results | PM/ENG | 7 | User approves push and publish |
 | 7.M | Multi-avatar shell: one shared runner and job model in which the academic avatar and other avatars live and run; avatar packaging and install. Own blueprint round first (scope; what moves to avatar-harness-skills, what stays here) | PM/ENG | 7 | A second avatar runs end to end in the shell; academic run unchanged; `make check` green |
 | 8 | Local web app (own DESIGN_SYSTEM pass first), built on the 7.M shell so it can drive any avatar | ENG/DESIGN | 7.R, 7.M | Smoke script on localhost |
@@ -112,6 +113,22 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
   majors), integrity gate 2 PASS, finalize approved by the user in their own terminal (references rechecked), exported
   as DOCX with Pandoc 3.14 and placeholder title page; user checked the DOCX in Word. Examples split to Step 7.E.
   ara-7 passed via `verify-feature.sh`. Notes: `docs/notes/real-run-7.md`
+- [x] Step 7.C (M7 clean-up) done (2026-12-09): `ara cost <slug> --session` (newest transcript of this project, run
+  total of the latest line per session; ARA_TRANSCRIPT_DIR and CLAUDE_CONFIG_DIR overrides denied) wired into /paper
+  before every STOP; `ara revise wording` records the wording pass per comment (the agent writes
+  `inbox/wording.json`, ara writes the protected `response-final.json`, an optional finalize input; user decision: no
+  guard loosening); process record splits answered in wording from not answered with reasons, escapes `\` and `<`,
+  fences the disclosure verbatim, gives the run total; export rechecks the approval; guard: `-m ara` is the CLI only,
+  in-place editors and git checkout/restore are writers, absolute and quoted command names, run-folder removal rule,
+  R12 names `inbox/wording.json`. Golden run records both, with a response-final.json mutation. `make check` = 194
+  core + 37 project + 863 Python + shell suites (academic guard 676/0, clean-up guard 205/0); ara-7c passed via
+  `verify-feature.sh`. Follow-ups (2026-12-09): the meter takes its home from the password database and accepts only
+  `.jsonl` transcripts directly in this project's folder; academic-transcripts-write/-shell deny writes into
+  `~/.claude/projects/`; the run-folder rule gains inline python, `tar --remove-files` and git checkout/restore, and a
+  path boundary (`mv` into a run stays denied, `cp` instead: ruling F4); `ara search --out` never replaces a raw file
+  (exclusive create); polish (read refusal keeps the parse position, export re-checks after the manifest, public
+  `paper_delta`). `make check` = 194 core + 37 project + 879 Python + shell suites (academic guard 676/0, clean-up
+  guard 309/0); ara-7c 11 ok. Notes: `docs/notes/m7-cleanup.md`
 
 ## 4. Stage gates
 | Before | Must be true |

@@ -5,8 +5,9 @@ import json
 import os
 import stat
 import zipfile
+from unittest import mock
 
-from ara import export, finalize, paper, refdoc, run
+from ara import export, finalize, paper, record, refdoc, run
 from ara.adapters import pandoc
 from ara.util import Problem
 from tests.fixtures import rounds
@@ -156,6 +157,50 @@ class ExportTest(ReviewCase):
         self.addCleanup(setattr, export, "markdown", real)
         with self.assertRaises(Problem) as cm:
             export.run(SLUG)
+        self.assertEqual(cm.exception.what, "paper.md changed while ara export ran")
+        self.assertFalse(os.path.exists(self.path("export.json")))
+
+    def test_approval_changed_during_export(self):
+        self.no_pandoc()
+        real = record.render
+
+        def touch_then_render(slug, exported_as):
+            with open(self.path(os.path.join("approvals", "finalize.json")), "a", encoding="utf-8") as f:
+                f.write(" ")
+            return real(slug, exported_as)
+        with mock.patch.object(record, "render", touch_then_render):
+            with self.assertRaises(Problem) as cm:
+                export.run(SLUG)
+        self.assertEqual(cm.exception.what, "approvals/finalize.json changed while ara export ran")
+        self.assertIn("one finalize approval", cm.exception.why)
+        self.assertIn("python3 -m ara export %s" % SLUG, cm.exception.fix)
+        self.assertFalse(os.path.exists(self.path("export.json")))
+
+    def change_during_manifest(self, name, target):
+        """Append to target the first time export.runs.file_sha reads a path ending name (the manifest build)."""
+        real, done = export.runs.file_sha, []
+
+        def hook(path):
+            if path.endswith(name) and not done:
+                done.append(1)
+                with open(target, "a", encoding="utf-8") as f:
+                    f.write(" ")
+            return real(path)
+        return mock.patch.object(export.runs, "file_sha", hook)
+
+    def test_approval_changed_during_manifest_build(self):
+        self.no_pandoc()
+        with self.change_during_manifest("paper-final.md", self.path(os.path.join("approvals", "finalize.json"))):
+            with self.assertRaises(Problem) as cm:
+                export.run(SLUG)
+        self.assertEqual(cm.exception.what, "approvals/finalize.json changed while ara export ran")
+        self.assertFalse(os.path.exists(self.path("export.json")))
+
+    def test_paper_changed_during_manifest_build(self):
+        self.no_pandoc()
+        with self.change_during_manifest("paper-final.md", paper.path(SLUG)):
+            with self.assertRaises(Problem) as cm:
+                export.run(SLUG)
         self.assertEqual(cm.exception.what, "paper.md changed while ara export ran")
         self.assertFalse(os.path.exists(self.path("export.json")))
 

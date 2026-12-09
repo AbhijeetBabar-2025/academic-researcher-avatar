@@ -5,17 +5,22 @@ import re
 import shutil
 from unittest import mock
 
-from ara import citecheck, integrity, provenance, record, run
+from ara import citecheck, integrity, provenance, record, run, wording
 from tests.fixtures import rounds
 from tests.py.test_gate_research import RECS, approve, write_csv
 from tests.py.test_review import SLUG, fixture
 from tests.py.test_revise import CONCL_2, CONCL_2_NEW, ReviseCase, entries
+from tests.py import test_wording
 
 HEADINGS = ["# Process record: Remote work and wellbeing", "## Stages", "## Approvals", "## Integrity checks",
-            "## Peer review", "## Revisions", "## Comments not answered (known limits)", "## Who wrote what",
+            "## Peer review", "## Revisions", "## Comments answered in wording",
+            "## Comments not answered (known limits)", "## Who wrote what",
             "## What was read", "## Model use", "## AI use disclosure", "## Export"]
 EXPORTED = "Markdown only (Pandoc not installed): paper-final.md"
 TRANSCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fixtures", "transcript.jsonl")
+
+
+UNESCAPED_LT = r"(?:^|[^\\])(?:\\\\)*<"  # a '<' after an even run of backslashes (none included) is live
 
 
 def section(text, heading):
@@ -59,7 +64,8 @@ class RecordTest(ReviseCase):
             with self.subTest(stage):
                 mine = [r for r in rows if r.startswith("| %s |" % stage)]
                 self.assertEqual(len(mine), 1, rows)
-                self.assertTrue(mine[0].startswith("| %s | not started | PASS |" % stage), mine[0])
+                result = "exported now" if stage == "finalize" else "not started"
+                self.assertTrue(mine[0].startswith("| %s | %s | PASS |" % (stage, result)), mine[0])
         research = next(r for r in rows if r.startswith("| research |"))
         self.assertIn("research-plan at 2026-01-01T00:00:00Z", research)
         self.assertIn("research at 2026-01-01T00:00:00Z", research)
@@ -134,7 +140,7 @@ class RecordTest(ReviseCase):
             self.assertTrue(line.startswith("- **%s** (%s) %s: " % (c["id"], c["severity"], c["location"])), line)
         self.assertIn("not recorded per comment", " ".join(lines))
         self.assertEqual([u["id"] for u in record.unanswered(SLUG)], [c["id"] for c in comments])
-        self.assertEqual(set(record.unanswered(SLUG)[0]), {"id", "role", "severity", "location", "text"})
+        self.assertEqual(set(record.unanswered(SLUG)[0]), {"id", "role", "severity", "location", "text", "reason"})
 
     def test_unanswered_none_after_round_1_accept(self):
         rounds.decided(SLUG, "accept")
@@ -182,7 +188,8 @@ class RecordTest(ReviseCase):
     def test_model_use(self):
         self.finalized()
         self.assertIn("No token measure was recorded.", section(self.render(), "## Model use"))
-        self.cli("cost", SLUG, TRANSCRIPT)
+        with mock.patch.dict(os.environ, {"ARA_FIXTURES": os.path.join(self.tmp.name, "fx.json")}):
+            self.cli("cost", SLUG, TRANSCRIPT)  # the fixture by path: accepted only under ARA_FIXTURES
         with open(os.path.join(self.d, "cost.jsonl"), encoding="utf-8") as f:
             line = json.loads(f.read().splitlines()[-1])
         text = "\n".join(section(self.render(), "## Model use"))
@@ -194,10 +201,117 @@ class RecordTest(ReviseCase):
         self.finalized(note="a|b\x1b[2J ![x](https://e.test/i.png) <!-- c")
         text = self.render()
         self.assertIn("a\\|b\\[2J", text)
-        self.assertIn("\\!\\[x\\](https://e.test/i.png) <\\!-- c", text)  # no image or link renders
+        self.assertIn("\\!\\[x\\](https://e.test/i.png) \\<\\!-- c", text)  # no image or link renders
         self.assertNotIn("![", text)
         self.assertNotIn("\x1b", text)
         self.assertIsNone(re.search(r"[0-9a-fA-F]{64}", text))
         self.assertNotIn("<!--", text)
         self.assertIn(run.DEFAULT_STATEMENT, section(text, "## AI use disclosure"))
         self.assertIn(EXPORTED, "\n".join(section(text, "## Export")))
+
+    def run_json(self, **disclosure):
+        path = os.path.join(self.d, "run.json")
+        with open(path, encoding="utf-8") as f:
+            m = json.load(f)
+        m["disclosure"].update(disclosure)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(m, f, ensure_ascii=False)
+
+    def test_wording_split(self):
+        self.finalized()
+        loc = test_wording.WordingTest.wording_edit(self)
+        ids = test_wording.WordingTest.ids(self)
+        ents = [{"id": ids[0], "action": "wording", "locations": [loc], "text": "Plainer wording."}] + \
+            [{"id": i, "action": "not-answered", "text": "needs a new citation"} for i in ids[1:]]
+        wording.record(SLUG, test_wording.WordingTest.put(self, {"round": 2, "entries": ents}))
+        text = self.render()
+        answered = section(text, "## Comments answered in wording")
+        first = next(i for i, ln in enumerate(answered) if ln.startswith("- **%s** " % ids[0]))
+        self.assertEqual(answered[first + 1], "  - Changed in wording at %s: Plainer wording." % loc)
+        lines = section(text, "## Comments not answered (known limits)")
+        self.assertEqual(lines[1], record.WORDING_RECORDED)
+        self.assertFalse(any(ln.startswith("- **%s** " % ids[0]) for ln in lines))
+        for i in ids[1:]:
+            at = next(n for n, ln in enumerate(lines) if ln.startswith("- **%s** " % i))
+            self.assertEqual(lines[at + 1], "  - Reason: needs a new citation")
+        self.assertEqual([u["id"] for u in record.unanswered(SLUG)], ids[1:])
+        self.assertEqual({u["reason"] for u in record.unanswered(SLUG)}, {"needs a new citation"})
+        got = record.answered_in_wording(SLUG)
+        self.assertEqual([a["id"] for a in got], ids[:1])
+        self.assertEqual(set(got[0]), {"id", "role", "severity", "location", "text", "locations", "note"})
+        self.assertEqual((got[0]["locations"], got[0]["note"]), ([loc], "Plainer wording."))
+
+    def test_no_wording_record_keeps_f2_note(self):
+        self.finalized()
+        text = self.render()
+        self.assertEqual(section(text, "## Comments answered in wording"), ["", record.NO_WORDING, ""])
+        self.assertEqual(section(text, "## Comments not answered (known limits)")[1], record.WORDING_PASS)
+        self.assertNotIn("  - Reason:", text)
+        self.assertEqual({u["reason"] for u in record.unanswered(SLUG)}, {None})
+        self.assertEqual(record.answered_in_wording(SLUG), [])
+
+    def test_lt_escaped(self):
+        rounds.responded(SLUG)
+        fixtures = os.path.join(self.d, "review-fixtures")
+        shutil.copytree(rounds.FIXTURES, fixtures)
+        path = os.path.join(fixtures, "r1.json")
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        data["comments"][0]["text"] = "<!-- x --> <b>y</b> [z](u)"
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+        with mock.patch.object(rounds, "FIXTURES", fixtures):
+            rounds.rereviewed(SLUG, "minor")
+        rounds._quiet("integrity", SLUG, "--final")
+        approve(self.d, "finalize")
+        text = self.render()
+        self.assertIsNone(re.search(UNESCAPED_LT, text))
+        for want in ("\\<\\!-- x", "\\<b>", "\\[z\\]"):  # C4 escapes '!' as well, so the comment is '\<\!--'
+            self.assertIn(want, text)
+
+    def test_disclosure_verbatim(self):
+        self.finalized()
+        statement = "Drafted with AI [Claude]! See <notes> and `x`."
+        self.run_json(statement=statement)
+        self.assertEqual(section(self.render(), "## AI use disclosure"), ["", "```text", statement, "```", ""])
+        fenced = "Wrote ``` in a note."
+        self.run_json(statement=fenced)
+        self.assertEqual(section(self.render(), "## AI use disclosure"), ["", "````text", fenced, "````", ""])
+        self.assertEqual(record.disclosure_block("a ````` b")[0], "``````text")
+
+    def test_finalize_row_exported_now(self):
+        self.finalized()
+        rows = section(record.render(SLUG, EXPORTED), "## Stages")
+        self.assertTrue(any(r.startswith("| finalize | exported now | PASS |") for r in rows), rows)
+
+    def test_model_use_run_total(self):
+        self.finalized()
+        with open(os.path.join(self.d, "cost.jsonl"), "w", encoding="utf-8") as f:
+            for ts, sess, total in (("2026-01-01T00:00:00Z", "a", 100), ("2026-01-02T00:00:00Z", "a", 300),
+                                    ("2026-01-03T00:00:00Z", "b", 50)):
+                f.write(json.dumps({"ts": ts, "turns": 1, "sessions": [sess], "tokens": {"total": total}}) + "\n")
+        lines = section(self.render(), "## Model use")
+        self.assertEqual(len([ln for ln in lines if ln.startswith("| 2026-")]), 3, lines)
+        self.assertIn("Run total: 350 tokens (the latest measure of each session, added up), against a token cap of",
+                      "\n".join(lines))
+
+    def test_backslash_cannot_cancel_an_escape(self):
+        self.assertEqual(record._text(r"\[x\](u)"), r"\\\[x\\\](u)")
+        self.assertEqual(record._text(r"\<b>"), r"\\\<b>")
+        self.assertEqual(record._cell(r"a\|b"), r"a\\\|b")
+        self.assertIsNone(re.search(UNESCAPED_LT, record._text(r"\\<b> \<i> <u>")))
+        self.assertIsNotNone(re.search(UNESCAPED_LT, r"\\<b>"))  # the check itself counts the run
+        self.finalized(note=r"a\|b \[x\](u) \<b>")
+        row = next(r for r in section(self.render(), "## Approvals") if r.startswith("| finalize |"))
+        self.assertEqual(row.split(" | ")[2], r"a\\\|b \\\[x\\\](u) \\\<b>")
+        self.assertEqual(len(re.findall(r"(?<!\\)\|", row.replace("\\\\", ""))), 5, row)  # 4 columns: 5 bars
+
+    def test_model_use_reads_non_utf8_lines(self):
+        self.finalized()
+        with open(os.path.join(self.d, "cost.jsonl"), "wb") as f:
+            f.write(b"\xff\xfe not json\n")
+            f.write(json.dumps({"ts": "2026-01-01T00:00:00Z", "turns": 2, "sessions": ["a"],
+                                "tokens": {"total": 1234}}).encode() + b"\n")
+        lines = section(self.render(), "## Model use")
+        self.assertIn("| 2026-01-01T00:00:00Z | 2 | 1,234 |", lines)
+        self.assertIn("Run total: 1,234 tokens", "\n".join(lines))

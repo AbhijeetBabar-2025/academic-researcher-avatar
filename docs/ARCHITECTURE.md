@@ -230,8 +230,8 @@ academic-researcher-avatar/
 | plan | `outline.md` |
 | draft | `paper.md`, `provenance.jsonl` |
 | integrity | `integrity-1.json`, `integrity-1.md` (and `-2`) |
-| review | `inbox/` (`packet.json`, each agent's `<role>.json` and `editor.json`, the main agent's `response-N.json`; writable), `review-1/` (`<role>.json` and `<role>.md` for `journal-fit`, `r1`, `r2`, `r3` and `devils-advocate`; `decision.json`, `decision.md`, `rejects.jsonl`, and `paper.md`, the copy of the paper the decision judged), `review-2/` |
-| revise | `response-1.md`, `delta-1.md` (and `-2`), each with its `.json` companion (`response-1.json`, `delta-1.json`), all written by `ara revise respond` |
+| review | `inbox/` (`packet.json`, each agent's `<role>.json` and `editor.json`, the main agent's `response-N.json` and `wording.json`; writable), `review-1/` (`<role>.json` and `<role>.md` for `journal-fit`, `r1`, `r2`, `r3` and `devils-advocate`; `decision.json`, `decision.md`, `rejects.jsonl`, and `paper.md`, the copy of the paper the decision judged), `review-2/` |
+| revise | `response-1.md`, `delta-1.md` (and `-2`), each with its `.json` companion (`response-1.json`, `delta-1.json`), all written by `ara revise respond`; `response-final.json` (optional: the wording pass after the final decision, per comment), written only by `ara revise wording` |
 | finalize | `title-page.json` (optional, the user's values), then from `ara export` only: `paper-final.md`, `paper.docx` (with Pandoc), `process-record.md` and, last, `export.json` |
 | all | `approvals/<name>.json` (human-only; earlier ones in `approvals/history/`), `cost.jsonl` |
 

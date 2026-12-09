@@ -41,25 +41,26 @@ def hits(loc, change):
     return change["after"] == loc or (change["kind"] == "removed" and change["before"] == loc)
 
 
-def read(path):
-    """The JSON value in the file at path: a leading BOM is dropped; text after the JSON is refused."""
-    fix = "save only the response JSON object to %s, then run this again" % path
+def read(path, label="response"):
+    """The JSON value in the file at path: a leading BOM is dropped; text after the JSON is refused. label names the
+    file's content in a Problem ("the <label> in <path> is not valid JSON"; the parse position stays in WHY)."""
+    fix = "save only the %s JSON object to %s, then run this again" % (label, path)
     try:
         with open(path, "rb") as f:
             text = f.read().decode("utf-8")
     except OSError as e:
-        raise Problem("cannot read the response file %s" % path, str(e),
-                      "check the path: save the response JSON there with the Write tool, then run this again")
+        raise Problem("cannot read the %s file %s" % (label, path), str(e),
+                      "check the path: save the %s JSON there with the Write tool, then run this again" % label)
     except UnicodeDecodeError as e:
-        raise Problem("the response in %s is not UTF-8 text" % path, str(e), fix)
+        raise Problem("the %s in %s is not UTF-8 text" % (label, path), str(e), fix)
     text = text.lstrip("\ufeff").strip()
     try:
         data, end = json.JSONDecoder().raw_decode(text)
     except (ValueError, RecursionError) as e:
-        raise Problem("the response in %s is not valid JSON" % path, str(e) or type(e).__name__, fix)
+        raise Problem("the %s in %s is not valid JSON" % (label, path), str(e) or type(e).__name__, fix)
     if text[end:].strip():
-        raise Problem("the response in %s has text after the JSON: %r" % (path, text[end:].strip()[:60]),
-                      "the file must hold only the response JSON, so nothing else is read as part of it", fix)
+        raise Problem("the %s in %s has text after the JSON: %r" % (label, path, text[end:].strip()[:60]),
+                      "the file must hold only the %s JSON, so nothing else is read as part of it" % label, fix)
     return data
 
 
@@ -99,7 +100,7 @@ def validate(n, raw, comments, where, changes, source, slug, inbox):
         if cid not in ids or seen[cid] > 1:
             continue  # reported once below
         action = e.get("action")
-        if action not in ENTRY_KEYS:
+        if not isinstance(action, str) or action not in ENTRY_KEYS:
             issues.append("%s has action %s (changed or declined)" % (cid, json.dumps(action)))
             continue
         want = ENTRY_KEYS[action]

@@ -31,6 +31,16 @@ CI runs `make check` on ubuntu and macos.
 
 ## Boundary tests
 - Agent ↔ guard: real hook JSON for each tool (Bash, Edit, Write, WebFetch, MCP) through `kernel/hooks/guard.sh`.
+  The M7 follow-up blocks in `tests/sh/academic-guard-cleanup.sh` pin, both ways: writes into `~/.claude/projects/`
+  (Write/Edit, and shell writers including quote-spliced `.cl''aude`, tar `-x`/`-C`, `unzip`, `curl -o`, `wget -O`);
+  the run-folder rule's new verbs (inline python removal, a bare `workspace` or `runs` included, `tar --remove-files`,
+  `git checkout`/`restore`, with `checkout -b`/`-B`/`--orphan` allowed); its path boundary (`/tmp/test-runs`,
+  `/tmp/my-workspace`, `old-runs`, `myruns/x` allowed); and `mv` into a run denied, GNU long-option abbreviations
+  included, with `cp` into a run allowed.
+- Meter ↔ real home: `tests/py/test_cost.py` runs the production path with `ARA_FIXTURES` and `CLAUDE_CONFIG_DIR`
+  removed, `HOME` pointed at one temp folder and `pwd.getpwuid` mocked to another: the home ignores `HOME`, no
+  password entry is a Problem, and only `.jsonl` files directly in this project's folder are accepted (macOS
+  `/var` realpaths, unusual cwd characters; a symlink out, a subfolder or a file elsewhere refused).
 - `ara` ↔ adapters: fixture responses taken from real API calls (trimmed), including 404 and type mismatches.
 - Gate ↔ verify-feature ↔ Stop hook: a failing gate keeps the feature not passing and blocks "done".
 - Sub-agent output ↔ schema: review JSON from fixtures validated; malformed output fails the stage.
@@ -42,12 +52,16 @@ CI runs `make check` on ubuntu and macos.
 ## Golden path
 `tests/fixtures/golden_run.py` `make_exported` builds a run on the fixture topic with `ARA_FIXTURES` set and no tokens:
 intake, research and plan with their approvals, the draft, `ara cost` on `tests/fixtures/transcript.jsonl`, integrity
-gate 1, round 1 decided major and response-1, the round-2 packet, round 2 decided minor, one wording-only pass (F2),
-`ara integrity --final`, gate revise, `title-page.json`, the finalize approval and `ara export`. Each stage feature is
-marked passing through `scripts/verify-feature.sh`, as a real run marks it. `tests/py/test_golden_run.py` checks every
-ARCHITECTURE §8 artifact, that every gate and `ara gate finalize --exported` pass, the process record and the DOCX
-(Pandoc only), and that each mutation fails the right check: a word in a quote, a typed reference line, an edited
-process record. `urllib.request.urlopen` fails the test if it is called. `make golden` runs it alone.
+gate 1, round 1 decided major and response-1, the round-2 packet, round 2 decided minor, one wording-only pass (F2)
+and its record (`ara revise wording` from `inbox/wording.json` writes `response-final.json`: the first round-2 comment
+answered in wording, every other one not answered, with a reason), `ara integrity --final`, gate revise,
+`title-page.json`, the finalize approval, `ara cost <slug> --session` (on a copy of the fixture transcript, through
+`ARA_TRANSCRIPT_DIR`, which counts only while `ARA_FIXTURES` is set) and `ara export`. Each stage feature is marked
+passing through `scripts/verify-feature.sh`, as a real run marks it. `tests/py/test_golden_run.py` checks every
+ARCHITECTURE §8 artifact, that every gate and `ara gate finalize --exported` pass, the process record (the wording
+split, the reasons and the Model use run total) and the DOCX (Pandoc only), and that each mutation fails the right
+check: a word in a quote, a typed reference line, an edited process record, a changed note in response-final.json.
+`urllib.request.urlopen` fails the test if it is called. `make golden` runs it alone.
 
 ## Mutation checks
 For every gate and guard rule: a scripted mutation (remove the rule, break the check) must make at least one

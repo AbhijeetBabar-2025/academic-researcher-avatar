@@ -279,6 +279,55 @@ class ScreeningTest(unittest.TestCase):
             self.assertEqual(code, 0, err)
             self.assertTrue(os.path.isfile(os.path.join(paths.workspace(), rel)))
 
+    def test_search_out_refuses_existing_raw(self):
+        ws = paths.workspace()
+        for rel in ("runs/my-paper/raw/Q1-1.json", "library/raw/a.json"):
+            path = os.path.join(ws, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(b"keep me\n")
+            code, err = self.search_out(path)
+            self.assertEqual(code, 1, rel)
+            self.assertIn("already exists", err)
+            self.assertIn("--run <slug> --qid Qn", err)
+            with open(path, "rb") as f:
+                self.assertEqual(f.read(), b"keep me\n", rel)
+
+    def test_search_out_refuses_protected_run_files(self):
+        ws = paths.workspace()
+        for rel in ("runs/my-paper/cost.jsonl", "runs/my-paper/approvals/finalize.json",
+                    "runs/my-paper/response-final.json", "runs/my-paper/raw/../run.json"):
+            path = os.path.join(ws, rel)
+            existed = os.path.exists(path)
+            before = None
+            if existed:
+                with open(path, "rb") as f:
+                    before = f.read()
+            code, err = self.search_out(path)
+            self.assertEqual(code, 1, rel)
+            self.assertEqual(os.path.exists(path), existed, rel)
+            if existed:
+                with open(path, "rb") as f:
+                    self.assertEqual(f.read(), before, rel)
+
+    def test_search_out_refuses_file_created_during_search(self):
+        from ara.adapters import openalex
+        path = os.path.join(paths.workspace(), "library", "raw", "race.json")
+        real_search = openalex.search
+
+        def racing(*a, **k):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(b"planted\n")
+            return real_search(*a, **k)
+
+        with mock.patch.object(openalex, "search", racing):
+            code, err = self.search_out(path)
+        self.assertEqual(code, 1, err)
+        self.assertIn("already exists", err)
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), b"planted\n")
+
     def test_search_out_refuses_other_places(self):
         ws = paths.workspace()
         os.makedirs(os.path.join(ws, "library", "raw"), exist_ok=True)

@@ -28,7 +28,8 @@ runs/<slug>/run.json (1) ──► (n) approvals/<name>.json, cost.jsonl lines, 
 ### feature_list.json (per run)
 One feature per stage: ids `stage-intake`, `stage-research`, `stage-plan`, `stage-draft`, `stage-integrity`,
 `stage-review`, `stage-revise`, `stage-finalize`. Each has `verification`
-`ARA_WORKSPACE='<absolute workspace>' python3 -m ara gate <name> <slug>` (the workspace is pinned, so an ARA_WORKSPACE set
+`ARA_WORKSPACE='<absolute workspace>' python3 -m ara gate <name> <slug>` (the workspace is pinned, so an ARA_WORKSPACE
+set
 around verify-feature.sh cannot redirect the gate) and `state` (not_started/active/blocked/passing). Written by
 `ara run new`; state changes only via scripts/verify-feature.sh. `ara run status` warns when a verification is not the
 pinned gate command.
@@ -52,7 +53,8 @@ title, or left for the full text; it is never excluded only for lacking an abstr
 Decisions are recorded with `ara screen` (ara/screening.py), never by editing the file. A row id is the row's 1-based
 position among the data rows. `ara screen <slug> decide <row-id|doi> include|exclude|duplicate [--reason CODE] [--note
 TEXT] [--override]` records one decision; `ara screen <slug> import <file.csv> [--override]` applies a batch from a CSV
-with an `id` and/or `doi` column (one of them per line) and `decision, reason, note`. The rules are those of `ara prisma`:
+with an `id` and/or `doi` column (one of them per line) and `decision, reason, note`. The rules are those of
+`ara prisma`:
 exclude needs a reason code, include takes none, duplicate takes only DUPLICATE (filled in when left out), OTHER needs a
 note; a DOI found on two rows must be named by row id. A batch is validated whole and written all or nothing; a row that
 already has a different decision, reason or note changes only with `--override`, and every override is printed.
@@ -62,23 +64,34 @@ Writes go to a temporary file that replaces screening.csv (`os.replace`); unchan
 The agent's decisions are proposals: the user sees the list and can override any of them. An empty `--note` (or note
 cell) keeps the row's note; on a decided row, a different decision, reason or note needs `--override`. The guard
 denies the agent `--override` and any direct write to screening.csv (docs/SECURITY.md): only `ara search` (new rows),
-`ara corpus scan` (corpus rows, see sources/) and `ara screen` write it. `ara screen` refuses a file whose rows it would split differently from a csv reader (a bare
+`ara corpus scan` (corpus rows, see sources/) and `ara screen` write it. `ara screen` refuses a file whose rows it would
+split differently from a csv reader (a bare
 line break outside quotes); `save()` turns a carriage return in a field into a quoted newline.
+Raw search files: `ara search --run <slug> --qid Qn` writes the next free `runs/<slug>/raw/Qn-<k>.json`, and `--out`
+must resolve (symlinks and `..` followed) under `library/raw/` or a run's `raw/`. Both open the file with exclusive
+create, so a raw file that screening.csv rows and the search log point to is never replaced: an existing target,
+or one that appears during the search, is the Problem `--out <out> already exists`. A search with neither writes
+`library/raw/<query-slug>-search-<date>.json` and still overwrites the same query's file of the same day (this
+predates M7).
 
 ### prisma.json (generated, never hand-written)
 `identified{search, corpus}, duplicates_removed, screened, excluded_by_reason{code: n}, included`
 Written by `ara prisma <slug>` from screening.csv, only when every row is decided (otherwise it raises a Problem naming
 each DOI or title). Counts are rows, so they always equal screening.csv:
-- `identified.search` / `identified.corpus` = rows with that `origin`, duplicate rows included (a paper found by a second
+- `identified.search` / `identified.corpus` = rows with that `origin`, duplicate rows included (a paper found by a
+  second
   query is a second identification). Re-running the same `query_id` and getting the same paper adds no row.
-- `duplicates_removed` = rows with `decision=duplicate` (reason `DUPLICATE`: same DOI after `norm_doi`, or same normalised
+- `duplicates_removed` = rows with `decision=duplicate` (reason `DUPLICATE`: same DOI after `norm_doi`, or same
+  normalised
   title, as an earlier row).
 - `screened = identified.search + identified.corpus - duplicates_removed`.
-- `excluded_by_reason` = rows with `decision=exclude`, counted per `reason_code`; `included` = rows with `decision=include`.
+- `excluded_by_reason` = rows with `decision=exclude`, counted per `reason_code`; `included` = rows with
+  `decision=include`.
 - Invariant: `screened = included + sum(excluded_by_reason)`.
 
 ### matrix.csv
-`doi, citation, research_question, method, sample, key_findings, limitations, evidence_from (abstract|full-text|none), peer_review_confirmed (yes|unknown)`
+`doi, citation, research_question, method, sample, key_findings, limitations, evidence_from (abstract|full-text|none),
+peer_review_confirmed (yes|unknown)`
 `none` means no text was read: the paper was included on its title (no abstract in OpenAlex or Crossref, full text
 not obtained); key_findings says so, and a quote from it is a Problem.
 
@@ -91,9 +104,12 @@ Checked by `ara quotes check <slug>`, which reports every problem together (exit
   came from ARA_FIXTURES (marked by `library/abstracts/<doi-slug>.fixture`) is refused like a fixture record.
 - Full text is trusted only when `sources/manifest.json` has an entry for `<doi-slug>.txt`, its PDF is still in
   `sources/`, and both sha-256 hashes match; in strict mode the PDF is also re-extracted and must equal the stored text.
-- `page` is the 1-based PDF page index into `sources/<doi-slug>.txt` (pages are split on `\f`): an integer, or `N-M` for a
-  quote spanning two pages (R20: M must be N+1; wider spans are rejected, give the page where the quote starts; the raw pages
-  are joined with a newline before normalising, so a line-end hyphen at the page break is joined). Full-text quotes need a page; abstract quotes must leave it empty.
+- `page` is the 1-based PDF page index into `sources/<doi-slug>.txt` (pages are split on `\f`): an integer, or `N-M` for
+  a
+  quote spanning two pages (R20: M must be N+1; wider spans are rejected, give the page where the quote starts; the raw
+  pages
+  are joined with a newline before normalising, so a line-end hyphen at the page break is joined). Full-text quotes need
+  a page; abstract quotes must leave it empty.
   A quote found on other pages than the one given is reported with the pages where it is.
 - A quote has at least 6 words after normalising.
 - Quote and source are normalised the same way: NFKC, ligatures expanded, curly quotes made straight, soft hyphens
@@ -101,26 +117,36 @@ Checked by `ara quotes check <slug>`, which reports every problem together (exit
   bar made a space (they separate words), a hyphen at a line end before a lowercase letter joined, whitespace collapsed,
   casefolded. A thin space, narrow no-break space or no-break space between two digits becomes `,` (a thousands
   separator: `12 500` is not `500`); a plain space between digits stays a space. A hyphen at a line end before a digit
-  keeps the hyphen and drops the newline (`COVID-\n19` is `covid-19`). Superscripts and subscripts depend on what precedes
-  them: after a letter they become the plain digit (`CO₂` is `co2`, `R²` is `r2`, `χ²` is `χ2`; a footnote marker glued to
-  a word, `firms¹`, becomes `firms1`, so leave it out of the quote at your own risk: the closest-passage hint shows it),
-  after a digit or `+`/`-`/`−` they become `^` or `_` plus the ASCII form (`10⁶` and `10^6` are the same, `5¹` is `5^1`,
+  keeps the hyphen and drops the newline (`COVID-\n19` is `covid-19`). Superscripts and subscripts depend on what
+  precedes
+  them: after a letter they become the plain digit (`CO₂` is `co2`, `R²` is `r2`, `χ²` is `χ2`; a footnote marker
+  glued to
+  a word, `firms¹`, becomes `firms1`, so leave it out of the quote at your own risk: the closest-passage hint shows
+  it),
+  after a digit or `+`/`-`/`−` they become `^` or `_` plus the ASCII form (`10⁶` and `10^6` are the same, `5¹` is
+  `5^1`,
   never `51`), and anywhere else they become a space.
-- A match must sit on boundaries. Before it: no word character, MARK (a joined line-end hyphen), `+`, `-` or `^`; not a digit
-  plus `.`, `,`, `/` or the fraction slash; and no digit directly after `.` or `,`. After it: no word character, MARK, `-` or
+- A match must sit on boundaries. Before it: no word character, MARK (a joined line-end hyphen), `+`, `-` or `^`; not a
+  digit
+  plus `.`, `,`, `/` or the fraction slash; and no digit directly after `.` or `,`. After it: no word character, MARK,
+  `-` or
   `^`; and not `.`, `,`, `/` or the fraction slash plus a digit. So `5%` is not found in `15%`, `0.3` not in `-0.3`,
-  `500` not in `1,500`, `5` not in `1/5`, `12` not in `12.5`, `25` not in `.25`, `5` not in `5-fold`, `10` not in `10^6`,
+  `500` not in `1,500`, `5` not in `1/5`, `12` not in `12.5`, `25` not in `.25`, `5` not in `5-fold`, `10` not in
+  `10^6`,
   `19` not in `COVID-19`, and `related` not in `unrelated`. A sentence-final period before a number is fine
   (`2019. 500 students`).
-- A source hyphen at a line end is kept as a marker that matches either a hyphen or nothing in the quote, so both `long-term`
+- A source hyphen at a line end is kept as a marker that matches either a hyphen or nothing in the quote, so both
+  `long-term`
   and a syllable break `organi-zation` match.
   Known limits (not handled; they can wrongly pass or fail): Swiss `1'500`; ratios `1:5`; glued symbols that are dropped
-  (`~ < ± $ €`); `10×10`; em-dash ranges; an unspaced en dash used as a sentence dash; superscript letters (`ᵃ ª º`); a plain
+  (`~ < ± $ €`); `10×10`; em-dash ranges; an unspaced en dash used as a sentence dash; superscript letters
+  (`ᵃ ª º`); a plain
   space as a thousands separator; footnote markers glued to words.
   Nothing else is forgiven: one changed word or number is a miss, and the fix shows the closest passage with its ratio.
 
 ### outline.md (plan stage)
-Written from `templates/outline.md` by `python3 -m ara template outline <slug>` (never overwrites), then filled by the agent:
+Written from `templates/outline.md` by `python3 -m ara template outline <slug>` (never overwrites), then filled by the
+agent:
 ```
 # <working title>
 
@@ -147,10 +173,12 @@ says to start it with `- `.
 4. Every section has at least one claim line; every section other than the first and the last has at least one claim
    carrying a `[Qn]`. A claim needs text with at least one letter once its tags are removed.
 5. Every `[Qn]` matches a quotes.csv `id` exactly, and that quote's DOI is `include`d in screening.csv.
-6. Every claim has a `[Qn]` or a `[MATERIAL GAP: …]` tag; a gap tag needs text with a letter after the colon. A tag the
+6. Every claim has a `[Qn]` or a `[MATERIAL GAP: …]` tag; a gap tag needs text with a letter after the colon. A tag
+   the
    gate cannot read (`[Q1,Q2]`, `[material gap: …]`) is a Problem whose FIX gives the exact spelling (`[Q1] [Q2]`).
 7. The `Words:` total is within ±10% of run.json `target_words` (3000 allows 2700 to 3300); the Problem shows both.
-8. The research gate passes in the same mode (strict or not); its Problems are passed through prefixed `research gate: `.
+8. The research gate passes in the same mode (strict or not); its Problems are passed through prefixed
+   `research gate: `.
 9. `approvals/research.json` exists, has `approved_by: "human"` and `stage: "research"`, and its `inputs` sha-256 values
    match the current files; otherwise the Problem says the research inputs changed and the user must reapprove research.
 
@@ -181,7 +209,8 @@ A gap stays tagged: [MATERIAL GAP: no study measured X]
 Parsed by `ara/paper.py`: UTF-8 (a BOM is allowed), CRLF read as LF. A quote link is `<!-- q:Q3 -->`, one id per
 comment; any other comment starting with `q:` is a Problem whose FIX gives `<!-- q:Q1 --> <!-- q:Q2 -->`; other comments
 are ignored. A link on a line of its own belongs to the paragraph above. A comment `<!-- ara:method -->` (whitespace
-allowed inside) marks the paragraph it sits in, or the paragraph above, as the method paragraph; a second marker anywhere
+allowed inside) marks the paragraph it sits in, or the paragraph above, as the method paragraph; a second marker
+anywhere
 in paper.md is a Problem. Gap tags follow the outline's rules. A
 paragraph is a blank-line separated block of non-heading lines. A stray `# ` line inside a section stays in that section
 (its hash includes it) and counts as a second title. A heading is `#`s, a space, then text: a line of `#`s followed
@@ -206,7 +235,8 @@ whitespace stripped from each line, leading and trailing blank lines dropped, li
    citation links at least one quote from a paper it cites.
 6. In every outline section other than the first and the last, every paragraph has an in-text citation or a
    `[MATERIAL GAP: …]` tag; the Introduction and Conclusion may have uncited framing paragraphs.
-7. Each section keeps at least as many well-formed gap tags as its outline section has `[MATERIAL GAP: …]` claims (a gap
+7. Each section keeps at least as many well-formed gap tags as its outline section has `[MATERIAL GAP: …]` claims (a
+   gap
    cannot be filled here: new evidence would change quotes.csv, a research approval input). A gap tag without text or
    in the wrong case is a Problem. Every gap tag must match a gap text of the same outline section (whitespace
    normalised, case ignored); an unmatched tag is a Problem whose FIX says a new gap needs a new outline and a new plan
@@ -227,7 +257,8 @@ whitespace stripped from each line, leading and trailing blank lines dropped, li
 12. **The method paragraph.** `python3 -m ara method <slug>` prints one line of fixed copy built only from run data
     (`ara/method.py`):
     - the searches: the source (only names in `method.SOURCES`, today OpenAlex), the number of search queries
-      that contributed records to screening (distinct search `query_id`s in screening.csv), and run.json `year_from` to `year_to`. Every value is in a closed vocabulary or
+      that contributed records to screening (distinct search `query_id`s in screening.csv), and run.json `year_from` to
+      `year_to`. Every value is in a closed vocabulary or
       checked against the approved inputs (screening.csv, rq-brief.md, run.json). raw/ is not approved, so none of its
       free text is shown, and each `raw/*.json` file is only checked:
       - its name is `Qn-k.json`;
@@ -260,7 +291,8 @@ never fails the gate. There is no human approval after the draft: the next gate 
 
 ### provenance.jsonl
 `{ts, section, author: ai|user, sha256, words}` one line per drafted or user-edited section, appended by
-`python3 -m ara draft record <slug> <Section>... | --all [--author ai|user]` (`--all`: every outline section; the default
+`python3 -m ara draft record <slug> <Section>... | --all [--author ai|user]` (`--all`: every outline section; the
+default
 author is `ai`). `section` is the paper's own spelling, `sha256` the section hash above, `words` its word count, `ts` an
 ISO UTC time. Every name is checked before anything is written, so a wrong name writes nothing. Only `ara draft record`
 writes the file. The draft gate reads the latest line per section.
@@ -278,7 +310,8 @@ when it is named, and the output says who wrote its last recorded version. A mis
 after drafting has begun is a reason to stop and ask the user, never to re-record every section.
 
 ### integrity-N.json (generated by `ara integrity`)
-`{verdict: PASS|FAIL, ts, paper_sha256, inputs, checks: [{id, name, passed: int, failed: int}], failures: [{check, location, what, why, fix}], checker_notes: [{location, judgement, note}]}`
+`{verdict: PASS|FAIL, ts, paper_sha256, inputs, checks: [{id, name, passed: int, failed: int}], failures: [{check,
+location, what, why, fix}], checker_notes: [{location, judgement, note}]}`
 `inputs` is `{"quotes.csv": sha256, "outline.md": sha256, "screening.csv": sha256, "library": {doi: sha256}}`, the
 last over each cited DOI's library record serialised as JSON with sorted keys. `location` is `<Section> ¶<n>` (the
 n-th paragraph of the section), `References line <n>` (the n-th reference entry), or `quotes.csv`, `paper.md line <n>`,
@@ -316,7 +349,8 @@ update, plan reapproval, then redraft) or by dropping the claim from the outline
 routes need the user's reapproval in their own terminal.
 
 `ara gate integrity <slug>` fails when `ara gate draft` has Problems (passed through prefixed `draft gate: `), when
-integrity-1.json is missing or not valid JSON, when its `paper_sha256` differs from paper.md or any `inputs` hash differs
+integrity-1.json is missing or not valid JSON, when its `paper_sha256` differs from paper.md or any `inputs` hash
+differs
 from the current files and records (the report is stale: run `ara integrity` again), when the nine checks, run again by
 the gate, fail (each failure is then a Problem; the stored failures are not trusted), or when its verdict is not PASS.
 
@@ -367,10 +401,12 @@ audience), `r1` (search_method, evidence_use, limitations), `r2` (accuracy, cove
 structure, apa_style), `devils-advocate` (counterarguments, overreach, alternative_explanations).
 
 A reviewer returns `{role, scores: {criterion: int}, summary, comments: [{location, severity: major|minor, text}]}` with
-exactly these keys. `role` equals the recorded role; `scores` has exactly the role's criteria, each an int 1-5 (a bool is
+exactly these keys. `role` equals the recorded role; `scores` has exactly the role's criteria, each an int 1-5 (a bool
+is
 not an int); `summary` is non-empty and at most 1500 characters after whitespace is collapsed; 0-30 comments, each with
 non-empty `text` of at most 1000 characters and a `location` from `ara review packet`: a body paragraph
-(`"<Section> ¶<n>"`, the integrity locations), a section heading, `Title`, `References`, `AI Use Disclosure` or `General`.
+(`"<Section> ¶<n>"`, the integrity locations), a section heading, `Title`, `References`, `AI Use Disclosure` or
+`General`.
 
 The stored `<role>.json` is `{role, round: 1, paper_sha256, ts, scores, summary, comments: [{id, location,
 severity, text}]}`, with `id` = `<role>-<n>` from 1 (`r1-3`); the summary and comment text are stored verbatim
@@ -392,12 +428,15 @@ has 2 refusals since its last successful record, `record` prints `STOP: <role> r
 on stdout (as the integrity STOP line) after the Problem.
 
 `ara review status <slug> [--json]` gives `{round, roles: {role: recorded|missing}, decision, floor, dir, packet}`;
-`decision` and `floor` are read from a stored `decision.json` (null without one); `dir` (the round's folder) and `packet`
+`decision` and `floor` are read from a stored `decision.json` (null without one); `dir` (the round's folder) and
+`packet`
 (`inbox/packet.json`) are absolute paths, printed as `folder:` and `packet:` lines without `--json`.
 
 ### review-N/decision.json and decision.md (written only by `ara review decide`)
-`{round, decision: accept|minor|major|reject, ts, paper_sha256, floor, floor_reasons: [text], reviews: [<stored review> x5 in role order], rationale}`
-Roles: `journal-fit, r1, r2, r3, devils-advocate`. The editor returns only `{"decision", "rationale"}` (exactly these keys);
+`{round, decision: accept|minor|major|reject, ts, paper_sha256, floor, floor_reasons: [text], reviews: [<stored review>
+x5 in role order], rationale}`
+Roles: `journal-fit, r1, r2, r3, devils-advocate`. The editor returns only `{"decision", "rationale"}` (exactly these
+keys);
 `ara review decide <slug> <file>` reads it like a review file (BOM accepted, trailing text refused), copies the five
 stored reviews from disk and computes the rest.
 
@@ -409,7 +448,8 @@ stored reviews from disk and computes the rest.
 `floor_reasons` holds one short line per rule that set the floor, for example `r1 search_method scored 1`,
 `3 major comments in total`, `r3 left 2 comments` or `journal-fit audience scored 3` (empty for `accept`).
 The editor may choose the floor or anything stricter; `reject` only when the floor is `major`. The rationale is
-non-empty, at most 3000 characters, and, unless the decision is `accept`, names at least one comment id of the round as a
+non-empty, at most 3000 characters, and, unless the decision is `accept`, names at least one comment id of the round as
+a
 whole token (`r1-2`, with no letter, digit, `_` or `-` right before or after it, so `foo-r1-1` does not count).
 
 `decide` refuses:
@@ -436,7 +476,8 @@ exists without its .md or the copy.
 - decision.md equals the text `decide` writes for that decision.json.
 
 A decided round is closed: `ara review record` and `ara review decide` refuse it (`ara/decided.py` `closed`), so a
-review that differs from its copy in decision.json was edited by hand. A valid `reject` passes: the round is complete, and it ends the run. Once any `review-N/decision.json` with the
+review that differs from its copy in decision.json was edited by hand. A valid `reject` passes: the round is complete,
+and it ends the run. Once any `review-N/decision.json` with the
 keys and types above holds `reject`, `ara review record`, `ara review decide` and the revise and finalize gates give
 only the Problem `run <slug> ended: the editor rejected the paper in round N` (`ara/decided.py` `rejected`).
 
@@ -484,20 +525,58 @@ position among those of that name), then `Title`, the paragraphs are
 matched with `difflib.SequenceMatcher` on (whitespace-normalised text, quote links): re-wrapping, CRLF and trailing
 spaces are no change; a changed quote link alone is one. Each change is `{section, kind: changed|added|removed,
 before: "<S> ¶i"|null, after: "<S> ¶j"|null, before_text, after_text, comment_ids}`; a replaced run pairs its first
-paragraphs as `changed` and the rest are `added` or `removed`. `comment_ids` are the `changed` entries whose specific locations
-name the change (`after`, or `before` for a removed paragraph); `General` and section names link nothing. `delta-N.md` lists each change with its location, the claiming ids or `unclaimed`, and the
+paragraphs as `changed` and the rest are `added` or `removed`. `comment_ids` are the `changed` entries whose specific
+locations
+name the change (`after`, or `before` for a removed paragraph); `General` and section names link nothing. `delta-N.md`
+lists each change with its location, the claiming ids or `unclaimed`, and the
 paragraph before and after. `ara revise delta <slug> [--json]` shows the delta so far without writing.
 
 `respond` refuses: when the run was rejected or round N was accepted (FIX: `python3 -m ara integrity <slug> --final`);
 until `review-N/paper.md` holds the decided paper (FIX: `ara revise start`); when a review file differs from its
 recorded sha256 or its copy in decision.json; once any `review-(N+1)/<role>.json` exists; and while the revised paper
 has draft gate Problems (prefixed `draft gate: `) or fails a fresh run of the nine integrity checks (named by check id,
-for example `NUMBER_IN_QUOTE Satisfaction ¶2: ...`). paper.md is read once for the delta, the validation and the recorded sha256; if its sha256 differs after the draft
+for example `NUMBER_IN_QUOTE Satisfaction ¶2: ...`). paper.md is read once for the delta, the validation and the
+recorded sha256; if its sha256 differs after the draft
 gate and the checks ran, respond refuses ("paper.md changed while ara revise respond ran"). It writes `response-N.md`,
 `delta-N.md`, `delta-N.json`, then
 `response-N.json` (each atomically, after removing the old response-N.json), so response-N.json, which marks the round
 answered, never exists without the others. Running it again before round N+1 replaces all four. `revise.check_response`
 recomputes all four from `review-N/paper.md` and the revised paper and reports a stale or hand-edited file.
+
+### inbox/wording.json (written by the main agent)
+The wording-only pass after the final decision, per comment (decision B1). The draft has a name of its own, which no
+guard rule covers, so the stored `response-final.json` stays write-protected by the response-name rules (this replaced
+B6, which would have widened their inbox exemption). `{"round": K, "entries": [...]}`, exactly these keys, `round` the
+final round (an int), and one entry per comment id of round K, each id exactly once:
+- `{"id", "action": "wording", "locations": [...], "text"}`: the rules of respond's `changed` entry, against
+  `delta.compute(review-K/paper.md, paper.md)`: 1 to 10 distinct locations, at least one specific location (a paragraph
+  `"<Section> ¶<n>"` or `Title`) that changed, every specific location it names changed, and `General` and section
+  names
+  as context only. `text` is the note on the wording.
+- `{"id", "action": "not-answered", "text"}`: `text` is the reason the comment was not answered in the wording pass.
+
+Each `text` is non-empty and at most 1000 characters. The file is read as response-N.json is read, and refused whole,
+naming every missing, repeated or unknown id and every wrong field in one Problem.
+
+### response-final.json (written only by `ara revise wording`)
+`ara revise wording <slug> <file>` (ara/wording.py; the file is `inbox/wording.json`) records it only after the final
+decision is a round-1 `accept` or a round-2 `accept` or `minor` (decision B2): before that, after a reject, and after a
+round-2 `major` (answered in response-2) it refuses, naming `response-final.json`. It refuses with every content-freeze
+Problem (the freeze against `review-K/paper.md` is never relaxed), and when paper.md changes while it runs. It does not
+run the draft gate or the integrity checks: `ara integrity <slug> --final` and `ara gate revise` follow it. It prints
+`recorded response-final of <slug>: <n> changed in wording, <m> not answered; file: <abs path>`.
+
+The file is `{round, ts, paper_before_sha256, paper_after_sha256, entries}` (decision B3): `paper_before_sha256` is the
+final decision's paper, `paper_after_sha256` is paper.md when it was recorded, and each entry, in review order, is
+`{id, role, severity, comment: {location, text}, action, [locations], text}` (`locations` for `wording` only). It is
+written atomically; running the command again replaces it. There is no .md companion: the process record renders it.
+
+The file is optional. `ara gate revise` re-checks it when it exists (`wording.check`, decision B4): it is refused when
+paper.md changed after it was recorded (`response-final.json of <slug> is stale`), when it is not valid against the
+final round's comments and the delta, when its fields differ from what `ara revise wording` gives for its entries
+(`was changed after ara revise wording`), and when it exists after a round-2 `major`. Every such Problem's FIX names
+`python3 -m ara revise wording <slug> <inbox path>`. Known limit: an entry's own `text` edited by hand is valid input,
+so the re-check cannot tell it from a recorded one; the guard denies writes to the stored file.
 
 ### Revise state, the loop cap and the freeze (derived from files; `ara revise status`)
 Nothing is stored: `revise.state` reads the run's files each time, so a new session resumes from them alone.
@@ -568,10 +647,12 @@ screening.csv and PRISMA do not change, the row keeps its decision, and the repo
 `NO_DOI`, or `OTHER` when it cannot be read), with its text in `<doi-slug>.txt` or `<pdf-stem>.txt`.
 Re-scans skip a PDF bound to a screened paper's text in the manifest, and every corpus row a scan wrote (undecided,
 `NO_DOI` or duplicate, with exactly the note the scan writes) is identified again from its trusted text, or from the
-PDF when it is a duplicate or its text file is gone (a text that exists but fails its hash is never re-read). It is removed when its PDF is now full text or unclear, and replaced when it reads as another DOI; a row
+PDF when it is a duplicate or its text file is gone (a text that exists but fails its hash is never re-read). It is
+removed when its PDF is now full text or unclear, and replaced when it reads as another DOI; a row
 the user decided or whose note was changed stays. Text an earlier scan wrote under a name the PDF no longer has is
 deleted with its manifest entry (only a `.txt` in `sources/` still equal to its recorded hash), and the report names
-it. The summary counts the earlier rows removed and those replaced in place. The other rows keep their exact bytes, so removing appended rows gives
+it. The summary counts the earlier rows removed and those replaced in place. The other rows keep their exact bytes, so
+removing appended rows gives
 back screening.csv as it was before them. Every write goes through a temporary file (`os.replace`).
 
 ### sources/manifest.json (generated)
@@ -583,26 +664,34 @@ screened paper under another name. A text file without an entry is never used to
 
 ### approvals/<name>.json
 Name is `research-plan`, `research`, `plan` or `finalize`; `stage` holds that name.
-`{stage, approved_by: "human", ts, note, run_sha256, inputs: {file: sha256}, rechecked, rechecked_at, head_sha}` written only by
+`{stage, approved_by: "human", ts, note, run_sha256, inputs: {file: sha256}, rechecked, rechecked_at, head_sha}` written
+only by
 `scripts/stage.sh approve` or `reapprove`, after the matching gate passed in strict mode (R28: `ARA_STRICT=1`,
 ARA_FIXTURES unset, the workspace pinned). `inputs` covers `run.json`, `rq-brief.md` (research-plan) and also
 `screening.csv`, `prisma.json`, `matrix.csv`, `quotes.csv`, `brief.md` (research), plus `outline.md` (plan); the gates
 refuse an approval whose inputs changed (the plan gate checks the research approval this way). A finalize approval
 (milestone 7, decision D1) covers the plan inputs plus `paper.md`, `provenance.jsonl`, `integrity-1.json`,
 `integrity-2.json`, `review-1/decision.json`, `review-2/decision.json`, `response-1.json`, `response-2.json`,
-`delta-1.json`, `delta-2.json` and `title-page.json`; it leaves out `cost.jsonl` (appended every session), `approvals/`,
-`inbox/` and checker notes. stage.sh records `""` for a missing file. A recorded `""` stays current only for an
-optional input whose file is still missing (`run.OPTIONAL_INPUTS`, D2: `review-2/decision.json`, `response-1.json`,
-`response-2.json`, `delta-1.json`, `delta-2.json`, `title-page.json`, which exist only on some paths); a required input
-recorded `""`, or any input whose key is absent (an approval from before the list grew), is stale. `rechecked` is `true` when `python3 -m ara recheck` re-fetched every included reference from Crossref
+`delta-1.json`, `delta-2.json`, `response-final.json` and `title-page.json`; it leaves out `cost.jsonl` (appended every
+session), `approvals/`, `inbox/` and checker notes. stage.sh records `""` for a missing file. A recorded `""`, or an
+absent key, stays current only for an optional input whose file is still missing (`run.OPTIONAL_INPUTS`, D2:
+`review-2/decision.json`, `response-1.json`, `response-2.json`, `delta-1.json`, `delta-2.json`, `response-final.json`,
+`title-page.json`, which exist only on some paths; B5: a finalize approval made before `response-final.json` was an
+input stays current while the run has none); a required input recorded `""` or absent (a pre-M7 approval lacks
+`paper.md`) is stale.
+`rechecked` is `true` when `python3 -m ara recheck` re-fetched every included reference from Crossref
 (and abstract evidence from OpenAlex) in the same strict environment and found no difference (research, finalize);
 `rechecked_at` is that UTC time. A research-plan approval has no included DOIs to recheck: `rechecked: false`,
 `rechecked_at: null`. `head_sha` is the commit whose code ran the approval (ara/ and templates/ are copied from it;
-`null` outside a git checkout, where the human must always answer at the terminal); the next approval lists the code commits `head_sha..HEAD`, and asks at the terminal
+`null` outside a git checkout, where the human must always answer at the terminal); the next approval lists the code
+commits `head_sha..HEAD`, and asks at the terminal
 even with `--yes` when the last approval has no `head_sha` (made before the check existed) or that commit is
 gone or not behind HEAD (history rewritten), or when more than 5000 commits follow it (then the list comes from
-`git log head_sha..HEAD` over the code folders, run after `git fsck` passed). Commits behind `head_sha` are never listed again. Before writing, stage.sh also refuses when scripts/ or kernel/ differ from HEAD (uncommitted, untracked and ignored
-files elsewhere are only listed as warnings, since they cannot reach the approval's copy of the code) and asks the human to confirm every earlier approval of the run, listed with its
+`git log head_sha..HEAD` over the code folders, run after `git fsck` passed). Commits behind `head_sha` are never listed
+again. Before writing, stage.sh also refuses when scripts/ or kernel/ differ from HEAD (uncommitted, untracked and
+ignored
+files elsewhere are only listed as warnings, since they cannot reach the approval's copy of the code) and asks the human
+to confirm every earlier approval of the run, listed with its
 `rechecked` state (`--yes` confirms without a terminal). `reapprove` moves the old file
 to `approvals/history/<name>-<UTC time>.json`.
 
@@ -623,7 +712,9 @@ in run.json, which is an input of the research and plan approvals. It is an opti
 - `paper.docx`: written through Pandoc with `templates/apa-reference.docx` from the DOCX variant of the same Markdown;
   without a usable Pandoc (missing, or older than 2.9) an earlier `paper.docx` is removed, since it would be stale;
 - `process-record.md` (below);
-- `export.json`, last:
+- `export.json`, last, and only when paper.md and `approvals/finalize.json` still have the sha-256 read before the
+  checks: otherwise the export stops with `paper.md changed while ara export ran` or `approvals/finalize.json changed
+  while ara export ran` (C6), so the outputs all come from one paper and one approval:
   `{"ts": "2026-12-08T10:00:00Z", "approval_sha256": "<sha of approvals/finalize.json>", "paper_sha256": "<sha>",
   "format": "docx", "pandoc": "3.1.3", "files": {"paper-final.md": "<sha>", "paper.docx": "<sha>",
   "process-record.md": "<sha>"}}`. `format` is `markdown` and `pandoc` null when Pandoc was not used, and `files` then
@@ -639,35 +730,82 @@ What happened in the run, for a supervisor (decisions F2, F6/D9). It is rendered
 and no model, so the same files give the same bytes. Headings, in order:
 - `# Process record: <title>` (paper.md's `# ` line), then one line: run, topic, paper type, and `approved for export
   at <finalize ts>`;
-- `## Stages`: a table of Stage, Result (the feature state in plain words), Check now (PASS or FAIL when rendered; export
-  refuses unless every stage check passes) and Approval (each approval given in that stage, with its time and note, or
+- `## Stages`: a table of Stage, Result (the feature state in plain words; the `finalize` row always reads `exported
+  now`, because `ara export` is the only caller), Check now (PASS or FAIL when rendered, `gate finalize` in its
+  non-exported form for that row; export refuses unless every stage check passes) and Approval (each approval given in
+  that stage, with its time and note, or
   `no approval at this stage`);
 - `## Approvals`: a table of Approval, Given at, Note and Rechecked against Crossref; earlier approvals from
   `approvals/history/` come first, marked `replaced`;
 - `## Integrity checks`: `Gate 1: <verdict>` and `Gate 2: <verdict>`, a table of each check id with passed or failed per
   gate, and `Regressions since gate 1: <ids or none>`;
-- `## Peer review`: per decided round, `Round N: <decision label>` with the floor, a reviewer x criterion score table and
+- `## Peer review`: per decided round, `Round N: <decision label>` with the floor, a reviewer x criterion score table
+  and
   the comment counts (major, minor);
 - `## Revisions`: per round that asked for a revision, responses changed and declined and the delta's changed, added and
   removed paragraphs; `Round N: no response was recorded.` when there is no response-N, or `No revision was recorded.`;
-- `## Comments not answered (known limits)`: a line saying the wording-only pass after the final decision is not
-  recorded per comment, then `- **<id>** (<severity>) <location>: <text>` for every final-round comment no recorded
-  response answered (`record.unanswered`: all round-2 comments after a round-2 accept or minor, none after a
-  response-2), or `None.`;
-- `## Who wrote what`: a table of Section, Last written by (`AI` or `the author`), Words and Recorded at, from the latest
+- `## Comments answered in wording`: from response-final.json, `- **<id>** (<severity>) <location>: <text>` with the
+  sub-line `  - Changed in wording at <locations>: <note>` for each final-round comment answered in wording, in comment
+  order (`record.answered_in_wording`), or `None.`; with no response-final.json, `No wording pass was recorded per
+  comment.`;
+- `## Comments not answered (known limits)`: an intro line, then `- **<id>** (<severity>) <location>: <text>` for every
+  final-round comment that no recorded response and no wording pass answered (`record.unanswered`: the round-2
+  comments after a round-2 accept or minor, less those answered in wording; none after a response-2), each with the
+  sub-line `  - Reason: <reason>` when response-final.json gives one, or `None.`. The intro is `response-final.json
+  records the wording-only pass: the comments below were not answered in it.`, or, with no response-final.json, the
+  F2 line saying the wording-only pass is not recorded per comment;
+- `## Who wrote what`: a table of Section, Last written by (`AI` or `the author`), Words and Recorded at, from the
+  latest
   provenance.jsonl line of each section;
 - `## What was read`: full text, abstract only and title only counts of the included papers (matrix.csv
   `evidence_from`), and the PRISMA counts from screening.csv;
-- `## Model use`: a table of Measured at, Turns and Tokens per cost.jsonl line, then the latest total and the token cap
-  (the lines are not added up: their transcripts can overlap); or `No token measure was recorded.`;
-- `## AI use disclosure`: run.json `disclosure.statement`, verbatim;
+- `## Model use`: a table of Measured at, Turns and Tokens per cost.jsonl line (read by `cost.read_lines`, as the cap
+  is), then `Run total: <n> tokens (the latest measure of each session, added up), against a token cap of <cap>.`,
+  the total the cap is checked against (`cost.run_total`: the latest line of each distinct sessions list, added up);
+  or `No token measure was recorded.`;
+- `## AI use disclosure`: run.json `disclosure.statement`, verbatim on one line inside a fenced code block with the info
+  string `text`, fenced by backticks one longer than its longest backtick run (at least 3), so nothing in it renders;
 - `## Export`: the format line `ara export` passes.
 
-Text taken from files has control characters removed, cannot open an HTML comment, and has `|` escaped in table cells.
-No sha256 appears.
+Text taken from files has control characters removed and `\`, `[`, `]`, `!` and `<` escaped, so no link or image
+renders, no HTML tag or comment can open and no backslash in the text cancels an escape; `|` is also escaped in table
+cells. The fenced disclosure is the one exception: it is shown as written. No sha256 appears.
 
 ### cost.jsonl
-Token meter lines from `python3 -m ara cost` (avatar, task = run slug, tokens, minutes).
+Token meter lines from `python3 -m ara cost` (avatar, task = run slug, sessions, turns, minutes, tokens, models), one
+appended per call. Two forms, exactly one of them per call (both or neither is a usage error, exit 2, printed with
+the cost usage `ara cost <slug> --session | ara cost <slug> <transcript>...`):
+- `ara cost <slug> --session` measures one file: the newest `*.jsonl` (by mtime, then name) directly in
+  `<CLAUDE_CONFIG_DIR, else <home>/.claude>/projects/<encoded cwd>`, where every character of the cwd outside
+  `[A-Za-z0-9]` becomes `-` (the cwd as given, then its realpath). Sub-agent transcripts in subfolders are not read.
+  No transcript found is a Problem (exit 1). `ARA_TRANSCRIPT_DIR` replaces the folder only while `ARA_FIXTURES` is
+  set (tests); the guard denies setting it, `CLAUDE_CONFIG_DIR` and `ARA_FIXTURES` (academic-env-override). A
+  `CLAUDE_CONFIG_DIR` set in the user's own shell still wins.
+- `ara cost <slug> <transcript>...` measures the files given.
+
+Outside `ARA_FIXTURES`, `<home>` is the password database's home folder (`pwd.getpwuid(os.getuid()).pw_dir`), not
+`HOME`; a user with no password entry gets a Problem, and /paper reports it and goes on (the meter is advisory). Every
+transcript of both forms must be a regular `.jsonl` file whose realpath's parent folder is the realpath of one of the
+candidate folders above, so macOS `/var` and `/private/var` and a symlinked `~/.claude` both work. Anything else is
+refused with `<path> is not one of this project's Claude Code transcripts`: a file made elsewhere, a sub-agent
+transcript in a subfolder, or a symlink in the folder that points out of it. Under `ARA_FIXTURES` paths are taken as
+given (tests, the golden run). Two refusals err on the safe side: an explicit path spelled in a different letter case
+is refused, and a cwd long enough that Claude Code shortens its folder name is not metered (both forms refuse, the
+Problem names the folder looked for, and the run goes on).
+
+The cap is per run, across sessions: the run total is the latest line for each distinct `sessions` list, added up.
+Lines without sessions each count on their own (a `sessions` that is missing, not a list of strings, or empty), and
+malformed lines are skipped. After appending its line, `ara cost` prints
+`COST: <run total> / <token_cap> tokens (<pct>%). This session: <this line's total>.` and exits 0 under 80% of
+`token_cap`, 1 from 80%, 2 at the cap. Two cases overcount, so the meter stops early, never late: explicit transcript
+lists that overlap a session are counted twice, and a transcript with no session ids, measured again, adds a new line
+that counts on its own.
+
+The file is write-protected: the guard denies Write/Edit of `runs/*/cost.jsonl` (academic-cost-write) and shell writes,
+truncation and deletes of it (academic-cost-shell); only a single bare `python3 -m ara` command appends. The guard also
+denies writes into `~/.claude/projects/` (academic-transcripts-write/-shell), so the agent cannot plant a transcript
+there. The run total is a budget aid, not a tamper-proof control; the remaining residuals are in docs/SECURITY.md
+(Runaway cost).
 
 ## 2. Conventions
 - IDs: DOI for sources (lowercase), `Qn` for quotes, slug for runs. Timestamps ISO 8601 UTC.
