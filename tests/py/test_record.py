@@ -20,6 +20,9 @@ EXPORTED = "Markdown only (Pandoc not installed): paper-final.md"
 TRANSCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fixtures", "transcript.jsonl")
 
 
+UNESCAPED_LT = r"(?:^|[^\\])(?:\\\\)*<"  # a '<' after an even run of backslashes (none included) is live
+
+
 def section(text, heading):
     """The lines under heading, up to the next ## heading."""
     lines = text.split("\n")
@@ -261,7 +264,7 @@ class RecordTest(ReviseCase):
         rounds._quiet("integrity", SLUG, "--final")
         approve(self.d, "finalize")
         text = self.render()
-        self.assertIsNone(re.search(r"(?<!\\)<", text))
+        self.assertIsNone(re.search(UNESCAPED_LT, text))
         for want in ("\\<\\!-- x", "\\<b>", "\\[z\\]"):  # C4 escapes '!' as well, so the comment is '\<\!--'
             self.assertIn(want, text)
 
@@ -290,3 +293,24 @@ class RecordTest(ReviseCase):
         self.assertEqual(len([ln for ln in lines if ln.startswith("| 2026-")]), 3, lines)
         self.assertIn("Run total: 350 tokens (the latest measure of each session, added up), against a token cap of",
                       "\n".join(lines))
+
+    def test_backslash_cannot_cancel_an_escape(self):
+        self.assertEqual(record._text(r"\[x\](u)"), r"\\\[x\\\](u)")
+        self.assertEqual(record._text(r"\<b>"), r"\\\<b>")
+        self.assertEqual(record._cell(r"a\|b"), r"a\\\|b")
+        self.assertIsNone(re.search(UNESCAPED_LT, record._text(r"\\<b> \<i> <u>")))
+        self.assertIsNotNone(re.search(UNESCAPED_LT, r"\\<b>"))  # the check itself counts the run
+        self.finalized(note=r"a\|b \[x\](u) \<b>")
+        row = next(r for r in section(self.render(), "## Approvals") if r.startswith("| finalize |"))
+        self.assertEqual(row.split(" | ")[2], r"a\\\|b \\\[x\\\](u) \\\<b>")
+        self.assertEqual(len(re.findall(r"(?<!\\)\|", row.replace("\\\\", ""))), 5, row)  # 4 columns: 5 bars
+
+    def test_model_use_reads_non_utf8_lines(self):
+        self.finalized()
+        with open(os.path.join(self.d, "cost.jsonl"), "wb") as f:
+            f.write(b"\xff\xfe not json\n")
+            f.write(json.dumps({"ts": "2026-01-01T00:00:00Z", "turns": 2, "sessions": ["a"],
+                                "tokens": {"total": 1234}}).encode() + b"\n")
+        lines = section(self.render(), "## Model use")
+        self.assertIn("| 2026-01-01T00:00:00Z | 2 | 1,234 |", lines)
+        self.assertIn("Run total: 1,234 tokens", "\n".join(lines))

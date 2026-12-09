@@ -704,16 +704,17 @@ and no model, so the same files give the same bytes. Headings, in order:
   provenance.jsonl line of each section;
 - `## What was read`: full text, abstract only and title only counts of the included papers (matrix.csv
   `evidence_from`), and the PRISMA counts from screening.csv;
-- `## Model use`: a table of Measured at, Turns and Tokens per cost.jsonl line, then `Run total: <n> tokens (the
-  latest measure of each session, added up), against a token cap of <cap>.`, the total the cap is checked against
-  (`cost.run_total`: the latest line of each distinct sessions list, added up); or `No token measure was recorded.`;
+- `## Model use`: a table of Measured at, Turns and Tokens per cost.jsonl line (read by `cost.read_lines`, as the cap
+  is), then `Run total: <n> tokens (the latest measure of each session, added up), against a token cap of <cap>.`,
+  the total the cap is checked against (`cost.run_total`: the latest line of each distinct sessions list, added up);
+  or `No token measure was recorded.`;
 - `## AI use disclosure`: run.json `disclosure.statement`, verbatim on one line inside a fenced code block with the info
   string `text`, fenced by backticks one longer than its longest backtick run (at least 3), so nothing in it renders;
 - `## Export`: the format line `ara export` passes.
 
-Text taken from files has control characters removed and `[`, `]`, `!` and `<` escaped, so no link or image renders and
-no HTML tag or comment can open; `|` is also escaped in table cells. The fenced disclosure is the one exception: it is
-shown as written. No sha256 appears.
+Text taken from files has control characters removed and `\`, `[`, `]`, `!` and `<` escaped, so no link or image
+renders, no HTML tag or comment can open and no backslash in the text cancels an escape; `|` is also escaped in table
+cells. The fenced disclosure is the one exception: it is shown as written. No sha256 appears.
 
 ### cost.jsonl
 Token meter lines from `python3 -m ara cost` (avatar, task = run slug, sessions, turns, minutes, tokens, models), one

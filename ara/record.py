@@ -19,13 +19,14 @@ NO_WORDING = "No wording pass was recorded per comment."
 
 
 def _text(value):
-    """One line of file-sourced text: control characters removed, and '[', ']', '!' and '<' escaped, so no Markdown
-    link or image renders and no HTML tag or comment can open (C4)."""
-    return re.sub(r"([\[\]!<])", r"\\\1", review._one_line(str(value)))
+    """One line of file-sourced text: control characters removed, and '\\', '[', ']', '!' and '<' escaped, so no
+    Markdown link or image renders and no HTML tag or comment can open (C4); a backslash is escaped too, so one in the
+    text cannot cancel the escape that follows it."""
+    return re.sub(r"([\\\[\]!<])", r"\\\1", review._one_line(str(value)))
 
 
 def _cell(value):
-    return _text(value).replace("|", "\\|")
+    return _text(value).replace("|", "\\|")  # after _text, so every backslash before the '|' is already doubled
 
 
 def _when(ts):
@@ -274,25 +275,15 @@ def _read(slug):
 
 
 def _cost(slug, cap):
-    rows = []
     try:
-        with open(os.path.join(paths.run_dir(slug), "cost.jsonl"), encoding="utf-8") as f:
-            raw = f.read().splitlines()
-    except (OSError, UnicodeDecodeError):
-        raw = []
-    for ln in raw:
-        try:
-            data = json.loads(ln)
-        except ValueError:
-            continue
-        total = data.get("tokens", {}).get("total") if isinstance(data, dict) and \
-            isinstance(data.get("tokens"), dict) else None
-        if type(total) is int:
-            turns = data.get("turns")
-            rows.append([_when(data.get("ts")), str(turns) if type(turns) is int else "unknown", format(total, ",")])
+        lines = cost.read_lines(slug)  # the reader the cap uses, so the table and the run total agree
+    except OSError:
+        lines = []
+    rows = [[_when(ln.get("ts")), str(ln["turns"]) if type(ln.get("turns")) is int else "unknown",
+             format(ln["tokens"]["total"], ",")] for ln in lines]
     if not rows:
         return ["## Model use", "", "No token measure was recorded."]
-    total = cost.run_total(cost.read_lines(slug))
+    total = cost.run_total(lines)
     return ["## Model use", ""] + _table(["Measured at", "Turns", "Tokens"], rows) + [
         "", "Run total: %s tokens (the latest measure of each session, added up), against a token cap of %s."
             % (format(total, ","), format(cap, ","))]
