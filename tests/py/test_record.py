@@ -188,7 +188,8 @@ class RecordTest(ReviseCase):
     def test_model_use(self):
         self.finalized()
         self.assertIn("No token measure was recorded.", section(self.render(), "## Model use"))
-        self.cli("cost", SLUG, TRANSCRIPT)
+        with mock.patch.dict(os.environ, {"ARA_FIXTURES": os.path.join(self.tmp.name, "fx.json")}):
+            self.cli("cost", SLUG, TRANSCRIPT)  # the fixture by path: accepted only under ARA_FIXTURES
         with open(os.path.join(self.d, "cost.jsonl"), encoding="utf-8") as f:
             line = json.loads(f.read().splitlines()[-1])
         text = "\n".join(section(self.render(), "## Model use"))

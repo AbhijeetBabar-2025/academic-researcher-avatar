@@ -2,6 +2,7 @@
 """Token meter over Claude Code transcripts, checked against a run's token_cap."""
 import json
 import os
+import pwd
 import re
 from datetime import datetime, timezone
 
@@ -18,15 +19,59 @@ def encode_project(path):
     return re.sub(r"[^A-Za-z0-9]", "-", path)
 
 
+def home():
+    """The user's home folder from the password database (F1), so a HOME set in the command cannot move it. Under
+    ARA_FIXTURES (tests only) it is HOME."""
+    if os.environ.get("ARA_FIXTURES"):
+        return os.path.expanduser("~")
+    try:
+        return pwd.getpwuid(os.getuid()).pw_dir
+    except KeyError:
+        raise Problem("cannot find your home folder",
+                      "ara cost looks for Claude Code's transcripts under the home folder of user id %d, which has "
+                      "no password entry" % os.getuid(),
+                      "the meter is advisory, so the run can go on without it; or set CLAUDE_CONFIG_DIR to your "
+                      "Claude Code folder in your own shell and pass the transcript: "
+                      "python3 -m ara cost <slug> <transcript.jsonl>")
+
+
+def project_dirs():
+    """The candidate folders for this project's session transcripts (A1, F2): <config>/projects/<encoded path> for
+    the cwd as given, then its realpath, without duplicates. CLAUDE_CONFIG_DIR replaces <home>/.claude."""
+    base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(home(), ".claude")
+    cwd = os.getcwd()
+    dirs = []
+    for p in (cwd, os.path.realpath(cwd)):
+        d = os.path.join(base, "projects", encode_project(p))
+        if d not in dirs:
+            dirs.append(d)
+    return dirs
+
+
 def project_dir():
-    """The folder holding this project's session transcripts (A1). ARA_TRANSCRIPT_DIR replaces it only while
-    ARA_FIXTURES is set (tests only, A2). The cwd is tried as given, then its realpath."""
+    """The folder holding this project's session transcripts: the first of project_dirs() that exists, else the
+    first. ARA_TRANSCRIPT_DIR replaces it only while ARA_FIXTURES is set (tests only, A2)."""
     if os.environ.get("ARA_FIXTURES") and os.environ.get(TRANSCRIPT_DIR_ENV):
         return os.path.abspath(os.environ[TRANSCRIPT_DIR_ENV])
-    base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
-    cwd = os.getcwd()
-    dirs = [os.path.join(base, "projects", encode_project(p)) for p in (cwd, os.path.realpath(cwd))]
+    dirs = project_dirs()
     return next((d for d in dirs if os.path.isdir(d)), dirs[0])
+
+
+def accepted(path, slug):
+    """The realpath of path when it is a .jsonl regular file directly in one of project_dirs() (F2), compared by
+    realpath on both sides; otherwise a Problem. Subfolders (sub-agent transcripts) and symlinks that leave the
+    folder are refused. Under ARA_FIXTURES (tests, golden run) path is returned unchanged."""
+    if os.environ.get("ARA_FIXTURES"):
+        return path
+    dirs = project_dirs()
+    real = os.path.realpath(path)
+    if real.endswith(".jsonl") and os.path.isfile(real) and \
+            os.path.dirname(real) in [os.path.realpath(d) for d in dirs]:
+        return real
+    raise Problem("%s is not one of this project's Claude Code transcripts" % path,
+                  "ara cost measures only the .jsonl files Claude Code keeps directly in %s, so a file made elsewhere "
+                  "cannot stand in for the run's token use" % dirs[0],
+                  "run python3 -m ara cost %s --session, or pass a .jsonl file from that folder" % slug)
 
 
 def session_transcript(slug):
@@ -71,13 +116,14 @@ def read_lines(slug):
 
 
 def run_total(lines):
-    """The run's tokens (A3): the latest line for each distinct sessions list, added up. A line without sessions
-    counts under (). Explicit transcript lists that overlap a session count twice: an overcount stops early."""
+    """The run's tokens (A3): the latest line for each distinct sessions list, added up. A line whose sessions is
+    missing, empty or not a list of strings counts on its own (F4). Explicit transcript lists that overlap a session
+    count twice: an overcount stops early, an undercount would not."""
     latest = {}
-    for line in lines:
+    for i, line in enumerate(lines):
         sessions = line.get("sessions")
-        ok = isinstance(sessions, list) and all(isinstance(s, str) for s in sessions)
-        latest[tuple(sessions) if ok else ()] = line["tokens"]["total"]
+        ok = isinstance(sessions, list) and sessions and all(isinstance(s, str) for s in sessions)
+        latest[tuple(sessions) if ok else ("#", i)] = line["tokens"]["total"]
     return sum(latest.values())
 
 
@@ -99,7 +145,7 @@ def measure(transcripts, task=None):
             handle = open(path, encoding="utf-8")
         except OSError as err:
             raise Problem("cannot read transcript %s" % path, str(err),
-                          "pass the path of a .jsonl file under ~/.claude/projects/")
+                          "pass the path of a .jsonl file from this project's Claude Code folder")
         with handle:
             for n, line in enumerate(handle, 1):
                 line = line.strip()

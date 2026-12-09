@@ -436,7 +436,8 @@ def cmd_recheck(args):
 
 
 def cmd_cost(args):
-    return cost.check(args.slug, [cost.session_transcript(args.slug)] if args.session else args.transcripts)
+    return cost.check(args.slug, [cost.accepted(t, args.slug)
+                                  for t in ([cost.session_transcript(args.slug)] if args.session else args.transcripts)])
 
 
 def main(argv=None):
@@ -544,7 +545,7 @@ def main(argv=None):
     cli_export.add_parsers(sub)
     sub.add_parser("recheck").add_argument("slug")
     sub.add_parser("method").add_argument("slug")
-    c = sub.add_parser("cost")
+    c = sub.add_parser("cost", usage="ara cost <slug> --session | ara cost <slug> <transcript>...")
     c.add_argument("slug")
     c.add_argument("transcripts", nargs="*")
     c.add_argument("--session", action="store_true")
@@ -563,7 +564,7 @@ def main(argv=None):
     if args.cmd == "draft" and bool(args.all) == bool(args.sections):
         ap.error("give one or more section names, or --all (not both)")
     if args.cmd == "cost" and bool(args.session) == bool(args.transcripts):
-        ap.error("give --session or one or more transcript paths (not both)")
+        c.error("give --session or one or more transcript paths (not both)")
     try:
         return {"search": cmd_search, "prisma": cmd_prisma, "refs": cmd_refs, "add": cmd_add, "apa": cmd_apa, "cite": cmd_cite,
                 "title": cmd_title, "verify": cmd_verify, "run": cmd_run, "template": cmd_template, "draft": cmd_draft, "corpus": cmd_corpus, "screen": cmd_screen, "quotes": cmd_quotes, "gate": cmd_gate,

@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import shutil
 import tempfile
 import time
 import unittest
@@ -112,7 +113,12 @@ class CostTest(unittest.TestCase):
                  {"sessions": ["b"], "tokens": {"total": 50}}]
         self.assertEqual(cost.run_total(lines), 350)
         self.assertEqual(cost.run_total(lines + [{"tokens": {"total": 7}}, {"sessions": [], "tokens": {"total": 9}}]),
-                         359)
+                         366)
+
+    def test_run_total_sessionless(self):
+        self.assertEqual(cost.run_total([{"tokens": {"total": 5}}, {"sessions": [], "tokens": {"total": 7}},
+                                         {"sessions": ["a"], "tokens": {"total": 100}},
+                                         {"sessions": ["a"], "tokens": {"total": 300}}]), 312)
 
     def test_read_lines_skips_malformed(self):
         run.new("my-paper", {"topic": "t", "token_cap": 100000})
@@ -165,6 +171,97 @@ class CostTest(unittest.TestCase):
         with redirect_stderr(err):
             self.assertEqual(cli.main(["cost", "my-paper", "--session"]), 1)
         self.assertIn("WHAT:", err.getvalue())
+
+    def _production(self, pwhome=None):
+        """Production env: no ARA_FIXTURES or CLAUDE_CONFIG_DIR, HOME=<tmp>/envhome, passwd home <tmp>/pwhome.
+        Returns the passwd home."""
+        pwhome = pwhome or os.path.join(self.tmp.name, "pwhome")
+        self._env(HOME=os.path.join(self.tmp.name, "envhome"))
+        os.environ.pop("ARA_FIXTURES", None)
+        os.environ.pop("CLAUDE_CONFIG_DIR", None)
+        patcher = mock.patch("ara.cost.pwd.getpwuid", return_value=mock.Mock(pw_dir=pwhome))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return pwhome
+
+    def _project(self, home):
+        """This project's transcript folder under home, holding s.jsonl (a copy of FIXTURE)."""
+        p = os.path.join(home, ".claude", "projects", cost.encode_project(os.getcwd()))
+        os.makedirs(p, exist_ok=True)
+        self._copy(os.path.join(p, "s.jsonl"))
+        return p
+
+    def test_home_ignores_HOME(self):
+        pwhome = self._production()
+        self.assertEqual(cost.home(), pwhome)
+        self.assertTrue(cost.project_dirs()[0].startswith(os.path.join(pwhome, ".claude", "projects") + "/"))
+        self._env(ARA_FIXTURES=os.path.join(self.tmp.name, "fx.json"))
+        self.assertEqual(cost.home(), os.path.join(self.tmp.name, "envhome"))
+
+    def test_home_without_passwd_entry(self):
+        self._production()
+        with mock.patch("ara.cost.pwd.getpwuid", side_effect=KeyError("uid")):
+            with self.assertRaises(Problem) as ctx:
+                cost.home()
+        self.assertIn("python3 -m ara cost <slug> <transcript.jsonl>", ctx.exception.fix)
+
+    def test_accepted_inside_project_folder(self):
+        p = self._project(self._production())
+        want = os.path.realpath(os.path.join(p, "s.jsonl"))
+        self.assertEqual(cost.accepted(p + "/s.jsonl", "my-paper"), want)
+        self.assertEqual(cost.accepted(p + "/../" + os.path.basename(p) + "/s.jsonl", "my-paper"), want)
+
+    def test_accepted_refuses(self):
+        p = self._project(self._production())
+        fake = self._copy(os.path.join(self.tmp.name, "fake.jsonl"))
+        os.makedirs(os.path.join(p, "sub"))
+        self._copy(os.path.join(p, "sub", "a.jsonl"))
+        self._copy(os.path.join(p, "notes.txt"))
+        os.symlink(fake, os.path.join(p, "link.jsonl"))
+        for path in (fake, os.path.join(p, "sub", "a.jsonl"), os.path.join(p, "notes.txt"),
+                     os.path.join(p, "link.jsonl"), os.path.join(p, "none.jsonl")):
+            with self.assertRaises(Problem, msg=path) as ctx:
+                cost.accepted(path, "my-paper")
+            self.assertTrue(ctx.exception.what.endswith("is not one of this project's Claude Code transcripts"), path)
+            self.assertIn(p, ctx.exception.why)
+            self.assertIn("python3 -m ara cost my-paper --session", ctx.exception.fix)
+
+    def test_accepted_realpath_macos(self):
+        home = tempfile.mkdtemp()  # macOS: /var/..., whose realpath is /private/var/...
+        self.addCleanup(shutil.rmtree, home)
+        p = self._project(self._production(pwhome=home))
+        path = os.path.join(p, "s.jsonl")
+        self.assertEqual(cost.accepted(path, "my-paper"), os.path.realpath(path))
+
+    def test_accepted_unusual_cwd(self):
+        odd = os.path.join(self.tmp.name, "My Papers", "ara.\u00e9_x")
+        os.makedirs(odd)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(odd)
+        p = self._project(self._production())
+        self.assertEqual(cost.accepted(os.path.join(p, "s.jsonl"), "my-paper"),
+                         os.path.realpath(os.path.join(p, "s.jsonl")))
+
+    def test_accepted_under_fixtures(self):
+        self._env(ARA_FIXTURES=os.path.join(self.tmp.name, "fx.json"))
+        self.assertEqual(cost.accepted("/anything.jsonl", "x"), "/anything.jsonl")
+
+    def test_cli_explicit_refused(self):
+        run.new("my-paper", {"topic": "t", "token_cap": 100000})
+        self._production()
+        fake = self._copy(os.path.join(self.tmp.name, "fake.jsonl"))
+        err = io.StringIO()
+        with redirect_stderr(err), redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["cost", "my-paper", fake]), 1)
+        self.assertIn("WHAT:", err.getvalue())
+        self.assertFalse(os.path.exists(os.path.join(paths.run_dir("my-paper"), "cost.jsonl")))
+
+    def test_cost_usage_names_cost(self):
+        err = io.StringIO()
+        with redirect_stderr(err), self.assertRaises(SystemExit) as ctx:
+            cli.main(["cost", "my-paper"])
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn("ara cost <slug> --session", err.getvalue())
 
 
 if __name__ == "__main__":
