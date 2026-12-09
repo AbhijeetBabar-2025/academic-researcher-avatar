@@ -27,7 +27,7 @@ chmod +x "$FAILCMD"
 APPROVAL="$WS/runs/my-paper/approvals/research.json"
 
 echo "stage.sh outside a git checkout (a complete research run)"
-(cd "$H" && ARA_WORKSPACE="$WS" python3 -c 'from tests.py.test_gate_research import make_run; make_run()') ||
+(cd "$H" && ARA_TEST_MODE=1 ARA_WORKSPACE="$WS" python3 -c 'from tests.py.test_gate_research import make_run; make_run()') ||
   { echo "could not build the test run"; exit 1; }
 # Outside git stage.sh always asks at the terminal (H8); ARA_TTY (test mode) answers y unless a test says otherwise.
 stage() { (cd "$H" && ARA_WORKSPACE="$WS" ARA_TEST_MODE=1 ARA_TTY="${ARA_TTY:-$YES}" bash scripts/stage.sh "$@"); }
@@ -100,7 +100,7 @@ echo "stage.sh real recheck path (fixtures served to the recheck only, H3 attack
 # Every run below goes through a dead proxy: nothing here may reach the network.
 PROXY="http://127.0.0.1:9"; export https_proxy="$PROXY" HTTPS_PROXY="$PROXY" http_proxy="$PROXY" HTTP_PROXY="$PROXY" no_proxy= NO_PROXY=
 WS3="$T/ws3"; FX="$T/fx.json"; mkdir -p "$WS3"
-(cd "$H" && ARA_WORKSPACE="$WS3" python3 -c 'from tests.py.test_gate_research import make_run; make_run()') ||
+(cd "$H" && ARA_TEST_MODE=1 ARA_WORKSPACE="$WS3" python3 -c 'from tests.py.test_gate_research import make_run; make_run()') ||
   { echo "could not build the test run"; exit 1; }
 (cd "$H" && python3 -c 'import json, sys; from tests.py.test_verify_live import fixtures; json.dump(fixtures(), open(sys.argv[1], "w"))' "$FX")
 # The N-C1 forgery: a hand-edited record that keeps source "crossref", with the brief's References rebuilt to match.
@@ -174,7 +174,7 @@ gitq() { git -C "$G" -c user.name=test -c user.email=test@example.invalid -c com
 gitq init -q && gitq add -A && gitq commit -q -m init || { echo "could not create the test git repo"; exit 1; }
 PROXY="http://127.0.0.1:9"; export https_proxy="$PROXY" HTTPS_PROXY="$PROXY" http_proxy="$PROXY" HTTP_PROXY="$PROXY" no_proxy= NO_PROXY=
 WS4="$T/ws4"; mkdir -p "$WS4"
-(cd "$G" && ARA_WORKSPACE="$WS4" python3 -c 'from tests.py.test_gate_research import make_run; make_run()') ||
+(cd "$G" && ARA_TEST_MODE=1 ARA_WORKSPACE="$WS4" python3 -c 'from tests.py.test_gate_research import make_run; make_run()') ||
   { echo "could not build the test run"; exit 1; }
 forge4() {
   (cd "$REPO" && ARA_WORKSPACE="$WS4" python3 -c '

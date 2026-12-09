@@ -1,5 +1,6 @@
 """Shared error type: a failure the user can act on, printed as WHAT / WHY / FIX; strict mode (R28)."""
 import os
+import pwd
 import sys
 
 
@@ -17,6 +18,12 @@ def strict():
     """True when ARA_STRICT=1: set only by scripts/stage.sh, the human's approval, which re-checks a gate with no
     fixtures, the pinned workspace and full-text re-extraction."""
     return os.environ.get("ARA_STRICT") == "1"
+
+
+def passwd_home():
+    """The user's home folder from the password database, so a HOME set in the command cannot move it. Raises
+    KeyError when the user id has no password entry."""
+    return pwd.getpwuid(os.getuid()).pw_dir
 
 
 def write_atomic(path, text, name):

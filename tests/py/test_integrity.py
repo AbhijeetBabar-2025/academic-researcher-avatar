@@ -26,7 +26,7 @@ class IntegrityTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        p = mock.patch.dict(os.environ, {"ARA_WORKSPACE": self.tmp.name})
+        p = mock.patch.dict(os.environ, {"ARA_WORKSPACE": self.tmp.name, "ARA_TEST_MODE": "1"})
         p.start()
         self.addCleanup(p.stop)
         os.environ.pop("ARA_FIXTURES", None)

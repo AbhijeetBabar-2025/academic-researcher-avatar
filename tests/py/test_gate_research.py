@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 from ara import apa, cli, citecheck, gates, library, paths, run, screening
+from tests.fixtures.ledger import record
 
 ABS_A = "Remote workers reported higher job satisfaction when they chose their own schedules"
 ABS_B = "Isolation at home was linked to lower wellbeing among new employees in the sample"
@@ -38,7 +39,7 @@ def _sha(path):
 
 def approve(d, name, by="human", **over):
     """Write approvals/<name>.json the way stage.sh does, with every hash right (tests forge it directly); a missing
-    input is recorded as "", as stage.sh records it."""
+    input is recorded as "", as stage.sh records it. It is then recorded in the approval ledger (needs a seam)."""
     data = {"stage": name, "approved_by": by, "ts": "2026-01-01T00:00:00Z", "note": "",
             "run_sha256": _sha(os.path.join(d, "run.json")),
             "inputs": {n: _sha(os.path.join(d, n)) if os.path.isfile(os.path.join(d, n)) else ""
@@ -46,6 +47,7 @@ def approve(d, name, by="human", **over):
     data.update(over)
     with open(os.path.join(d, "approvals", name + ".json"), "w", encoding="utf-8") as f:
         json.dump(data, f)
+    record(os.path.basename(d), name)
 
 
 def write_brief(d, findings=None, method=None, refs=None, gaps="No long-term studies."):
@@ -117,7 +119,7 @@ class GateResearchTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        p = mock.patch.dict(os.environ, {"ARA_WORKSPACE": self.tmp.name})
+        p = mock.patch.dict(os.environ, {"ARA_WORKSPACE": self.tmp.name, "ARA_TEST_MODE": "1"})
         p.start()
         self.addCleanup(p.stop)
         os.environ.pop("ARA_FIXTURES", None)  # production behaviour unless a test sets it (make test sets a default)
