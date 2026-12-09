@@ -653,4 +653,87 @@ check "approve with no ledger folder yet passes" test "$rc" -eq 0
 check "approve creates the ledger folder and the entry" test -f "$E2"
 check "that entry records the approval" test "$(jq -r .sha256 "$E2" 2>/dev/null)" = "$(fsha "$WS2/runs/my-paper/approvals/research-plan.json")"
 
+echo "stage.sh adopt"
+# adopt (L8) records a run's existing approvals after the human confirms them at the terminal; --yes never applies.
+rm -rf "$WS2"; mkdir -p "$WS2"
+(cd "$H" && ARA_TEST_MODE=1 ARA_WORKSPACE="$WS2" python3 -c 'from tests.py.test_gate_research import make_run; make_run()') ||
+  { echo "could not build the test run"; exit 1; }
+rm -rf "$WS2/.ara-ledger"  # the run now looks legacy: an approval given before the ledger existed
+A2="$WS2/runs/my-paper/approvals"; RP2="$A2/research-plan.json"; E2="$(entry "$WS2" research-plan)"; L2="$(dirname "$E2")"
+WS2R="$(cd "$WS2" && pwd -P)"
+adopt() { (cd "$H" && ARA_WORKSPACE="${AWS:-$WS2}" ARA_TEST_MODE=1 ARA_TTY="$ATTY" bash scripts/stage.sh adopt "$@"); }
+check "before adopt, run status says the approval is not in the ledger" sh -c "cd '$H' && ARA_TEST_MODE=1 ARA_WORKSPACE='$WS2' python3 -m ara run status my-paper 2>&1 | grep -q 'not in the approval ledger'"
+
+ATTY="$T/no-tty" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "adopt with no terminal is refused (exit 1)" test "$rc" -eq 1
+check "the no-terminal FIX leads with running it in your own terminal" grep -q "^FIX: run this command in your own terminal" "$T/out"
+check "no entry written without a terminal" test ! -e "$E2"
+ATTY="$T/no-tty" adopt my-paper --yes >"$T/out" 2>&1; rc=$?
+check "adopt --yes with no terminal is still refused (exit 1)" test "$rc" -eq 1
+check "adopt says --yes does not apply" grep -q -- "--yes does not apply" "$T/out"
+check "no entry written with --yes" test ! -e "$E2"
+ATTY="$NO" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "adopt answered n is refused (exit 1)" test "$rc" -eq 1
+check "the n refusal says nothing was adopted" grep -q "WHAT: not confirmed, so nothing was adopted" "$T/out"
+check "no entry written after n" test ! -e "$E2"
+check "no lock left after n" test ! -e "$L2/.lock"
+
+ATTY="$YES" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "adopt answered y passes (exit 0)" test "$rc" -eq 0
+check "adopt prints what it adopted" grep -q "adopted: research-plan for my-paper" "$T/out"
+check "the listing marks research-plan to be recorded" grep -q "^\* research-plan  stage: " "$T/out"
+check "the listing shows the approval's time" grep -q "2026-01-01T00:00:00Z" "$T/out"
+check "the listing shows the approval's stage" grep -q "stage: research-plan" "$T/out"
+check "the listing shows approved_by" grep -q "approved_by: human" "$T/out"
+check "the listing says it is not in the ledger" grep -q "\[not in the ledger\]" "$T/out"
+check "adopt asks the L8 question" grep -q "Record the approvals marked above as yours? Answer y only if you gave each one in your own terminal \[y/N\]" "$T/out"
+check "adopt writes the entry that ara's entry_path names" test -f "$E2"
+check "the entry records the approval (L1 fields)" jq -e --arg h "$(fsha "$RP2")" --arg w "$WS2R" \
+  '.sha256 == $h and .slug == "my-paper" and .name == "research-plan" and .workspace == $w and (.ts | test("^[0-9]{4}-..-..T..:..:..Z$"))' "$E2"
+check "after adopt, run status no longer says not in the approval ledger" sh -c "! (cd '$H' && ARA_TEST_MODE=1 ARA_WORKSPACE='$WS2' python3 -m ara run status my-paper 2>&1) | grep -q 'not in the approval ledger'"
+check "the lock is released after adopt" test ! -e "$L2/.lock"
+
+ATTY="$T/no-tty" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "adopt again passes with no terminal (exit 0, nothing asked)" test "$rc" -eq 0
+check "adopt again says nothing to adopt" grep -q "nothing to adopt: every approval of my-paper is in the ledger" "$T/out"
+check "adopt again lists the approval as in the ledger" grep -q "\[in the ledger\]" "$T/out"
+
+OLDE2="$(fsha "$E2")"; OLDSHA2="$(jq -r .sha256 "$E2")"
+printf ' ' >> "$RP2"
+ATTY="$NO" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "an approval that differs is listed as differing" grep -q "\[differs from the ledger\]" "$T/out"
+check "adopt says plainly the bytes changed since the recorded approval" grep -q "changed since the approval recorded" "$T/out"
+check "adopt recommends reapprove for a differing approval" grep -q "bash scripts/stage.sh reapprove my-paper research-plan" "$T/out"
+check "answered n, the differing entry is left as it was" test "$(fsha "$E2")" = "$OLDE2"
+ATTY="$YES" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "adopt of a differing approval answered y passes" test "$rc" -eq 0
+check "the old entry moves to the ledger history" test "$(ls "$L2/history" 2>/dev/null | wc -l | tr -d ' ')" = 1
+check "the history entry is the old one" test "$(jq -r .sha256 "$L2/history/"* 2>/dev/null)" = "$OLDSHA2"
+check "the new entry records the changed approval" test "$(jq -r .sha256 "$E2" 2>/dev/null)" = "$(fsha "$RP2")"
+
+printf '{}\n' > "$A2/notes.json"
+ATTY="$T/no-tty" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "a stray approvals/notes.json does not stop adopt" test "$rc" -eq 0
+check "the stray file is skipped with a warning" grep -q "warning: skipping .*notes.json" "$T/out"
+check "the stray file gets no entry" test ! -e "$L2/notes.json"
+
+mkdir -p "$T/aside"; mv "$RP2" "$T/aside/"
+ATTY="$YES" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "a run with no approvals is refused (exit 1)" test "$rc" -eq 1
+check "that FIX names stage.sh approve" grep -q "^FIX:.*stage.sh approve my-paper" "$T/out"
+mv "$T/aside/research-plan.json" "$RP2"; rm -f "$A2/notes.json"
+
+rm -rf "$WS2/.ara-ledger"; ln -s "$WS2" "$T/ws2link"
+AWS="$T/ws2link" ATTY="$YES" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "adopt through a symlinked workspace passes" test "$rc" -eq 0
+check "the entry lands under the same ws-id as the real workspace" test -f "$E2"
+check "python names the same entry for the symlinked spelling" test "$(entry "$T/ws2link" research-plan)" = "$E2"
+check "the entry's workspace is the realpath" test "$(jq -r .workspace "$E2" 2>/dev/null)" = "$WS2R"
+
+ATTY="$YES" adopt X >"$T/out" 2>&1; rc=$?
+check "adopt with a bad slug is refused (exit 1)" test "$rc" -eq 1
+(cd "$H" && ARA_WORKSPACE="$WS2" ARA_TEST_MODE=1 ARA_TTY="$YES" bash scripts/stage.sh adopt) >"$T/out" 2>&1; rc=$?
+check "adopt with no slug is a usage error (exit 2)" test "$rc" -eq 2
+check "the usage line names adopt" grep -q "adopt <slug>" "$T/out"
+
 echo; echo "stage approve passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]
