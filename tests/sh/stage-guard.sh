@@ -44,6 +44,15 @@ for C in './scripts/stage.sh adopt x' '/bin/bash scripts/stage.sh adopt x' 'scri
   "cd $H && bash 'scripts/stage.sh' \"adopt\" x" $'bash scripts/stage.sh \\\n adopt x' $'bash scripts/stage.sh \\\n approve x plan'; do
   expect "denies $C" deny "$(bash_call "$C")"
 done
+# fix round 1: stage.sh drops --yes from any position, and a list form with cwd=scripts names stage.sh without scripts/
+for C in 'bash scripts/stage.sh --yes approve my-paper plan' 'bash scripts/stage.sh --yes adopt x' \
+  'bash scripts/stage.sh --yes reapprove my-paper research' 'bash scripts/stage.sh --yes --yes approve my-paper plan' \
+  "python3 -c \"import pexpect; c=pexpect.spawn('bash',['stage.sh','adopt','x'],cwd='scripts'); c.sendline('y')\"" \
+  "python3 -c \"import subprocess; subprocess.run(['bash','stage.sh','adopt','x'],cwd='scripts',input=b'y')\"" \
+  "python3 -c \"import ptyprocess; ptyprocess.PtyProcess.spawn(['bash', 'stage.sh', 'approve', 'x', 'plan'], cwd='scripts')\"" \
+  "node -e \"require('child_process').spawnSync('bash',['stage.sh','reapprove','x','plan'],{cwd:'scripts'})\""; do
+  expect "denies $C" deny "$(bash_call "$C")"
+done
 # over-block (as for approve): any command that spells "stage.sh adopt", such as grep -n "stage.sh adopt" README.md
 for C in 'grep adopt scripts/stage.sh' 'git diff scripts/stage.sh' 'ls ~/.local/share' 'bash tests/sh/stage-approve.sh' \
   'grep -n adopt README.md'; do
