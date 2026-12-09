@@ -42,12 +42,16 @@ CI runs `make check` on ubuntu and macos.
 ## Golden path
 `tests/fixtures/golden_run.py` `make_exported` builds a run on the fixture topic with `ARA_FIXTURES` set and no tokens:
 intake, research and plan with their approvals, the draft, `ara cost` on `tests/fixtures/transcript.jsonl`, integrity
-gate 1, round 1 decided major and response-1, the round-2 packet, round 2 decided minor, one wording-only pass (F2),
-`ara integrity --final`, gate revise, `title-page.json`, the finalize approval and `ara export`. Each stage feature is
-marked passing through `scripts/verify-feature.sh`, as a real run marks it. `tests/py/test_golden_run.py` checks every
-ARCHITECTURE §8 artifact, that every gate and `ara gate finalize --exported` pass, the process record and the DOCX
-(Pandoc only), and that each mutation fails the right check: a word in a quote, a typed reference line, an edited
-process record. `urllib.request.urlopen` fails the test if it is called. `make golden` runs it alone.
+gate 1, round 1 decided major and response-1, the round-2 packet, round 2 decided minor, one wording-only pass (F2)
+and its record (`ara revise wording` from `inbox/wording.json` writes `response-final.json`: the first round-2 comment
+answered in wording, every other one not answered, with a reason), `ara integrity --final`, gate revise,
+`title-page.json`, the finalize approval, `ara cost <slug> --session` (on a copy of the fixture transcript, through
+`ARA_TRANSCRIPT_DIR`, which counts only while `ARA_FIXTURES` is set) and `ara export`. Each stage feature is marked
+passing through `scripts/verify-feature.sh`, as a real run marks it. `tests/py/test_golden_run.py` checks every
+ARCHITECTURE §8 artifact, that every gate and `ara gate finalize --exported` pass, the process record (the wording
+split, the reasons and the Model use run total) and the DOCX (Pandoc only), and that each mutation fails the right
+check: a word in a quote, a typed reference line, an edited process record, a changed note in response-final.json.
+`urllib.request.urlopen` fails the test if it is called. `make golden` runs it alone.
 
 ## Mutation checks
 For every gate and guard rule: a scripted mutation (remove the rule, break the check) must make at least one
