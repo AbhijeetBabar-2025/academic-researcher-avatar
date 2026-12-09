@@ -8,13 +8,12 @@ from unittest import mock
 
 from ara import cli, citecheck, gates, integrity, library, paper, screening
 from tests.fixtures.draft import record_all, write_paper
-from tests.fixtures.integrity import make_golden
+from tests.fixtures.integrity import WINDOW, make_golden, write_raw
 from tests.py.test_gate_research import RECS, write_csv
 
 SLUG = "my-paper"
 MARKER = "<!-- ara:method -->"
 ABSTRACTS = "Only the abstracts of the included papers were read; no full text was read."
-WINDOW = ["from_publication_date:2015-01-01", "to_publication_date:2024-12-31"]
 SEARCH = ("Records were identified by searching OpenAlex with 1 search query that contributed records to screening, "
           "for work published from 2015 to 2024.")
 SCREEN = ("Of 3 records identified, 0 duplicates were removed; 3 were screened on title and abstract, of which 1 was "
@@ -34,11 +33,7 @@ class MethodTest(unittest.TestCase):
 
     # helpers
     def raw(self, name, query, window=WINDOW, source="OpenAlex"):
-        """A raw search file as `ara search --run` writes it (cli.cmd_search, openalex.search filters)."""
-        filters = ["type:article", "has_doi:true", "title_and_abstract.search:" + query] + list(window)
-        with open(os.path.join(self.d, "raw", name + ".json"), "w", encoding="utf-8") as f:
-            json.dump({"source": source, "query": query, "filters": filters, "retrieved": "2026-01-01",
-                       "total_matches": 3, "results": []}, f)
+        write_raw(self.d, name, query, window, source)
 
     def brief(self, old, new):
         path = os.path.join(self.d, "rq-brief.md")

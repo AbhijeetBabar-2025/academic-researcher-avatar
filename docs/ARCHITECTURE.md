@@ -182,7 +182,7 @@ academic-researcher-avatar/
 ├── scripts/               avatar.sh, verify-feature.sh (template), stage.sh (human approvals)
 ├── templates/             run.json schema, brief/outline/review/response templates, apa-reference.docx
 ├── tests/                 run.sh (harness, template), behaviour/*.sh (guards, gates), py/ (unittest),
-│                          fixtures/ (API responses, PDFs with known text), golden-run/ (complete fixture run)
+│                          fixtures/ (API responses, PDFs with known text, golden_run.py: complete fixture run)
 ├── evals/                 claude plugin eval cases + benchmark protocol
 ├── examples/              artifacts from public runs on open-access sources (milestone 7)
 ├── docs/                  this documentation set

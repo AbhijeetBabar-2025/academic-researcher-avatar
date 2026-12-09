@@ -701,7 +701,8 @@ version step.
 
 ## 6. Seed data
 - `tests/fixtures/`: canned OpenAlex/Crossref responses, small text PDFs with known content.
-- `tests/golden-run/`: one complete run that passes every gate; mutations of it must fail.
+- `tests/fixtures/golden_run.py`: builds one complete run, intake to export, that passes every gate; mutations of
+  it must fail (`tests/py/test_golden_run.py`, `make golden`).
 - No real user data in fixtures; example runs use open-access (CC BY) sources only.
 
 ## 7. Sensitive data

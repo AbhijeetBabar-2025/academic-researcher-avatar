@@ -5,10 +5,10 @@ SCRIPTS := $(shell find kernel scripts tests avatars -name '*.sh' -not -path './
 JSON := $(shell find . -name '*.json' -not -path './.git/*' -not -path './.harness/*')
 LISTS := $(wildcard feature_list.json) $(filter-out avatars/_template/%,$(wildcard avatars/*/feature_list.json))
 
-.PHONY: setup lint test test-core test-sh test-py validate check vcr status minimal refdoc
+.PHONY: setup lint test test-core test-sh test-py golden validate check vcr status minimal refdoc
 
 # Tests answer from fixture files; a test that forgets its fixture gets "no fixture for ..." instead of the network.
-test-core test-sh test-py: export ARA_FIXTURES ?= $(CURDIR)/tests/fixtures/empty.json
+test-core test-sh test-py golden: export ARA_FIXTURES ?= $(CURDIR)/tests/fixtures/empty.json
 
 setup: ## Check tools and make sure an avatar is active
 	@command -v jq >/dev/null || { echo "jq missing: brew install jq"; exit 1; }
@@ -32,6 +32,9 @@ test-sh: ## Ported scholar tests (tests/sh/*.sh)
 
 test-py: ## Python unit tests
 	@$(PY) -m unittest discover -s tests/py -t .
+
+golden: ## The golden run alone: a fixture run from intake to export (test-py runs it too)
+	@$(PY) -m unittest tests.py.test_golden_run
 
 test: test-core test-sh test-py ## Layer 2: behaviour tests
 
