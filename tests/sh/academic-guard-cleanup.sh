@@ -132,4 +132,27 @@ for c in 'rm workspace/runs/x/inbox/packet.json' 'mv workspace/runs/x/inbox/a.js
   expect "allow $c" allow "$(bash_call "$c")"
 done
 
+echo "  fix round 1: absolute command paths and quoted command names"
+RF="workspace/runs/x/feature_list.json"; RJ="workspace/runs/x/run.json"
+expect "deny /bin/rm -r a run folder" deny "$(bash_call '/bin/rm -r workspace/runs/x')"
+expect "deny /bin/rmdir a run folder" deny "$(bash_call '/bin/rmdir workspace/runs/x')"
+expect "deny /bin/mv a run folder" deny "$(bash_call '/bin/mv workspace/runs/x /tmp')"
+expect "deny /usr/bin/trash a run folder" deny "$(bash_call '/usr/bin/trash workspace/runs/x')"
+expect "deny /usr/bin/vim -c on feature_list.json" deny "$(bash_call "/usr/bin/vim -c '%s/failing/passing/|wq' $RF")"
+expect "deny /usr/bin/vim -c on run.json" deny "$(bash_call "/usr/bin/vim -c wq $RJ")"
+expect "deny /usr/bin/ex -sc on export.json" deny "$(bash_call '/usr/bin/ex -sc x workspace/runs/x/export.json')"
+expect "deny /usr/local/bin/sponge on a review file" deny \
+  "$(bash_call 'jq . workspace/runs/x/review-1/r1.json | /usr/local/bin/sponge workspace/runs/x/review-1/r1.json')"
+for T in "$RF" "$RJ" workspace/runs/x/approvals/plan.json workspace/library/refs.json workspace/drafts/e.md \
+  workspace/runs/x/sources/a.txt; do
+  expect "deny 'vim' -c wq $T" deny "$(bash_call "'vim' -c wq $T")"
+  expect "allow vim -R $T" allow "$(bash_call "vim -R $T")"
+done
+expect "deny 'sponge' on run.json" deny "$(bash_call "jq . $RJ | 'sponge' $RJ")"
+expect "deny 'sed' -i on run.json" deny "$(bash_call "'sed' -i '' s/a/b/ $RJ")"
+expect "allow ls of a run folder" allow "$(bash_call 'ls workspace/runs/x')"
+expect "allow /bin/ls of a run folder" allow "$(bash_call '/bin/ls workspace/runs/x')"
+expect "allow grep -c ex run.json" allow "$(bash_call "grep -c ex $RJ")"
+expect "allow /usr/bin/grep -c ex run.json" allow "$(bash_call "/usr/bin/grep -c ex $RJ")"
+
 echo; echo "academic guard clean-up passed: $PASS  failed: $FAIL"; [ $FAIL -eq 0 ]
