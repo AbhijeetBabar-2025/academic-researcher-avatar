@@ -660,7 +660,9 @@ in run.json, which is an input of the research and plan approvals. It is an opti
 - `paper.docx`: written through Pandoc with `templates/apa-reference.docx` from the DOCX variant of the same Markdown;
   without a usable Pandoc (missing, or older than 2.9) an earlier `paper.docx` is removed, since it would be stale;
 - `process-record.md` (below);
-- `export.json`, last:
+- `export.json`, last, and only when paper.md and `approvals/finalize.json` still have the sha-256 read before the
+  checks: otherwise the export stops with `paper.md changed while ara export ran` or `approvals/finalize.json changed
+  while ara export ran` (C6), so the outputs all come from one paper and one approval:
   `{"ts": "2026-12-08T10:00:00Z", "approval_sha256": "<sha of approvals/finalize.json>", "paper_sha256": "<sha>",
   "format": "docx", "pandoc": "3.1.3", "files": {"paper-final.md": "<sha>", "paper.docx": "<sha>",
   "process-record.md": "<sha>"}}`. `format` is `markdown` and `pandoc` null when Pandoc was not used, and `files` then
@@ -676,8 +678,9 @@ What happened in the run, for a supervisor (decisions F2, F6/D9). It is rendered
 and no model, so the same files give the same bytes. Headings, in order:
 - `# Process record: <title>` (paper.md's `# ` line), then one line: run, topic, paper type, and `approved for export
   at <finalize ts>`;
-- `## Stages`: a table of Stage, Result (the feature state in plain words), Check now (PASS or FAIL when rendered; export
-  refuses unless every stage check passes) and Approval (each approval given in that stage, with its time and note, or
+- `## Stages`: a table of Stage, Result (the feature state in plain words; the `finalize` row always reads `exported
+  now`, because `ara export` is the only caller), Check now (PASS or FAIL when rendered, `gate finalize` in its
+  non-exported form for that row; export refuses unless every stage check passes) and Approval (each approval given in that stage, with its time and note, or
   `no approval at this stage`);
 - `## Approvals`: a table of Approval, Given at, Note and Rechecked against Crossref; earlier approvals from
   `approvals/history/` come first, marked `replaced`;
@@ -687,21 +690,30 @@ and no model, so the same files give the same bytes. Headings, in order:
   the comment counts (major, minor);
 - `## Revisions`: per round that asked for a revision, responses changed and declined and the delta's changed, added and
   removed paragraphs; `Round N: no response was recorded.` when there is no response-N, or `No revision was recorded.`;
-- `## Comments not answered (known limits)`: a line saying the wording-only pass after the final decision is not
-  recorded per comment, then `- **<id>** (<severity>) <location>: <text>` for every final-round comment no recorded
-  response answered (`record.unanswered`: all round-2 comments after a round-2 accept or minor, none after a
-  response-2), or `None.`;
+- `## Comments answered in wording`: from response-final.json, `- **<id>** (<severity>) <location>: <text>` with the
+  sub-line `  - Changed in wording at <locations>: <note>` for each final-round comment answered in wording, in comment
+  order (`record.answered_in_wording`), or `None.`; with no response-final.json, `No wording pass was recorded per
+  comment.`;
+- `## Comments not answered (known limits)`: an intro line, then `- **<id>** (<severity>) <location>: <text>` for every
+  final-round comment that no recorded response and no wording pass answered (`record.unanswered`: the round-2
+  comments after a round-2 accept or minor, less those answered in wording; none after a response-2), each with the
+  sub-line `  - Reason: <reason>` when response-final.json gives one, or `None.`. The intro is `response-final.json
+  records the wording-only pass: the comments below were not answered in it.`, or, with no response-final.json, the
+  F2 line saying the wording-only pass is not recorded per comment;
 - `## Who wrote what`: a table of Section, Last written by (`AI` or `the author`), Words and Recorded at, from the latest
   provenance.jsonl line of each section;
 - `## What was read`: full text, abstract only and title only counts of the included papers (matrix.csv
   `evidence_from`), and the PRISMA counts from screening.csv;
-- `## Model use`: a table of Measured at, Turns and Tokens per cost.jsonl line, then the latest total and the token cap
-  (the lines are not added up: their transcripts can overlap); or `No token measure was recorded.`;
-- `## AI use disclosure`: run.json `disclosure.statement`, verbatim;
+- `## Model use`: a table of Measured at, Turns and Tokens per cost.jsonl line, then `Run total: <n> tokens (the
+  latest measure of each session, added up), against a token cap of <cap>.`, the total the cap is checked against
+  (`cost.run_total`: the latest line of each distinct sessions list, added up); or `No token measure was recorded.`;
+- `## AI use disclosure`: run.json `disclosure.statement`, verbatim on one line inside a fenced code block with the info
+  string `text`, fenced by backticks one longer than its longest backtick run (at least 3), so nothing in it renders;
 - `## Export`: the format line `ara export` passes.
 
-Text taken from files has control characters removed, cannot open an HTML comment, and has `|` escaped in table cells.
-No sha256 appears.
+Text taken from files has control characters removed and `[`, `]`, `!` and `<` escaped, so no link or image renders and
+no HTML tag or comment can open; `|` is also escaped in table cells. The fenced disclosure is the one exception: it is
+shown as written. No sha256 appears.
 
 ### cost.jsonl
 Token meter lines from `python3 -m ara cost` (avatar, task = run slug, sessions, turns, minutes, tokens, models), one

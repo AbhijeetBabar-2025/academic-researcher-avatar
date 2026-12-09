@@ -1,23 +1,27 @@
 """process-record.md (decisions F2, F6/D9): what happened in a run, for a supervisor, rendered from the run's files
 only (no clock, no model). Text taken from files has its control characters removed and `|` escaped in table cells;
-no sha256 is shown. `ara export` writes it (render); unanswered lists the final-round comments no response answered."""
+no sha256 is shown. `ara export` writes it (render); unanswered lists the final-round comments no response and no
+wording pass answered, and answered_in_wording those response-final.json answered in wording (B7)."""
 import json
 import os
 import re
 
-from ara import decided, decision, gates, integrity, method, paper, paths, provenance, review, revise, run
+from ara import (cost, decided, decision, gates, integrity, method, paper, paths, provenance, review, revise, run,
+                 wording)
 
 _TS = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 _STATES = {"not_started": "not started", "active": "in progress", "blocked": "blocked", "passing": "passed"}
 _EVIDENCE = (("full-text", "full text"), ("abstract", "abstract only"), ("none", "title only"))
 WORDING_PASS = ("After the final decision, one wording-only pass may follow; it is not recorded per comment, so a "
                 "comment below may have been met in wording only.")
+WORDING_RECORDED = "response-final.json records the wording-only pass: the comments below were not answered in it."
+NO_WORDING = "No wording pass was recorded per comment."
 
 
 def _text(value):
-    """One line of file-sourced text: control characters removed, and '[', ']' and '!' escaped, so no Markdown link or
-    image renders and no HTML comment can open."""
-    return re.sub(r"([\[\]!])", r"\\\1", review._one_line(str(value)))
+    """One line of file-sourced text: control characters removed, and '[', ']', '!' and '<' escaped, so no Markdown
+    link or image renders and no HTML tag or comment can open (C4)."""
+    return re.sub(r"([\[\]!<])", r"\\\1", review._one_line(str(value)))
 
 
 def _cell(value):
@@ -85,7 +89,8 @@ def _stages(slug, approvals):
         names = [n for n in run.APPROVALS if _approval_stage(n) == stage]
         given = {n: data for n, data, replaced in approvals if not replaced}
         shown = "; ".join(_given(n, given[n]) if n in given else "%s not given" % n for n in names)
-        rows.append([stage, _STATES.get(state, "unknown") if isinstance(state, str) else "unknown", check,
+        result = _STATES.get(state, "unknown") if isinstance(state, str) else "unknown"
+        rows.append([stage, "exported now" if stage == "finalize" else result, check,  # C5: only ara export renders
                      shown or "no approval at this stage"])
     return ["## Stages", ""] + _table(["Stage", "Result", "Check now", "Approval"], rows)
 
@@ -166,24 +171,74 @@ def _revisions(slug, rounds):
     return ["## Revisions", ""] + (out or ["No revision was recorded."])
 
 
-def unanswered(slug):
-    """[{id, role, severity, location, text}] of the final decided round's comments that no recorded response answered,
-    in review order (F2): every round-2 comment after a round-2 accept or minor, none after a response-2. Empty when no
-    round is decided or the paper was rejected."""
+def _final(slug):
+    """(the final decided round's comments, its response-n entry ids, {id: response-final.json entry} or None when no
+    wording pass records that round); no comments when no round is decided or the paper was rejected."""
     n = decided.last_decided(slug)
     data = revise._decision(slug, n)
     if data is None or data["decision"] == "reject":
-        return []
+        return [], set(), None
     resp = _json(os.path.join(paths.run_dir(slug), "response-%d.json" % n)) or {}
     answered = {e.get("id") for e in resp.get("entries") or [] if isinstance(e, dict)}
-    return [{k: c[k] for k in ("id", "role", "severity", "location", "text")}
-            for c in revise._comments(slug, n, data) if c["id"] not in answered]
+    st = wording.load(slug)
+    ents = st.get("entries") if isinstance(st, dict) and st.get("round") == n else None
+    words = {e["id"]: e for e in ents if isinstance(e, dict) and isinstance(e.get("id"), str)} \
+        if isinstance(ents, list) else None
+    return revise._comments(slug, n, data), answered, words
+
+
+def _comment(c):
+    return {k: c[k] for k in ("id", "role", "severity", "location", "text")}
+
+
+def unanswered(slug):
+    """[{id, role, severity, location, text, reason}] of the final decided round's comments that no recorded response
+    and no wording pass answered, in review order (F2, B7): every round-2 comment after a round-2 accept or minor,
+    less those response-final.json answered in wording; none after a response-2. reason is the not-answered text of
+    response-final.json, or None. Empty when no round is decided or the paper was rejected."""
+    comments, answered, words = _final(slug)
+    out = []
+    for c in comments:
+        e = (words or {}).get(c["id"]) or {}
+        if c["id"] in answered or e.get("action") == "wording":
+            continue
+        reason = e.get("text") if e.get("action") == "not-answered" else None
+        out.append(dict(_comment(c), reason=reason if isinstance(reason, str) else None))
+    return out
+
+
+def answered_in_wording(slug):
+    """[{id, role, severity, location, text, locations, note}] of the final round's comments that response-final.json
+    answered in wording, in comment order (B7)."""
+    comments, answered, words = _final(slug)
+    out = []
+    for c in comments:
+        e = (words or {}).get(c["id"]) or {}
+        if c["id"] not in answered and e.get("action") == "wording":
+            locs = e.get("locations")
+            out.append(dict(_comment(c), locations=[str(x) for x in locs] if isinstance(locs, list) else [],
+                            note=e.get("text")))
+    return out
+
+
+def _head(c):
+    return "- **%s** (%s) %s: %s" % (_text(c["id"]), _text(c["severity"]), _text(c["location"]), _text(c["text"]))
+
+
+def _answered(slug):
+    lines = []
+    for c in answered_in_wording(slug):
+        lines += [_head(c), "  - Changed in wording at %s: %s" % (_text(", ".join(c["locations"])), _text(c["note"]))]
+    recorded = _final(slug)[2] is not None
+    return ["## Comments answered in wording", ""] + (lines or ["None." if recorded else NO_WORDING])
 
 
 def _unanswered(slug):
-    lines = ["- **%s** (%s) %s: %s" % (_text(c["id"]), _text(c["severity"]), _text(c["location"]), _text(c["text"]))
-             for c in unanswered(slug)]
-    return ["## Comments not answered (known limits)", "", WORDING_PASS, ""] + (lines or ["None."])
+    lines = []
+    for c in unanswered(slug):
+        lines += [_head(c)] + (["  - Reason: %s" % _text(c["reason"])] if c["reason"] is not None else [])
+    intro = WORDING_RECORDED if _final(slug)[2] is not None else WORDING_PASS
+    return ["## Comments not answered (known limits)", "", intro, ""] + (lines or ["None."])
 
 
 def _who(slug):
@@ -237,9 +292,18 @@ def _cost(slug, cap):
             rows.append([_when(data.get("ts")), str(turns) if type(turns) is int else "unknown", format(total, ",")])
     if not rows:
         return ["## Model use", "", "No token measure was recorded."]
+    total = cost.run_total(cost.read_lines(slug))
     return ["## Model use", ""] + _table(["Measured at", "Turns", "Tokens"], rows) + [
-        "", "Latest total: %s tokens, against a token cap of %s. The lines are not added up: each measures the "
-            "transcripts it was given, and those can overlap." % (rows[-1][2], format(cap, ","))]
+        "", "Run total: %s tokens (the latest measure of each session, added up), against a token cap of %s."
+            % (format(total, ","), format(cap, ","))]
+
+
+def disclosure_block(statement):
+    """The disclosure shown verbatim (C4): one line in a fenced code block with the info string text, fenced by
+    backticks one longer than its longest backtick run, at least 3. Nothing renders inside, so nothing is escaped."""
+    text = review._one_line(str(statement))
+    fence = "`" * max([3] + [len(m) + 1 for m in re.findall(r"`+", text)])
+    return [fence + "text", text, fence]
 
 
 def render(slug, exported_as):
@@ -255,9 +319,9 @@ def render(slug, exported_as):
                _text(slug), _text(m["topic"]), _text(m["paper_type"].replace("-", " ")),
                "approved for export at %s" % _when(final.get("ts")) if final else "not approved for export"), ""]
     for part in (_stages(slug, approvals), _approval_rows(approvals), _integrity(slug), _review(rounds),
-                 _revisions(slug, rounds), _unanswered(slug), _who(slug), _read(slug), _cost(slug, m["token_cap"])):
+                 _revisions(slug, rounds), _answered(slug), _unanswered(slug), _who(slug), _read(slug), _cost(slug, m["token_cap"])):
         out += part + ([""] if part[-1] else [])
-    out += ["## AI use disclosure", "", _text(statement) if statement else
-            "No disclosure statement is recorded: AI drafting was off for this run.", ""]
+    out += ["## AI use disclosure", ""] + (disclosure_block(statement) if statement else [
+        "No disclosure statement is recorded: AI drafting was off for this run."]) + [""]
     out += ["## Export", "", "Format: %s" % _text(exported_as)]
     return "\n".join(out) + "\n"
