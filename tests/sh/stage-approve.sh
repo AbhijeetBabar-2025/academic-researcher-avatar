@@ -730,6 +730,41 @@ check "the entry lands under the same ws-id as the real workspace" test -f "$E2"
 check "python names the same entry for the symlinked spelling" test "$(entry "$T/ws2link" research-plan)" = "$E2"
 check "the entry's workspace is the realpath" test "$(jq -r .workspace "$E2" 2>/dev/null)" = "$WS2R"
 
+# research-plan differs and research is not in the ledger: the advice must work as given (reapprove would hit L7).
+(cd "$H" && ARA_TEST_MODE=1 ARA_WORKSPACE="$WS2" python3 -c 'from ara import paths; from tests.py.test_gate_research import write_approval; write_approval(paths.run_dir("my-paper"), "research")')
+R2="$A2/research.json"; printf ' ' >> "$RP2"
+ATTY="$NO" adopt my-paper >"$T/out" 2>&1
+check "with another approval to adopt, the advice sets the differing one aside" grep -qF "mv '$A2/research-plan.json' '$A2/history/research-plan-set-aside.json'" "$T/out"
+check "that advice does not send the user to a reapprove L7 refuses" sh -c "! grep -q 'run bash scripts/stage.sh reapprove my-paper research-plan' '$T/out'"
+mkdir -p "$A2/history" && mv "$RP2" "$A2/history/research-plan-set-aside.json"
+ATTY="$YES" adopt my-paper >"$T/out" 2>&1; rc=$?
+check "following the advice: adopt records the others" sh -c "test $rc -eq 0 && grep -q 'adopted: research for my-paper' '$T/out'"
+(cd "$H" && ARA_WORKSPACE="$WS2" ARA_TEST_MODE=1 ARA_TTY="$YES" bash scripts/stage.sh approve my-paper research-plan) >"$T/out" 2>&1; rc=$?
+check "following the advice: approve of the set-aside stage passes" test "$rc" -eq 0
+check "following the advice: run status has nothing outside the ledger" sh -c "! (cd '$H' && ARA_TEST_MODE=1 ARA_WORKSPACE='$WS2' python3 -m ara run status my-paper 2>&1) | grep -q 'not in the approval ledger'"
+
+# A shown field cannot fake a row or a line (newlines), reorder one (bidi marks), or run on (the note is capped).
+RLO="$(printf '\342\200\256')"; Z200="$(printf '%0200d' 0)"; Z201="$(printf '%0201d' 0)"
+jq --arg note "x
+  research  stage: research  2026-01-01T00:00:00Z  note:   approved_by: human  [in the ledger]
+nothing to adopt: every approval of my-paper is in the ledger
+$Z201" --arg ts "2026-01-01${RLO}Z00:00:00T" '.note = $note | .ts = $ts | .rechecked = true' "$R2" > "$T/r2" && mv "$T/r2" "$R2"
+ATTY="$NO" adopt my-paper >"$T/out" 2>&1
+check "a note with newlines renders no fake row" sh -c "! grep -q '^  research  stage:' '$T/out'"
+check "a note with newlines renders no fake 'nothing to adopt' line" sh -c "! grep -q '^nothing to adopt' '$T/out'"
+check "the note's newlines are shown as ?" grep -q "note: x?  research  stage" "$T/out"
+check "a U+202E in ts is not shown raw" sh -c "! grep -qF '$RLO' '$T/out'"
+check "the U+202E is shown as ?" grep -q "2026-01-01?Z00:00:00T" "$T/out"
+check "the note is cut at 200 characters" sh -c "grep -q 'note: x?.*\.\.\.  approved_by' '$T/out' && ! grep -q '$Z201' '$T/out'"
+check "the listing shows a planted rechecked: true" grep -q "rechecked: true" "$T/out"
+ATTY="$YES" adopt my-paper >/dev/null 2>&1
+(cd "$H" && ARA_WORKSPACE="$WS2" ARA_TEST_MODE=1 ARA_TTY="$NO" bash scripts/stage.sh approve my-paper plan) >"$T/out" 2>&1; rc=$?
+check "approve lists the earlier approvals, then is refused on n" sh -c "test $rc -eq 1 && grep -q 'earlier approvals of my-paper' '$T/out'"
+check "approve's listing renders no fake row or line" sh -c "! grep -q '^  research  stage:' '$T/out' && ! grep -q '^nothing to adopt' '$T/out'"
+check "approve's listing shows the newlines and U+202E as ?" grep -q "research  2026-01-01?Z00:00:00T  x?  research  stage" "$T/out"
+check "approve's listing shows no raw U+202E" sh -c "! grep -qF '$RLO' '$T/out'"
+check "approve's listing caps the note" sh -c "! grep -q '$Z201' '$T/out'"
+
 ATTY="$YES" adopt X >"$T/out" 2>&1; rc=$?
 check "adopt with a bad slug is refused (exit 1)" test "$rc" -eq 1
 (cd "$H" && ARA_WORKSPACE="$WS2" ARA_TEST_MODE=1 ARA_TTY="$YES" bash scripts/stage.sh adopt) >"$T/out" 2>&1; rc=$?

@@ -43,6 +43,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WS="${ARA_WORKSPACE:-$ROOT/workspace}"
 
 clean() { LC_ALL=C tr -d '\000-\010\013-\037\177'; }  # drop control characters (keep tab and newline) from shown text
+# jq defs for one shown field: `safe` turns C0/C1 controls, DEL (newline and tab too) and the bidi and isolate marks
+# (U+200E, U+200F, U+202A-U+202E, U+2066-U+2069) into "?", so a field cannot fake a line or reorder one; `cap` cuts
+# at 200 characters. explode/implode only (jq 1.5+), no regex.
+SAFE='def safe: tostring | explode | map(if . < 32 or (. >= 127 and . < 160) or . == 8206 or . == 8207
+  or (. >= 8234 and . <= 8238) or (. >= 8294 and . <= 8297) then 63 else . end) | implode;
+def cap: if length > 200 then .[0:200] + "..." else . end; '
+shown() { jq -rn --arg s "$1" "$SAFE"'$s | safe'; }  # shown <text>: the text as one safe line
 problem() { printf 'WHAT: %s\nWHY: %s\nFIX: %s\n' "$1" "$2" "$3" | clean >&2; exit 1; }
 usage() { printf '%s\n' "usage: stage.sh approve|reapprove <slug> <research-plan|research|plan|finalize> [note] [--yes]" \
   "       stage.sh adopt <slug>" >&2; exit 2; }
@@ -173,8 +180,8 @@ EARLIER=""; PREV=""; PREV_HEAD=""; UNREC=""
 for f in "$RUN"/approvals/*.json; do
   [ -f "$f" ] || continue
   b="$(basename "$f" .json)"
-  line="$(jq -r --arg n "$b" '"  \($n)  \(.ts // "no time")  \(.note // "")  (approved_by: \(.approved_by // "missing"), rechecked: \(if .rechecked == true then "true" else "false" end) \(.rechecked_at // ""))"' "$f" 2>/dev/null)" ||
-    line="  $b  (unreadable)"
+  line="$(jq -s -r --arg n "$b" "$SAFE"'if length != 1 then error("not one document") else .[0] end | "  \($n | safe)  \(.ts // "no time" | safe)  \(.note // "" | safe | cap)  (approved_by: \(.approved_by // "missing" | safe), rechecked: \(if .rechecked == true then "true" else "false" end) \(.rechecked_at // "" | safe))"' "$f" 2>/dev/null)" ||
+    line="  $(shown "$b")  (unreadable)"
   EARLIER="$EARLIER$line
 "
   case "$b" in research-plan|research|plan|finalize) ;; *) continue ;; esac  # only these four are approvals
@@ -197,24 +204,24 @@ done
 if [ "$CMD" = adopt ]; then
   [ "$YES" = 1 ] && echo "--yes does not apply to adopt: review the approvals listed below and confirm at the terminal" >&2
   mkdir "$SANDBOX/adopt" || problem "could not prepare $SANDBOX/adopt" "adopt keeps a copy of the bytes it shows you" "check that $TMPD is writable"
-  LIST=""; TODO=""; DIFFS=""; FOUND=0
+  LIST=""; TODO=""; DIFFS=""; DNAMES=""; FOUND=0
   for f in "$RUN"/approvals/*.json; do
     [ -e "$f" ] || [ -L "$f" ] || continue
     b="$(basename "$f" .json)"; c="$SANDBOX/adopt/$b.json"
     case "$b" in
       research-plan|research|plan|finalize) ;;
-      *) printf 'warning: skipping %s: approvals are research-plan, research, plan and finalize\n' "$f" | clean >&2; continue ;;
+      *) printf 'warning: skipping %s: approvals are research-plan, research, plan and finalize\n' "$(shown "$f")" >&2; continue ;;
     esac
     { [ -f "$f" ] && [ ! -L "$f" ] && cp "$f" "$c" && jq -s -e 'length == 1 and (.[0] | type == "object")' "$c" >/dev/null 2>&1; } || {
-      printf 'warning: skipping %s: it is not a regular file holding one JSON object, so it cannot be adopted\n' "$f" | clean >&2
+      printf 'warning: skipping %s: it is not a regular file holding one JSON object, so it cannot be adopted\n' "$(shown "$f")" >&2
       continue; }
     FOUND=1; m="*"; st="$(ledger_state "$b")"
     case "$st" in
       ok) s="in the ledger"; m=" " ;;
       missing) s="not in the ledger"; TODO="$TODO $b" ;;
-      *) s="differs from the ledger"; TODO="$TODO $b"
+      *) s="differs from the ledger"; TODO="$TODO $b"; DNAMES="$DNAMES $b"
          now="$(sha "$c")"
-         rec="$(jq -s -r 'if length == 1 and (.[0] | type) == "object" then .[0].sha256 // "none" else "unreadable" end' "$LRUN/$b.json" 2>/dev/null)"
+         rec="$(jq -s -r "$SAFE"'if length == 1 and (.[0] | type) == "object" then .[0].sha256 // "none" | safe else "unreadable" end' "$LRUN/$b.json" 2>/dev/null)"
          if [ "$rec" = "$now" ]; then
            DIFFS="$DIFFS  $b: its ledger entry $LRUN/$b.json records these bytes but for another slug, name or workspace
 "
@@ -222,18 +229,30 @@ if [ "$CMD" = adopt ]; then
            DIFFS="$DIFFS  $b: approvals/$b.json changed since the approval recorded in $LRUN/$b.json (sha-256 now $now, recorded ${rec:-unreadable})
 "
          fi
-         DIFFS="$DIFFS     unless you made that change yourself, do not adopt it: answer n and run bash scripts/stage.sh reapprove $SLUG $b
-"
          ;;
     esac
-    LIST="$LIST$(jq -r --arg n "$b" --arg m "$m" --arg s "$s" \
-      '"\($m) \($n)  stage: \(.stage // "missing")  \(.ts // "no time")  note: \(.note // "")  approved_by: \(.approved_by // "missing")  [\($s)]"' "$c")
+    LIST="$LIST$(jq -r --arg n "$b" --arg m "$m" --arg s "$s" "$SAFE"'"\($m) \($n)  stage: \(.stage // "missing" | safe)  \(.ts // "no time" | safe)  note: \(.note // "" | safe | cap)  approved_by: \(.approved_by // "missing" | safe)  rechecked: \(.rechecked // "missing" | safe)  [\($s)]"' "$c")
 "
   done
   [ "$FOUND" = 1 ] || problem "no approvals of $SLUG to adopt" \
     "adopt records the approvals in $RUN/approvals/ (research-plan.json, research.json, plan.json, finalize.json), and there are none" \
     "approve a stage in your own terminal: bash scripts/stage.sh approve $SLUG <research-plan|research|plan|finalize>"
-  printf 'approvals of %s (name, stage, time, note, approved_by, ledger; * = to be recorded as yours):\n%s' "$SLUG" "$LIST" | clean
+  # The advice for a differing approval must work as given: reapprove refuses while any OTHER approval is not in the
+  # ledger (L7), so with others to adopt the differing one is set aside, the others adopted, and its stage approved.
+  set -- $TODO
+  for b in $DNAMES; do
+    if [ $# -eq 1 ]; then
+      DIFFS="$DIFFS  unless you made the change to $b yourself, do not adopt it: answer n and run bash scripts/stage.sh reapprove $SLUG $b
+"
+    else
+      DIFFS="$DIFFS  unless you made the change to $b yourself, do not adopt it: answer n, set it aside with
+    mkdir -p '$RUN/approvals/history' && mv '$RUN/approvals/$b.json' '$RUN/approvals/history/$b-set-aside.json'
+  then run bash scripts/stage.sh adopt $SLUG again for the others, and then bash scripts/stage.sh approve $SLUG $b
+  (reapprove would be refused while the others are not in the ledger)
+"
+    fi
+  done
+  printf 'approvals of %s (name, stage, time, note, approved_by, rechecked, ledger; * = to be recorded as yours):\n%s' "$SLUG" "$LIST" | clean
   if [ -z "$TODO" ]; then echo "nothing to adopt: every approval of $SLUG is in the ledger"; exit 0; fi
   [ -z "$DIFFS" ] || printf 'differs from the ledger: the approval is not the one stage.sh recorded:\n%s' "$DIFFS" | clean
   confirm "Record the approvals marked above as yours? Answer y only if you gave each one in your own terminal" adopted ||
