@@ -122,7 +122,13 @@ Purpose: the authoritative build order. Each step has a check that proves it is 
   in-place editors and git checkout/restore are writers, absolute and quoted command names, run-folder removal rule,
   R12 names `inbox/wording.json`. Golden run records both, with a response-final.json mutation. `make check` = 194
   core + 37 project + 863 Python + shell suites (academic guard 676/0, clean-up guard 205/0); ara-7c passed via
-  `verify-feature.sh`. Notes: `docs/notes/m7-cleanup.md`
+  `verify-feature.sh`. Follow-ups (2026-12-09): the meter takes its home from the password database and accepts only
+  `.jsonl` transcripts directly in this project's folder; academic-transcripts-write/-shell deny writes into
+  `~/.claude/projects/`; the run-folder rule gains inline python, `tar --remove-files` and git checkout/restore, and a
+  path boundary (`mv` into a run stays denied, `cp` instead: ruling F4); `ara search --out` never replaces a raw file
+  (exclusive create); polish (read refusal keeps the parse position, export re-checks after the manifest, public
+  `paper_delta`). `make check` = 194 core + 37 project + 879 Python + shell suites (academic guard 676/0, clean-up
+  guard 309/0); ara-7c 11 ok. Notes: `docs/notes/m7-cleanup.md`
 
 ## 4. Stage gates
 | Before | Must be true |

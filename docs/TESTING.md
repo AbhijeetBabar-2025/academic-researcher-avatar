@@ -31,6 +31,16 @@ CI runs `make check` on ubuntu and macos.
 
 ## Boundary tests
 - Agent ↔ guard: real hook JSON for each tool (Bash, Edit, Write, WebFetch, MCP) through `kernel/hooks/guard.sh`.
+  The M7 follow-up blocks in `tests/sh/academic-guard-cleanup.sh` pin, both ways: writes into `~/.claude/projects/`
+  (Write/Edit, and shell writers including quote-spliced `.cl''aude`, tar `-x`/`-C`, `unzip`, `curl -o`, `wget -O`);
+  the run-folder rule's new verbs (inline python removal, a bare `workspace` or `runs` included, `tar --remove-files`,
+  `git checkout`/`restore`, with `checkout -b`/`-B`/`--orphan` allowed); its path boundary (`/tmp/test-runs`,
+  `/tmp/my-workspace`, `old-runs`, `myruns/x` allowed); and `mv` into a run denied, GNU long-option abbreviations
+  included, with `cp` into a run allowed.
+- Meter ↔ real home: `tests/py/test_cost.py` runs the production path with `ARA_FIXTURES` and `CLAUDE_CONFIG_DIR`
+  removed, `HOME` pointed at one temp folder and `pwd.getpwuid` mocked to another: the home ignores `HOME`, no
+  password entry is a Problem, and only `.jsonl` files directly in this project's folder are accepted (macOS
+  `/var` realpaths, unusual cwd characters; a symlink out, a subfolder or a file elsewhere refused).
 - `ara` ↔ adapters: fixture responses taken from real API calls (trimmed), including 404 and type mismatches.
 - Gate ↔ verify-feature ↔ Stop hook: a failing gate keeps the feature not passing and blocks "done".
 - Sub-agent output ↔ schema: review JSON from fixtures validated; malformed output fails the stage.

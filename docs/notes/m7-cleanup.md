@@ -138,3 +138,79 @@ From the reviews (`minor (deferred)`):
 ## Next
 7.E (examples, needs the user's topic and token approval), 7.R (release) and 7.M (multi-avatar shell). The next real
 run is the first to fill `cost.jsonl` and `response-final.json` live.
+
+## Follow-ups
+Date: 2026-12-09 (UTC). Same branch, plan `docs/superpowers/plans/2026-12-09-m7-followups.md`. Tasks 1–5 are commits
+`ed1ddab`..`382055d` (base `b0b99ac`), each reviewed to clean; Task 6 is this section and the checkpoint. No real
+run, no tokens, no network.
+
+### What changed, per group
+- **A. Token meter** (Task 1, `ara/cost.py`, `ara/cli.py`).
+  - Outside `ARA_FIXTURES` the home folder is the password database's, not `HOME`; no entry is a Problem.
+  - Every transcript of both forms, `--session`'s pick included, must be a `.jsonl` file whose realpath sits directly
+    in this project's folder (cwd or its realpath, realpaths compared); anything else is refused.
+  - Lines without a session id each count on their own; the cost usage error shows the cost usage.
+- **A. Transcript-folder guard** (Task 2). academic-transcripts-write and academic-transcripts-shell deny writes into
+  `~/.claude/projects/`, quote-spliced spellings included. Tar `-x`/`-C`, `unzip`, `curl -o` and `wget -O` count as
+  writers there and in academic-cost-shell.
+- **B. Run-folder rule** (Tasks 2 and 3, `academic-run-dir-shell`).
+  - New verbs: inline python removal (a bare `workspace` or `runs` included), `tar --remove-files`, and
+    `git checkout`/`restore` of a run folder (`checkout -b`/`-B`/`--orphan` skipped).
+  - Path boundary: `/tmp/test-runs`, `/tmp/my-workspace`, `old-runs` and `myruns/x` are allowed.
+  - `mv` into a run folder stays denied; `cp` is the workaround (the fix text says so).
+- **B. `ara search --out`** (Task 4). An existing target is refused, and the file opens with exclusive create, which
+  closes the race between the check and the write.
+- **C. Polish** (Task 5). The wording read refusal keeps the JSON parse position and names the path once; export
+  builds the manifest, then re-checks paper.md and the approval, then writes export.json, so a failed re-check leaves
+  no manifest; `wording._delta` is now the public `wording.paper_delta`.
+- **Docs.** SECURITY (Runaway cost and run-folder rows, `make refdoc`), DATABASE (`cost.jsonl`, raw search files,
+  every non-table line within 120 characters), TESTING (the new guard blocks, the meter's production-path tests) and
+  INSTRUCTIONS (`--out` never replaces an existing file).
+
+### Decisions
+- **F1–F6** as planned: passwd home (`CLAUDE_CONFIG_DIR` from the user's shell still wins); `accepted` by realpath of
+  the parent folder; the two transcript-folder rules; sessionless lines counted on their own; a long cwd (F5) keeps the
+  clean refusal and is not metered; the cost usage on a usage error.
+- **G1** as planned, amended by **ruling F3**: the python tail also covers a bare `workspace` or `runs`; git
+  `checkout -b`/`-B`/`--orphan` are skipped; archive and download writers added to the writer lookahead.
+- **G2: the fallback (ruling F4).** The adversarial review of the "destination last" allowance found that GNU
+  long-option abbreviations (`--target`, `--t=`) could move a run out, and that `mv` into a run folder could plant a
+  forged run or swap one in with `-b`. So `mv` into a run stays blocked, `cp` is the workaround, and only the
+  path-boundary narrowing landed.
+- **G3.** The deferred `--out` note below ("writes any path, including a protected run file") was stale: since
+  `cab29d6`, `_check_out` refuses any `--out` outside the raw folders. The gap left was replacing an existing raw file,
+  closed by Task 4.
+- **G4.** `make refdoc` gets no guard rule: the template is tracked by git, `test_refdoc` fails a wrong template and
+  the build is deterministic; a rule would block the user's documented rebuild.
+- **H1–H3** as planned.
+- **Rulings F1/F2 (size).** `avatars/academic/guardrails.json` is about 400 lines, accepted for a JSON rule file;
+  `ara/cli.py` (575) is not split here.
+
+### Verified
+All runs are on the final tree, HEAD `382055d` plus this task's docs.
+
+| Command | Result |
+|---|---|
+| `ARA_REQUIRE_PANDOC=1 make check` | exit 0: 194 core + 37 project + 879 Python tests OK; stage guard 129/0; every shell suite 0 failed |
+| `bash tests/sh/academic-guard.sh` | 676 passed, 0 failed |
+| `bash tests/sh/academic-guard-cleanup.sh` | 309 passed, 0 failed |
+| `bash tests/steps/ara-7c.sh` | 11 ok, exit 0 |
+
+Per task, at its review: Task 1 test_cost 25 tests, 873 OK; Task 2 clean-up guard 259/0, then 279/0 after the fix
+round; Task 3 clean-up guard 297/0, then 309/0 after the fallback; Task 4 test_screening 20 tests, 876 OK; Task 5
+golden 7 tests, 879 OK. The old guard suite stayed at 676/0 throughout.
+
+### Deferred and known limits
+- **Residuals** (SECURITY rows): the user's own `CLAUDE_CONFIG_DIR` and `ARA_FIXTURES`; a long cwd; string-spliced
+  paths in inline code; `rm -r \` followed by a newline and then the run path (R11); `curl -O` after a `cd` into the
+  transcript folder; globs in `.claude` paths; `mv workspace/runs/x/../y /tmp`; `echo … | xargs rm -r`; git
+  `--git-dir`/`--work-tree`, `stash -a`, `checkout .`/`restore .` (low impact, `workspace/` is gitignored); tar
+  `--remove` abbreviations (GNU only); the bare `python3 - <<EOF` line; `Path(...).replace(...)`, perl, node and ruby
+  removal.
+- **Over-blocks:** `ara cost <path> | tail` (use `--session`, or no pipe); a writer naming a path inside
+  `.claude/worktrees/`; a tar backup of `cost.jsonl` with `-C`; `mv` into a run folder (use `cp`).
+- **Meter:** a sessionless transcript measured again is overcounted, and an explicit path in a different letter case
+  is refused (both the safe direction). The default search without `--out` still overwrites the same day's raw file
+  for the same query (pre-existing).
+- Still deferred from the plan: a hand edit of a note's text in response-final.json; ara-7e and any live or paid run;
+  real-run-7 follow-ups 2 and 3; editor writers in `academic-code-shell` and `academic-guard-rules-shell`.

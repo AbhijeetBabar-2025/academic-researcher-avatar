@@ -52,7 +52,7 @@ commit it before approving (uncommitted changes are not used; scripts/ or kernel
 
 ## Tools for sources (never anything else)
 - `python3 -m ara search "<concept phrase>" --from <year> --limit 25`: journal articles with DOIs from OpenAlex.
-  Raw JSON is saved and the search is logged (`--out` may only name a file under `workspace/library/raw/` or a run's `raw/`). Run a few complementary phrases rather than one long sentence.
+  Raw JSON is saved and the search is logged (`--out` may only name a file under `workspace/library/raw/` or a run's `raw/`, and never replaces an existing file). Run a few complementary phrases rather than one long sentence.
 - `python3 -m ara add <doi>...`: checks each DOI in Crossref and adds it to the verified library.
 - `python3 -m ara apa [<doi>...]` and `cite <doi>...` (add `--run <slug>` inside a run): the ONLY source of reference lines and in-text citations.
 - `python3 -m ara title <doi> "<title>"`: fix capitals the APA converter got wrong (proper nouns);
