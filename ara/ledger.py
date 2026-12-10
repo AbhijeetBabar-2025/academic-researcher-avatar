@@ -10,7 +10,7 @@ from ara.util import Problem
 
 FIELDS = ("slug", "name", "workspace")
 # stage.sh reapprove archives <name>.json as history/<name>-<UTC time>.json, or ...-<pid>.json when that name was taken
-HISTORY = re.compile(r"(.+)-\d{8}T\d{6}Z(?:-\d+)?\.json")
+HISTORY = re.compile(r"(.+)-[0-9]{8}T[0-9]{6}Z(?:-[0-9]+)?\.json")
 
 
 def seam():

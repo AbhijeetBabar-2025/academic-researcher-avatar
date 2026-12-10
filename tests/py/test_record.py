@@ -3,11 +3,13 @@ import json
 import os
 import re
 import shutil
+import threading
+import unittest
 from unittest import mock
 
-from ara import citecheck, integrity, provenance, record, run, wording
+from ara import citecheck, integrity, ledger, provenance, record, run, wording
 from tests.fixtures import rounds
-from tests.fixtures.ledger import archive, swapped_open
+from tests.fixtures.ledger import archive
 from tests.py.test_gate_research import RECS, approve, write_csv
 from tests.py.test_review import SLUG, fixture
 from tests.py.test_revise import CONCL_2, CONCL_2_NEW, ReviseCase, entries
@@ -154,10 +156,37 @@ class RecordTest(ReviseCase):
             raw = f.read()
         forged = raw.replace(b'"note": ""', b'"note": "forged"')
         self.assertNotEqual(raw, forged)
-        with swapped_open(record, self.history(), forged):
+        real = ledger.history_problem
+
+        def check_then_swap(slug, basename, sha=None):
+            got = real(slug, basename, sha)
+            with open(self.history(), "wb") as f:  # swapped between the check and its use
+                f.write(forged)
+            return got
+        with mock.patch.object(ledger, "history_problem", check_then_swap):
             text = self.render()
         self.assertNotIn("forged", text)
-        self.assertEqual(self.omitted(), [])  # outside the patch the real bytes are confirmed
+        self.assertEqual(len([r for r in section(text, "## Approvals") if "(replaced)" in r]), 1)
+
+    def test_history_non_ascii_digits_never_listed(self):
+        self.finalized()
+        basename = "research-%sT%sZ.json" % ("\u0662\u0660\u0662\u0666\u0660\u0661\u0660\u0662", "\u0660" * 6)
+        entry = archive(SLUG, "research", basename)
+        approve(self.d, "research", ts="2026-01-03T00:00:00Z")
+        self.assertTrue(os.path.isfile(entry))
+        self.assertEqual([r for r in self.approval_rows() if "(replaced)" in r], [])
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "os.mkfifo is unavailable")
+    def test_history_fifo_omitted_promptly(self):
+        self.finalized()
+        os.makedirs(os.path.dirname(self.history()))
+        os.mkfifo(self.history())
+        out = []
+        t = threading.Thread(target=lambda: out.append(self.render()), daemon=True)
+        t.start()
+        t.join(20)
+        self.assertFalse(t.is_alive(), "render hung on a FIFO in approvals/history")
+        self.assertEqual([r for r in section(out[0], "## Approvals") if "omitted" in r], [OMITTED % 1])
 
     def test_set_aside_never_listed(self):
         self.finalized()

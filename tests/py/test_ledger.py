@@ -261,7 +261,8 @@ class LedgerTest(unittest.TestCase):
         for basename in ("research-plan.json", "../research-plan-20260102T000000Z.json", "draft-20260102T000000Z.json",
                          "research-plan-set-aside-20260102T000000Z.json", "research-plan-20260102T000000Z-x.json",
                          "research-plan-20260102T000000Z.json.bak", "research-plan-2026-01-02.json", "", ".",
-                         "history/" + self.HIST):
+                         "history/" + self.HIST, "research-plan-%sT%sZ.json" % ("\u0662" * 8, "\u0660" * 6),
+                         "research-plan-20260102T000000Z-\u0664\u0662.json"):
             p = ledger.history_problem("my-paper", basename, sha)
             self.assertIsNotNone(p, basename)
             self.assertIn("unknown replaced approval", p.what, basename)

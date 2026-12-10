@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 
 from ara import (cost, decided, decision, gates, integrity, ledger, method, paper, paths, provenance, review,
                  revise, run, wording)
@@ -56,9 +57,21 @@ def _approval_stage(name):
 
 def _history(path):
     """(sha-256, JSON object or {}) of the bytes at path, read once, so the bytes checked against the approval
-    ledger are the bytes listed; None when it cannot be read."""
+    ledger are the bytes listed; None when it cannot be read or is not a regular file (opened O_NONBLOCK, so a FIFO
+    cannot hang the open)."""
     try:
-        with open(path, "rb") as f:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        regular = stat.S_ISREG(os.fstat(fd).st_mode)
+    except OSError:
+        regular = False
+    if not regular:
+        os.close(fd)
+        return None
+    try:
+        with open(fd, "rb") as f:
             raw = f.read()
     except OSError:
         return None
@@ -81,7 +94,7 @@ def _approvals(slug):
     for name in run.APPROVALS:
         # stage.sh names them <name>-<UTC time>.json, or <name>-<UTC time>-<pid>.json when that name was taken
         found = [(m.group(1), int(m.group(2) or 0), h) for h in history
-                 for m in [re.fullmatch(re.escape(name) + r"-(\d{8}T\d{6}Z)(?:-(\d+))?\.json", h)] if m]
+                 for m in [re.fullmatch(re.escape(name) + r"-([0-9]{8}T[0-9]{6}Z)(?:-([0-9]+))?\.json", h)] if m]
         for _, _, h in sorted(found):
             read = _history(os.path.join(d, "history", h))
             if read is None or ledger.history_problem(slug, h, read[0]) is not None:
