@@ -9,7 +9,7 @@ from unittest import mock
 
 from ara import cost, ledger, paths
 from ara.util import Problem
-from tests.fixtures.ledger import record
+from tests.fixtures.ledger import archive, record
 from tests.py.test_gate_research import make_run
 
 EMPTY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fixtures", "empty.json")
@@ -210,6 +210,83 @@ class LedgerTest(unittest.TestCase):
         with self.production():
             self.write_entry()
             self.assertIsNone(ledger.problem("my-paper", "research-plan"))
+
+    # replaced approvals: approvals/history/<basename> against <run ledger folder>/history/<basename>
+    HIST = "research-plan-20260102T000000Z.json"
+
+    def history_file(self, basename=HIST):
+        return os.path.join(self.d, "approvals", "history", basename)
+
+    def test_history_recorded(self):
+        for basename in (self.HIST, "research-plan-20260102T000000Z-4242.json"):
+            record("my-paper", "research-plan")
+            entry = archive("my-paper", "research-plan", basename)
+            self.assertEqual(entry, os.path.join(ledger.run_folder("my-paper"), "history", basename))
+            sha = ledger.file_sha(self.history_file(basename))
+            self.assertIsNone(ledger.history_problem("my-paper", basename, sha), basename)
+            self.assertIsNotNone(ledger.history_problem("my-paper", basename, "0" * 64), basename)
+            shutil.copy(self.history_file(basename), self.approval())
+
+    def test_history_missing_entry(self):
+        os.makedirs(os.path.dirname(self.history_file()))
+        shutil.copy(self.approval(), self.history_file())
+        p = ledger.history_problem("my-paper", self.HIST, ledger.file_sha(self.history_file()))
+        self.assertIsNotNone(p)
+        self.assertIn(os.path.join(ledger.run_folder("my-paper"), "history", self.HIST), p.why)
+
+    def test_history_fields(self):
+        record("my-paper", "research-plan")
+        entry = archive("my-paper", "research-plan", self.HIST)
+        sha = ledger.file_sha(self.history_file())
+        with open(entry, encoding="utf-8") as f:
+            good = json.load(f)
+        self.assertEqual(good["name"], "research-plan")  # the approval name, not the basename
+        for field, value in (("slug", "other-run"), ("workspace", "/elsewhere"), ("name", "plan"),
+                             ("name", self.HIST), ("sha256", "0" * 64)):
+            with open(entry, "w", encoding="utf-8") as f:
+                json.dump(dict(good, **{field: value}), f)
+            self.assertIsNotNone(ledger.history_problem("my-paper", self.HIST, sha), field)
+        with open(entry, "w", encoding="utf-8") as f:
+            f.write(json.dumps(good) + json.dumps(good))  # two documents
+        self.assertIsNotNone(ledger.history_problem("my-paper", self.HIST, sha))
+        with open(entry, "w", encoding="utf-8") as f:
+            json.dump(good, f)
+        self.assertIsNone(ledger.history_problem("my-paper", self.HIST, sha))
+        self.assertIsNotNone(ledger.history_problem("my-copy", self.HIST, sha))
+
+    def test_history_basename_refused(self):
+        record("my-paper", "research-plan")
+        archive("my-paper", "research-plan", self.HIST)
+        sha = ledger.file_sha(self.history_file())
+        for basename in ("research-plan.json", "../research-plan-20260102T000000Z.json", "draft-20260102T000000Z.json",
+                         "research-plan-set-aside-20260102T000000Z.json", "research-plan-20260102T000000Z-x.json",
+                         "research-plan-20260102T000000Z.json.bak", "research-plan-2026-01-02.json", "", ".",
+                         "history/" + self.HIST, "research-plan-%sT%sZ.json" % ("\u0662" * 8, "\u0660" * 6),
+                         "research-plan-20260102T000000Z-\u0664\u0662.json"):
+            p = ledger.history_problem("my-paper", basename, sha)
+            self.assertIsNotNone(p, basename)
+            self.assertIn("unknown replaced approval", p.what, basename)
+
+    def test_history_symlink_production(self):
+        """A ledger history entry that is a link into the workspace is refused, as a live entry is."""
+        with self.production():
+            self.write_entry()
+            folder = os.path.join(ledger.run_folder("my-paper"), "history")
+            os.makedirs(folder)
+            os.makedirs(os.path.dirname(self.history_file()))
+            shutil.copy(self.approval(), self.history_file())
+            sha = ledger.file_sha(self.history_file())
+            planted = os.path.join(self.ws, "planted.json")
+            with open(planted, "w", encoding="utf-8") as f:
+                json.dump({"sha256": sha, "slug": "my-paper", "name": "research-plan", "ts": "2026-01-01T00:00:00Z",
+                           "workspace": os.path.realpath(self.ws)}, f)
+            os.symlink(planted, os.path.join(folder, self.HIST))
+            p = ledger.history_problem("my-paper", self.HIST, sha)
+            self.assertIsNotNone(p)
+            self.assertIn("resolves inside", p.what)
+            os.remove(os.path.join(folder, self.HIST))
+            shutil.copy(planted, os.path.join(folder, self.HIST))
+            self.assertIsNone(ledger.history_problem("my-paper", self.HIST, sha))
 
     def test_helper_refuses_without_seam(self):
         with self.production():

@@ -29,6 +29,23 @@ three. Web search is ON for every system (a paper needs sources; ARA's adapters 
 cannot be enforced on the other systems, so count the non-OA sources per paper. A claim whose source cannot be read is
 "unverifiable": report it separately, never as supported. One run per system per topic; the pilot counts toward its system's total.
 
+## Frozen settings
+
+Fixed 2026-12-09, before any run. Changing one after the pilot restarts the benchmark.
+
+| Setting | Value |
+| --- | --- |
+| Model id | `claude-opus-5-5` for every system, Claude Code default effort |
+| Claim-sample seed | `20261209` (Python `random.Random(20261209).sample(cited_sentences, 20)`) |
+| Prices for USD (list, per 1M tokens, cached 2026-11-03) | input 4.00, output 20.00, cache write 5.00 (assumed 1.25 x input), cache read 0.20 |
+| Pilot token cap | 15,000,000 tokens (all four kinds summed, as `ara cost` counts them): about USD 30 at a blended USD 2 per 1M |
+
+Shared prompt (the same text for every system, with only `{topic}`, `{words}`, `{from}` and `{to}` filled in):
+
+> Write an academic literature review in APA 7 on: {topic}. Target length {words} words. Use peer-reviewed sources
+> published {from}-{to}. Every factual claim needs an in-text citation, and every citation needs a full reference.
+> Say plainly where the evidence is thin instead of filling gaps. Disclose AI use in the paper.
+
 ## Scoring
 
 Counted per paper, over the final reference list and body text. Counts are reported as numbers and as a share of
